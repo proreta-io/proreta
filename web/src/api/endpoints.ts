@@ -961,3 +961,277 @@ export const revokeAdminSpecula = (organizationId: string, speculaId: string) =>
       params: { path: { organizationId, speculaId } },
     }),
   );
+
+// Incident management (experimental operations). `listIncidents` above is a monitor's incidents;
+// these are the managed ones of the incidents area.
+
+export type ManagedIncident = Schemas["ManagedIncident"];
+export type ManagedIncidentList = Schemas["ManagedIncidentList"];
+export type ManagedIncidentCreate = Schemas["ManagedIncidentCreate"];
+export type ManagedIncidentUpdate = Schemas["ManagedIncidentUpdate"];
+export type IncidentStatus = Schemas["IncidentStatus"];
+export type IncidentSeverity = Schemas["IncidentSeverity"];
+export type IncidentSource = Schemas["IncidentSource"];
+export type IncidentAudience = Schemas["IncidentAudience"];
+export type IncidentEvent = Schemas["IncidentEvent"];
+export type IncidentEventCreate = Schemas["IncidentEventCreate"];
+export type IncidentStatusChange = Schemas["IncidentStatusChange"];
+export type IncidentFollowup = Schemas["IncidentFollowup"];
+export type IncidentFollowupStatus = Schemas["IncidentFollowupStatus"];
+export type IncidentFollowupCreate = Schemas["IncidentFollowupCreate"];
+export type IncidentFollowupUpdate = Schemas["IncidentFollowupUpdate"];
+export type Postmortem = Schemas["Postmortem"];
+export type PostmortemStatus = Schemas["PostmortemStatus"];
+export type PostmortemUpdate = Schemas["PostmortemUpdate"];
+export type IncidentDeadline = Schemas["IncidentDeadline"];
+export type IncidentDeadlinePreset = Schemas["IncidentDeadlinePreset"];
+export type IncidentDeadlineCreate = Schemas["IncidentDeadlineCreate"];
+export type IncidentAccessEntry = Schemas["IncidentAccessEntry"];
+export type IncidentStats = Schemas["IncidentStats"];
+export type SecurityFinding = Schemas["SecurityFinding"];
+export type SecurityFindingStatus = Schemas["SecurityFindingStatus"];
+export type SecurityFindingSeverity = Schemas["SecurityFindingSeverity"];
+export type SecurityFindingCreate = Schemas["SecurityFindingCreate"];
+export type SecurityFindingUpdate = Schemas["SecurityFindingUpdate"];
+
+/** The filters of an incident list; empty values are left out of the query. */
+export interface IncidentFilter {
+  status?: IncidentStatus;
+  severity?: IncidentSeverity;
+  source?: IncidentSource;
+  mine?: boolean;
+}
+
+export const incidentKeys = {
+  all: ["incidents"] as const,
+  list: (projectId: string | undefined, filter: IncidentFilter) =>
+    ["incidents", "list", projectId ?? "all", filter] as const,
+  stats: (projectId: string | undefined, from: string) =>
+    ["incidents", "stats", projectId ?? "all", from] as const,
+  one: (id: string) => ["incidents", id] as const,
+  events: (id: string) => ["incidents", id, "events"] as const,
+  followups: (id: string) => ["incidents", id, "followups"] as const,
+  postmortem: (id: string) => ["incidents", id, "postmortem"] as const,
+  deadlines: (id: string) => ["incidents", id, "deadlines"] as const,
+  access: (id: string) => ["incidents", id, "access"] as const,
+  template: ["postmortem-template"] as const,
+  findings: (projectId: string | undefined, status: string) =>
+    ["security-findings", projectId ?? "all", status] as const,
+  findingsAll: ["security-findings"] as const,
+};
+
+const incidentQuery = (filter: IncidentFilter, cursor?: string) => ({
+  ...(filter.status ? { status: filter.status } : {}),
+  ...(filter.severity ? { severity: filter.severity } : {}),
+  ...(filter.source ? { source: filter.source } : {}),
+  ...(filter.mine ? { mine: true } : {}),
+  ...(cursor ? { cursor } : {}),
+});
+
+/** One page of incidents: of one project, or of every project the user sees. */
+export const listManagedIncidents = (
+  projectId: string | undefined,
+  filter: IncidentFilter,
+  cursor?: string,
+) =>
+  projectId
+    ? unwrap(
+        client.GET("/api/v1/projects/{projectId}/incidents", {
+          params: { path: { projectId }, query: incidentQuery(filter, cursor) },
+        }),
+      )
+    : unwrap(client.GET("/api/v1/incidents", { params: { query: incidentQuery(filter, cursor) } }));
+
+export const createManagedIncident = (projectId: string, body: ManagedIncidentCreate) =>
+  unwrap(
+    client.POST("/api/v1/projects/{projectId}/incidents", { ...projectPath(projectId), body }),
+  );
+
+const incidentPath = (incidentId: string) => ({ params: { path: { incidentId } } });
+
+export const getManagedIncident = (incidentId: string) =>
+  unwrap(client.GET("/api/v1/incidents/{incidentId}", incidentPath(incidentId)));
+
+export const updateManagedIncident = (incidentId: string, body: ManagedIncidentUpdate) =>
+  unwrap(client.PATCH("/api/v1/incidents/{incidentId}", { ...incidentPath(incidentId), body }));
+
+export const listIncidentEvents = (incidentId: string, cursor?: string) =>
+  unwrap(
+    client.GET("/api/v1/incidents/{incidentId}/events", {
+      params: { path: { incidentId }, query: cursor ? { cursor } : {} },
+    }),
+  );
+
+export const postIncidentEvent = (incidentId: string, body: IncidentEventCreate) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/events", { ...incidentPath(incidentId), body }),
+  );
+
+export const redactIncidentEvent = (incidentId: string, eventId: string, reason: string) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/events/{eventId}/redact", {
+      params: { path: { incidentId, eventId } },
+      body: { reason },
+    }),
+  );
+
+export const setIncidentStatus = (incidentId: string, body: IncidentStatusChange) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/status", { ...incidentPath(incidentId), body }),
+  );
+
+export const acknowledgeIncident = (incidentId: string) =>
+  unwrap(client.POST("/api/v1/incidents/{incidentId}/acknowledge", incidentPath(incidentId)));
+
+export const setIncidentCommander = (incidentId: string, userId: string | null) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/commander", {
+      ...incidentPath(incidentId),
+      body: { userId },
+    }),
+  );
+
+export const linkIncidentMonitor = (incidentId: string, monitorId: string) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/monitors/{monitorId}", {
+      params: { path: { incidentId, monitorId } },
+    }),
+  );
+
+export const unlinkIncidentMonitor = (incidentId: string, monitorId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/incidents/{incidentId}/monitors/{monitorId}", {
+      params: { path: { incidentId, monitorId } },
+    }),
+  );
+
+export const publishIncident = (incidentId: string, statusPageId: string) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/status-pages/{statusPageId}", {
+      params: { path: { incidentId, statusPageId } },
+    }),
+  );
+
+export const unpublishIncident = (incidentId: string, statusPageId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/incidents/{incidentId}/status-pages/{statusPageId}", {
+      params: { path: { incidentId, statusPageId } },
+    }),
+  );
+
+export const setIncidentTags = (incidentId: string, tags: string[]) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/tags", {
+      ...incidentPath(incidentId),
+      body: { tags },
+    }),
+  );
+
+export const listIncidentFollowups = (incidentId: string) =>
+  unwrap(client.GET("/api/v1/incidents/{incidentId}/followups", incidentPath(incidentId)));
+
+export const createIncidentFollowup = (incidentId: string, body: IncidentFollowupCreate) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/followups", { ...incidentPath(incidentId), body }),
+  );
+
+export const updateIncidentFollowup = (
+  incidentId: string,
+  followupId: string,
+  body: IncidentFollowupUpdate,
+) =>
+  unwrap(
+    client.PATCH("/api/v1/incidents/{incidentId}/followups/{followupId}", {
+      params: { path: { incidentId, followupId } },
+      body,
+    }),
+  );
+
+export const getPostmortem = (incidentId: string) =>
+  unwrap(client.GET("/api/v1/incidents/{incidentId}/postmortem", incidentPath(incidentId)));
+
+export const putPostmortem = (incidentId: string, body: PostmortemUpdate) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/postmortem", { ...incidentPath(incidentId), body }),
+  );
+
+export const setPostmortemStatus = (
+  incidentId: string,
+  status: PostmortemStatus,
+  version: number,
+) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/postmortem/status", {
+      ...incidentPath(incidentId),
+      body: { status, version },
+    }),
+  );
+
+export const getPostmortemTemplate = () => unwrap(client.GET("/api/v1/postmortem-template"));
+
+export const listIncidentDeadlines = (incidentId: string) =>
+  unwrap(client.GET("/api/v1/incidents/{incidentId}/deadlines", incidentPath(incidentId)));
+
+export const addIncidentDeadline = (incidentId: string, body: IncidentDeadlineCreate) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/deadlines", { ...incidentPath(incidentId), body }),
+  );
+
+export const completeIncidentDeadline = (incidentId: string, deadlineId: string) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/deadlines/{deadlineId}/complete", {
+      params: { path: { incidentId, deadlineId } },
+    }),
+  );
+
+export const listIncidentAccess = (incidentId: string) =>
+  unwrap(client.GET("/api/v1/incidents/{incidentId}/access", incidentPath(incidentId)));
+
+export const grantIncidentAccess = (incidentId: string, userId: string) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/access/{userId}", {
+      params: { path: { incidentId, userId } },
+    }),
+  );
+
+export const revokeIncidentAccess = (incidentId: string, userId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/incidents/{incidentId}/access/{userId}", {
+      params: { path: { incidentId, userId } },
+    }),
+  );
+
+export const getIncidentStats = (projectId: string | undefined, from: string, to: string) =>
+  unwrap(
+    client.GET("/api/v1/incident-stats", {
+      params: { query: { from, to, ...(projectId ? { projectId } : {}) } },
+    }),
+  );
+
+export const listSecurityFindings = (
+  projectId: string | undefined,
+  status: SecurityFindingStatus | undefined,
+  cursor?: string,
+) =>
+  unwrap(
+    client.GET("/api/v1/security-findings", {
+      params: {
+        query: {
+          ...(projectId ? { projectId } : {}),
+          ...(status ? { status } : {}),
+          ...(cursor ? { cursor } : {}),
+        },
+      },
+    }),
+  );
+
+export const createSecurityFinding = (body: SecurityFindingCreate) =>
+  unwrap(client.POST("/api/v1/security-findings", { body }));
+
+export const updateSecurityFinding = (findingId: string, body: SecurityFindingUpdate) =>
+  unwrap(
+    client.PATCH("/api/v1/security-findings/{findingId}", {
+      params: { path: { findingId } },
+      body,
+    }),
+  );

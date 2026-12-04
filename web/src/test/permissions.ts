@@ -8,6 +8,7 @@ const PROJECT_VIEWER = [
   "channel.read",
   "incident.read",
   "monitor.read",
+  "postmortem.read",
   "project.members.read",
   "project.read",
   "specula.read",
@@ -16,15 +17,22 @@ const PROJECT_VIEWER = [
 const PROJECT_MEMBER = [
   ...PROJECT_VIEWER,
   "heartbeat.manage",
+  "incident.create",
+  "incident.update",
   "monitor.create",
   "monitor.delete",
   "monitor.update",
+  "postmortem.write",
 ];
 const PROJECT_MAINTAINER = [
   ...PROJECT_MEMBER,
   "channel.manage",
+  "incident.manage",
+  "postmortem.publish",
   "project.members.manage",
   "project.update",
+  "security.manage",
+  "security.read",
   "statuspage.manage",
 ];
 /** Project permissions per role, written out as the role table of the server has them. */
