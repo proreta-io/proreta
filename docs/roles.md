@@ -27,7 +27,15 @@ Permissions of the `organization` level are held only through an organization ro
 | `monitor.create` | project | Create monitors | yes | yes | yes | |
 | `monitor.update` | project | Change, pause and resume monitors | yes | yes | yes | |
 | `monitor.delete` | project | Delete monitors | yes | yes | yes | |
-| `incident.read` | project | Read the incidents of a monitor | yes | yes | yes | yes |
+| `incident.read` | project | Read incidents, their timeline and follow-ups (restricted ones only as creator, commander, on the access list or as organization owner) | yes | yes | yes | yes |
+| `incident.create` | project | Open manual and security incidents | yes | yes | yes | |
+| `incident.update` | project | Post updates, change status, severity and commander, add follow-ups, tags and deadlines | yes | yes | yes | |
+| `incident.manage` | project | Publish incidents on status pages, manage access lists, redact timeline entries, resolve any incident | yes | yes | | |
+| `postmortem.read` | project | Read postmortems | yes | yes | yes | yes |
+| `postmortem.write` | project | Write postmortems and send them to review | yes | yes | yes | |
+| `postmortem.publish` | project | Approve and publish postmortems | yes | yes | | |
+| `security.read` | project | Read the security findings register | yes | yes | | |
+| `security.manage` | project | Add and change security findings | yes | yes | | |
 | `heartbeat.manage` | project | Regenerate heartbeat tokens | yes | yes | yes | |
 | `channel.read` | project | List and read notification channels | yes | yes | yes | yes |
 | `channel.manage` | project | Create, change, test and delete notification channels | yes | yes | | |

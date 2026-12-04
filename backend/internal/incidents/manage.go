@@ -1,0 +1,554 @@
+package incidents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/proreta-io/proreta/backend/internal/audit"
+	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/platform/db"
+	"github.com/proreta-io/proreta/backend/internal/platform/pagecursor"
+	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
+	"github.com/proreta-io/proreta/backend/internal/platform/validation"
+)
+
+// Sources of an incident (incidents.source).
+const (
+	SourceMonitor  = "monitor"
+	SourceSpecula  = "specula"
+	SourceManual   = "manual"
+	SourceSecurity = "security"
+)
+
+// Statuses of an incident. Automatic incidents are open, then resolved.
+const (
+	StatusOpen          = "open"
+	StatusInvestigating = "investigating"
+	StatusIdentified    = "identified"
+	StatusMitigated     = "mitigated"
+	StatusResolved      = "resolved"
+)
+
+// Visibility of an incident: everyone who sees its project, or (restricted) only its creator, its
+// commander, the users on its access list and the organization owners.
+const (
+	VisibilityTenant     = "tenant"
+	VisibilityRestricted = "restricted"
+)
+
+// ReasonManual ends a manual or security incident resolved by a person.
+const ReasonManual = "manual"
+
+// Caps of one incident and of a list page.
+const (
+	MaxTitle         = 200
+	MaxSummary       = 10000
+	MaxEventBody     = 20000
+	MaxEvents        = 1000
+	MaxFollowups     = 100
+	MaxDeadlines     = 50
+	MaxTags          = 20
+	MaxAccess        = 100
+	MaxPage          = 100
+	MaxPostmortemLen = 200 * 1024
+)
+
+var (
+	// ErrNotFound means no incident (or child) with that id exists that the actor may see.
+	ErrNotFound = errors.New("incidents: not found")
+	// ErrConflict means the incident changed since the caller read it (stale version).
+	ErrConflict = errors.New("incidents: changed since it was read")
+	// ErrAutomatic means the operation is not allowed on an incident opened by checks: its status
+	// follows the checks, a person can only annotate it.
+	ErrAutomatic = errors.New("incidents: an automatic incident follows its checks")
+	// ErrResolved means the incident is resolved and its status no longer changes.
+	ErrResolved = errors.New("incidents: incident is resolved")
+	// ErrInvalidTransition means the requested status change is not allowed.
+	ErrInvalidTransition = errors.New("incidents: status change not allowed")
+	// ErrLimit means a per-incident cap is reached.
+	ErrLimit = errors.New("incidents: limit reached")
+	// ErrPostmortemRule means a postmortem rule refuses the change (see postmortems.go).
+	ErrPostmortemRule = errors.New("incidents: postmortem rule")
+)
+
+// Actor is who performs an operation: one tenant, one user, and its roles.
+type Actor struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	IP       netip.Addr
+	Access   authz.Actor
+}
+
+// can reports whether the actor holds a project-scope permission in project; an incident without
+// a project (a Specula incident) needs the permission through the organization role.
+func (a Actor) can(project *uuid.UUID, p authz.Permission) bool {
+	if project == nil {
+		return a.Access.Holds(p)
+	}
+	return a.Access.CanIn(*project, p)
+}
+
+// Manager handles manual and security incidents and everything people add to any incident. All
+// reads of restricted rows go through it: nothing outside this module reads them.
+type Manager struct {
+	pool *db.Pool
+	now  func() time.Time
+}
+
+// NewManager returns a Manager.
+func NewManager(pool *db.Pool) *Manager {
+	return &Manager{pool: pool, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// Incident is one incident as a person sees it.
+type Incident struct {
+	ID     uuid.UUID
+	Source string
+	Status string
+	// ProjectID is stored for manual and security incidents and is the monitor's current project
+	// for a monitor incident; nil for a Specula incident (organization scope).
+	ProjectID       *uuid.UUID
+	Number          *int
+	Title           string
+	PublicTitle     string
+	Severity        string
+	Summary         string
+	CommanderUserID *uuid.UUID
+	CreatedBy       *uuid.UUID
+	StartedAt       time.Time
+	DetectedAt      *time.Time
+	AcknowledgedAt  *time.Time
+	MitigatedAt     *time.Time
+	ResolvedAt      *time.Time
+	ResolveReason   string
+	AwareAt         *time.Time
+	Visibility      string
+	// Reason is the error kind that opened an automatic incident.
+	Reason    string
+	MonitorID *uuid.UUID
+	SpeculaID *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Version   int
+	// Filled by Get only.
+	MonitorIDs []uuid.UUID
+	PageIDs    []uuid.UUID
+	Tags       []string
+}
+
+// Automatic reports whether checks opened the incident.
+func (i Incident) Automatic() bool { return i.Source == SourceMonitor || i.Source == SourceSpecula }
+
+type incidentRow = incidentsdb.GetIncidentRow
+
+func fromRow(r incidentRow) Incident {
+	in := Incident{
+		ID: r.ID, Source: r.Source, Status: r.Status, Title: deref(r.Title), PublicTitle: deref(r.PublicTitle),
+		Severity: deref(r.Severity), Summary: deref(r.Summary), CommanderUserID: r.CommanderUserID, CreatedBy: r.CreatedBy,
+		StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
+		ResolvedAt: r.ResolvedAt, ResolveReason: deref(r.ResolveReason), AwareAt: r.AwareAt, Visibility: r.Visibility,
+		Reason: deref(r.Reason), MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt,
+		UpdatedAt: r.UpdatedAt, Version: int(r.Version),
+	}
+	if !r.NoProject {
+		p := r.ProjectID
+		in.ProjectID = &p
+	}
+	if r.Number != nil {
+		n := int(*r.Number)
+		in.Number = &n
+	}
+	return in
+}
+
+// visible decides whether the actor may read an incident: it must hold incident.read where the
+// incident lives, and a restricted incident additionally needs the actor to be its creator, its
+// commander, on its access list or an organization owner. The list and stats queries apply the
+// same rule in SQL.
+func visible(a Actor, in Incident, hasAccess bool) bool {
+	if !a.can(in.ProjectID, "incident.read") {
+		return false
+	}
+	if in.Visibility != VisibilityRestricted {
+		return true
+	}
+	return a.Access.Role == authz.Owner || isUser(in.CreatedBy, a.UserID) || isUser(in.CommanderUserID, a.UserID) || hasAccess
+}
+
+func isUser(id *uuid.UUID, user uuid.UUID) bool { return id != nil && *id == user }
+
+// load reads an incident the actor may see; lock takes the row lock first (for changes).
+func (m *Manager) load(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID, lock bool) (Incident, error) {
+	if lock {
+		if _, err := q.LockIncident(ctx, incidentsdb.LockIncidentParams{TenantID: a.TenantID, ID: id}); errors.Is(err, pgx.ErrNoRows) {
+			return Incident{}, ErrNotFound
+		} else if err != nil {
+			return Incident{}, fmt.Errorf("incidents: lock: %w", err)
+		}
+	}
+	r, err := q.GetIncident(ctx, incidentsdb.GetIncidentParams{UserID: a.UserID, TenantID: a.TenantID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Incident{}, ErrNotFound
+	}
+	if err != nil {
+		return Incident{}, fmt.Errorf("incidents: get: %w", err)
+	}
+	in := fromRow(r)
+	if !visible(a, in, r.HasAccess) {
+		return Incident{}, ErrNotFound
+	}
+	return in, nil
+}
+
+// loadFor loads an incident for a change that needs permission p.
+func (m *Manager) loadFor(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID, p authz.Permission) (Incident, error) {
+	in, err := m.load(ctx, q, a, id, true)
+	if err != nil {
+		return Incident{}, err
+	}
+	if !a.can(in.ProjectID, p) {
+		return Incident{}, authz.ErrProjectForbidden
+	}
+	return in, nil
+}
+
+// tx runs fn in a tenant transaction of the actor.
+func (m *Manager) tx(ctx context.Context, a Actor, fn func(q *incidentsdb.Queries, tx pgx.Tx) error) error {
+	return db.WithTenantTx(ctx, m.pool, a.TenantID, func(tx pgx.Tx) error { return fn(incidentsdb.New(tx), tx) })
+}
+
+func (m *Manager) audit(ctx context.Context, tx pgx.Tx, a Actor, action, entity string, id uuid.UUID, meta map[string]any) error {
+	user := a.UserID
+	return audit.Record(ctx, tx, audit.Entry{TenantID: a.TenantID, ActorUserID: &user, Action: action,
+		EntityType: entity, EntityID: id.String(), Metadata: meta, IP: a.IP})
+}
+
+// CreateInput opens a manual or security incident.
+type CreateInput struct {
+	ProjectID   uuid.UUID
+	Source      string // SourceManual (default) or SourceSecurity
+	Title       string
+	PublicTitle string
+	Severity    string
+	Summary     string
+	// Status is the starting status: investigating by default, never resolved.
+	Status          string
+	StartedAt       *time.Time
+	DetectedAt      *time.Time
+	AwareAt         *time.Time
+	CommanderUserID *uuid.UUID
+	// Visibility defaults to restricted for a security incident and tenant otherwise.
+	Visibility string
+	MonitorIDs []uuid.UUID
+	Tags       []string
+}
+
+// Create opens a manual or security incident with the next number of its project.
+func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident, error) {
+	verr := &validation.Error{}
+	in.Source = defaultTo(in.Source, SourceManual)
+	in.Status = defaultTo(in.Status, StatusInvestigating)
+	if in.Visibility == "" {
+		in.Visibility = VisibilityTenant
+		if in.Source == SourceSecurity {
+			in.Visibility = VisibilityRestricted
+		}
+	}
+	if in.Source != SourceManual && in.Source != SourceSecurity {
+		verr.Add("source", "must be manual or security")
+	}
+	if in.Status == StatusResolved || !validStatus(in.Status) {
+		verr.Add("status", "must be open, investigating, identified or mitigated")
+	}
+	validateDetails(verr, details{Title: in.Title, PublicTitle: in.PublicTitle, Severity: in.Severity, Summary: in.Summary, Visibility: in.Visibility}, true)
+	tags, err := normalizeTags(in.Tags)
+	if err != nil {
+		verr.Add("tags", err.Error())
+	}
+	if err := verr.Err(); err != nil {
+		return Incident{}, err
+	}
+	now := m.now()
+	started := now
+	if in.StartedAt != nil {
+		started = in.StartedAt.UTC()
+	}
+	if in.Source == SourceSecurity && in.AwareAt == nil {
+		in.AwareAt = &started
+	}
+	var out Incident
+	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+		if err != nil {
+			return fmt.Errorf("incidents: project: %w", err)
+		}
+		if !live || !a.Access.Sees(in.ProjectID) {
+			verr.Add("projectId", "no such project")
+			return verr
+		}
+		if !a.Access.CanIn(in.ProjectID, "incident.create") {
+			return authz.ErrProjectForbidden
+		}
+		if in.CommanderUserID != nil {
+			if err := m.checkPerson(ctx, q, a.TenantID, in.ProjectID, *in.CommanderUserID, "commanderUserId"); err != nil {
+				return err
+			}
+		}
+		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: "incident"})
+		if err != nil {
+			return fmt.Errorf("incidents: number: %w", err)
+		}
+		id := uuidv7.New()
+		ack, mitigated := statusTimes(in.Status, nil, nil, now)
+		user := a.UserID
+		if err := q.InsertManualIncident(ctx, incidentsdb.InsertManualIncidentParams{
+			ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: &in.ProjectID, Number: &n,
+			Title: &in.Title, PublicTitle: nonEmpty(in.PublicTitle), Severity: nonEmpty(in.Severity), Summary: nonEmpty(in.Summary),
+			CommanderUserID: in.CommanderUserID, CreatedBy: &user, StartedAt: started, DetectedAt: in.DetectedAt,
+			AcknowledgedAt: ack, MitigatedAt: mitigated, AwareAt: in.AwareAt, Visibility: in.Visibility,
+		}); err != nil {
+			return fmt.Errorf("incidents: insert: %w", err)
+		}
+		for _, mon := range in.MonitorIDs {
+			if err := m.linkMonitor(ctx, q, a, id, in.ProjectID, mon); err != nil {
+				return err
+			}
+		}
+		for _, t := range tags {
+			if err := q.InsertTag(ctx, incidentsdb.InsertTagParams{TenantID: a.TenantID, IncidentID: id, Tag: t}); err != nil {
+				return fmt.Errorf("incidents: tag: %w", err)
+			}
+		}
+		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "created", Audience: AudienceInternal,
+			Data: map[string]any{"source": in.Source, "status": in.Status, "severity": in.Severity, "visibility": in.Visibility}}); err != nil {
+			return err
+		}
+		if err := m.audit(ctx, tx, a, "incident.created", "incident", id, map[string]any{
+			"source": in.Source, "projectId": in.ProjectID.String(), "number": n, "severity": in.Severity, "visibility": in.Visibility}); err != nil {
+			return err
+		}
+		out, err = m.get(ctx, q, a, id)
+		return err
+	})
+	return out, err
+}
+
+// checkPerson refuses (field error) a user who may not see the project.
+func (m *Manager) checkPerson(ctx context.Context, q *incidentsdb.Queries, tenantID, project, user uuid.UUID, field string) error {
+	ok, err := q.UserSeesProject(ctx, incidentsdb.UserSeesProjectParams{TenantID: tenantID, UserID: user, ProjectID: project})
+	if err != nil {
+		return fmt.Errorf("incidents: person: %w", err)
+	}
+	if !ok {
+		verr := &validation.Error{}
+		verr.Add(field, "not a member of the project")
+		return verr
+	}
+	return nil
+}
+
+// Get returns one incident with its linked monitors, status pages and tags.
+func (m *Manager) Get(ctx context.Context, a Actor, id uuid.UUID) (Incident, error) {
+	var out Incident
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		var err error
+		out, err = m.get(ctx, q, a, id)
+		return err
+	})
+	return out, err
+}
+
+func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID) (Incident, error) {
+	in, err := m.load(ctx, q, a, id, false)
+	if err != nil {
+		return Incident{}, err
+	}
+	k := incidentsdb.ListIncidentMonitorsParams{TenantID: a.TenantID, IncidentID: id}
+	if in.MonitorIDs, err = q.ListIncidentMonitors(ctx, k); err != nil {
+		return Incident{}, fmt.Errorf("incidents: monitors: %w", err)
+	}
+	if in.PageIDs, err = q.ListIncidentPages(ctx, incidentsdb.ListIncidentPagesParams(k)); err != nil {
+		return Incident{}, fmt.Errorf("incidents: pages: %w", err)
+	}
+	if in.Tags, err = q.ListTags(ctx, incidentsdb.ListTagsParams(k)); err != nil {
+		return Incident{}, fmt.Errorf("incidents: tags: %w", err)
+	}
+	in.MonitorIDs, in.PageIDs, in.Tags = orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags)
+	return in, nil
+}
+
+// ListFilter narrows a list; zero values mean no filter.
+type ListFilter struct {
+	ProjectID *uuid.UUID
+	Status    string
+	Severity  string
+	Source    string
+	// Mine keeps the incidents the actor created or commands.
+	Mine bool
+	Page pagecursor.Page
+}
+
+// List returns the incidents the actor may see, newest first, and the cursor of the next page.
+func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, string, error) {
+	var out []Incident
+	sc := a.Access.ScopeFor("incident.read")
+	size := pageSize(f.Page)
+	p := incidentsdb.ListIncidentsParams{
+		TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID,
+		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine,
+		MaxRows: int32(size), //nolint:gosec // pageSize caps it at MaxPage+1
+	}
+	if f.Page.After != nil {
+		p.AfterAt, p.AfterID = &f.Page.After.At, &f.Page.After.ID
+	}
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		rows, err := q.ListIncidents(ctx, p)
+		if err != nil {
+			return fmt.Errorf("incidents: list: %w", err)
+		}
+		out = make([]Incident, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, fromRow(incidentRow{
+				ID: r.ID, Source: r.Source, Status: r.Status, ProjectID: r.ProjectID, NoProject: r.NoProject, Number: r.Number, Title: r.Title,
+				PublicTitle: r.PublicTitle, Severity: r.Severity, Summary: r.Summary, CommanderUserID: r.CommanderUserID, CreatedBy: r.CreatedBy,
+				StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
+				ResolvedAt: r.ResolvedAt, ResolveReason: r.ResolveReason, AwareAt: r.AwareAt, Visibility: r.Visibility, Reason: r.Reason,
+				MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version,
+			}))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	page, next := pagecursor.Trim(pagecursor.Page{Limit: size - 1, After: f.Page.After}, out, func(i Incident) pagecursor.Position {
+		return pagecursor.Position{At: i.StartedAt, ID: i.ID}
+	})
+	return page, next, nil
+}
+
+// pageSize is the number of rows to read for a page of at most MaxPage: one more than the page.
+func pageSize(p pagecursor.Page) int {
+	n := p.Limit
+	if n <= 0 || n > MaxPage {
+		n = MaxPage
+	}
+	return n + 1
+}
+
+// UpdateInput changes the details of an incident. Version is the version the caller read; the
+// change is refused with ErrConflict when the incident changed since.
+type UpdateInput struct {
+	Version     int
+	Title       *string
+	PublicTitle *string
+	Severity    *string
+	Summary     *string
+	DetectedAt  *time.Time
+	AwareAt     *time.Time
+	Visibility  *string
+}
+
+// Update changes title, public title, severity, summary, detection and awareness times and
+// visibility. An automatic incident keeps an empty title unless one is given.
+func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateInput) (Incident, error) {
+	var out Incident
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, id, "incident.update")
+		if err != nil {
+			return err
+		}
+		if in.Version != cur.Version {
+			return ErrConflict
+		}
+		d := details{Title: cur.Title, PublicTitle: cur.PublicTitle, Severity: cur.Severity, Summary: cur.Summary, Visibility: cur.Visibility}
+		set(&d.Title, in.Title)
+		set(&d.PublicTitle, in.PublicTitle)
+		set(&d.Severity, in.Severity)
+		set(&d.Summary, in.Summary)
+		set(&d.Visibility, in.Visibility)
+		verr := &validation.Error{}
+		validateDetails(verr, d, !cur.Automatic())
+		if d.Visibility != cur.Visibility && !a.can(cur.ProjectID, "incident.manage") {
+			return authz.ErrProjectForbidden
+		}
+		if err := verr.Err(); err != nil {
+			return err
+		}
+		detected, aware := cur.DetectedAt, cur.AwareAt
+		if in.DetectedAt != nil {
+			detected = in.DetectedAt
+		}
+		if in.AwareAt != nil {
+			aware = in.AwareAt
+		}
+		if err := q.UpdateIncidentDetails(ctx, incidentsdb.UpdateIncidentDetailsParams{
+			Title: nonEmpty(d.Title), PublicTitle: nonEmpty(d.PublicTitle), Severity: nonEmpty(d.Severity), Summary: nonEmpty(d.Summary),
+			DetectedAt: detected, AwareAt: aware, Visibility: d.Visibility, TenantID: a.TenantID, ID: id,
+		}); err != nil {
+			return fmt.Errorf("incidents: update: %w", err)
+		}
+		changed := []string{}
+		for name, diff := range map[string]bool{"title": d.Title != cur.Title, "publicTitle": d.PublicTitle != cur.PublicTitle,
+			"summary": d.Summary != cur.Summary, "visibility": d.Visibility != cur.Visibility,
+			"detectedAt": !sameTime(detected, cur.DetectedAt), "awareAt": !sameTime(aware, cur.AwareAt)} {
+			if diff {
+				changed = append(changed, name)
+			}
+		}
+		if d.Severity != cur.Severity {
+			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "severity_changed", Audience: AudienceInternal,
+				Data: map[string]any{"from": cur.Severity, "to": d.Severity}}); err != nil {
+				return err
+			}
+		}
+		if len(changed) > 0 {
+			sortStrings(changed)
+			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "details_changed", Audience: AudienceInternal,
+				Data: map[string]any{"fields": changed}}); err != nil {
+				return err
+			}
+		}
+		if err := m.audit(ctx, tx, a, "incident.updated", "incident", id, map[string]any{"fields": changed, "severity": d.Severity}); err != nil {
+			return err
+		}
+		out, err = m.get(ctx, q, a, id)
+		return err
+	})
+	return out, err
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func set(dst *string, v *string) {
+	if v != nil {
+		*dst = strings.TrimSpace(*v)
+	}
+}
+
+func defaultTo(v, d string) string {
+	if v == "" {
+		return d
+	}
+	return v
+}
+
+func orEmpty[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}

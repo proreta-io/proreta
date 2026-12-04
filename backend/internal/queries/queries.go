@@ -504,7 +504,9 @@ func (s *Service) Checks(ctx context.Context, tenantID uuid.UUID, sc authz.Scope
 	return out, nil
 }
 
-// Incidents returns the incidents of a monitor, newest first, at most MaxIncidents.
+// Incidents returns the automatic incidents of a monitor, newest first, at most MaxIncidents. Manual
+// and security incidents that link the monitor are read through the incidents module, which applies
+// their visibility rule.
 func (s *Service) Incidents(ctx context.Context, tenantID uuid.UUID, sc authz.Scope, id uuid.UUID) ([]Incident, error) {
 	var out []Incident
 	err := db.WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
@@ -515,7 +517,7 @@ func (s *Service) Incidents(ctx context.Context, tenantID uuid.UUID, sc authz.Sc
 			SELECT i.id, i.started_at, i.resolved_at, COALESCE(i.reason, '`+unknownReason+`'), i.opened_late, i.resolved_late
 			FROM incident_monitors AS im
 			JOIN incidents AS i ON i.tenant_id = im.tenant_id AND i.id = im.incident_id
-			WHERE im.tenant_id = $1 AND im.monitor_id = $2
+			WHERE im.tenant_id = $1 AND im.monitor_id = $2 AND i.source = 'monitor'
 			ORDER BY i.started_at DESC, i.id DESC
 			LIMIT $3`, tenantID, id, MaxIncidents)
 		if err != nil {

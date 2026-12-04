@@ -29,8 +29,8 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_monitors,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
-		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,org_auth_domains,password_resets,plans,platform_settings,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,sessions," +
+	want := "audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
+		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,org_auth_domains,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
 		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,tenants,users"
 	if got := strings.Join(tables, ","); got != want {
 		t.Fatalf("tables = %s, want %s", got, want)
@@ -189,6 +189,10 @@ var definerAllowList = map[string][]string{
 	// OAuth login: a Google sign-in finds the organization that claimed its
 	// Workspace domain before the tenant is known.
 	"auth_domain_lookup": {"proreta_api"},
+	// Incident timeline: the api redacts an entry of its own tenant; the erasure runs only as the
+	// trigger of a user's deletion.
+	"incident_event_redact":      {"proreta_api"},
+	"incident_events_erase_user": {},
 }
 
 // extraPolicies are the permissive policies on tenant tables that are not tenant isolation

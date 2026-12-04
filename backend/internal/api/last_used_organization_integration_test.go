@@ -34,8 +34,8 @@ func TestIntegrationLastUsedOrganization(t *testing.T) {
 	_, _, bReg := c.register("b@example.com")
 	tenantA, tenantB := tenantOf(aReg), tenantOf(bReg)
 
-	// Features: none on the seeded plans; the plan's list, sorted, once it has some.
-	if me := meOf(t, c, a); me.code != http.StatusOK || me.raw == "" || len(me.body["features"].([]any)) != 0 {
+	// Features: incident management on the seeded plans; the plan's list, sorted, once it changes.
+	if me := meOf(t, c, a); me.code != http.StatusOK || me.raw == "" || len(me.body["features"].([]any)) != 1 {
 		t.Fatalf("features of a free organization: %d %s", me.code, me.raw)
 	}
 	pgtest.MustExec(t, env.AdminConn(t), `UPDATE plans SET features = '{sso,audit-export}' WHERE key = 'internal'`)

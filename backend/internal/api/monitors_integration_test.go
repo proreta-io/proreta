@@ -411,7 +411,7 @@ func TestIntegrationPauseFencesAndURLChangeRestarts(t *testing.T) {
 	// URL change with an open incident.
 	down()
 	pgtest.MustExec(t, admin,
-		`INSERT INTO incidents (id, tenant_id, started_at, reason) SELECT '`+incident+`', tenant_id, now() - interval '1 hour', 'timeout' FROM monitors WHERE id = '`+id+`'`,
+		`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, reason) SELECT '`+incident+`', tenant_id, id, now() - interval '1 hour', 'timeout' FROM monitors WHERE id = '`+id+`'`,
 		`INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id) SELECT tenant_id, '`+incident+`', id FROM monitors WHERE id = '`+id+`'`,
 		`UPDATE monitor_state SET current_incident_id = '`+incident+`' WHERE monitor_id = '`+id+`'`)
 	// A change of other fields only leaves the runtime state alone.

@@ -11,9 +11,9 @@ import (
 
 // Written by hand per role, not computed from the tables in authz.
 const (
-	permsProjectViewer     = "channel.read,incident.read,monitor.read,project.members.read,project.read,specula.read,statuspage.read"
-	permsProjectMember     = permsProjectViewer + ",heartbeat.manage,monitor.create,monitor.delete,monitor.update"
-	permsProjectMaintainer = permsProjectMember + ",channel.manage,project.members.manage,project.update,statuspage.manage"
+	permsProjectViewer     = "channel.read,incident.read,monitor.read,project.members.read,project.read,specula.read,statuspage.read,postmortem.read"
+	permsProjectMember     = permsProjectViewer + ",heartbeat.manage,monitor.create,monitor.delete,monitor.update,incident.create,incident.update,postmortem.write"
+	permsProjectMaintainer = permsProjectMember + ",channel.manage,project.members.manage,project.update,statuspage.manage,incident.manage,postmortem.publish,security.read,security.manage"
 	permsProjectOwner      = permsProjectMaintainer + ",project.delete"
 )
 

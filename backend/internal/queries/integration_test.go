@@ -145,9 +145,9 @@ func (f *fixture) seed() {
 		mUp, cur.Add(5*time.Minute), T.Add(20*24*time.Hour))
 
 	// Incidents of mUp: an old resolved one and the ongoing one.
-	f.exec(`INSERT INTO incidents (id, tenant_id, started_at, resolved_at, resolve_reason, reason) VALUES
-		($1, $3, $4, $5, 'recovered', 'dns'), ($2, $3, $6, NULL, NULL, 'timeout')`,
-		incOld, incOpen, tenantA, T.Add(-5*24*time.Hour), T.Add(-5*24*time.Hour+time.Hour), last.Add(20*time.Minute))
+	f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, resolved_at, resolve_reason, reason) VALUES
+		($1, $3, $7, $4, $5, 'recovered', 'dns'), ($2, $3, $7, $6, NULL, NULL, 'timeout')`,
+		incOld, incOpen, tenantA, T.Add(-5*24*time.Hour), T.Add(-5*24*time.Hour+time.Hour), last.Add(20*time.Minute), mUp)
 	f.exec(`INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id) VALUES ($1, $2, $4), ($1, $3, $4)`, tenantA, incOld, incOpen, mUp)
 	f.exec(`UPDATE monitor_state SET current_incident_id = $2 WHERE monitor_id = $1`, mUp, incOpen)
 
@@ -346,8 +346,8 @@ func TestIntegrationChecksAndIncidents(t *testing.T) {
 	for i := 0; i < queries.MaxIncidents+5; i++ {
 		id := uuid.New()
 		at := f.now.Add(-time.Duration(30+i) * 24 * time.Hour)
-		f.exec(`INSERT INTO incidents (id, tenant_id, started_at, resolved_at, resolve_reason, reason) VALUES ($1, $2, $3, $4, 'recovered', 'dns')`,
-			id, tenantA, at, at.Add(time.Minute))
+		f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, resolved_at, resolve_reason, reason) VALUES ($1, $2, $5, $3, $4, 'recovered', 'dns')`,
+			id, tenantA, at, at.Add(time.Minute), mNew)
 		f.exec(`INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id) VALUES ($1, $2, $3)`, tenantA, id, mNew)
 	}
 	if inc, err := f.svc.Incidents(f.ctx, tenantA, everyProject, mNew); err != nil || len(inc) != queries.MaxIncidents {

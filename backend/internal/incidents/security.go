@@ -1,0 +1,425 @@
+package incidents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/platform/pagecursor"
+	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
+	"github.com/proreta-io/proreta/backend/internal/platform/validation"
+)
+
+// Deadline is a reporting deadline recorded on an incident. The product records and reminds; it
+// does not decide whether a duty applies and files nothing.
+type Deadline struct {
+	ID         uuid.UUID
+	IncidentID uuid.UUID
+	Label      string
+	Preset     string
+	DueAt      time.Time
+	DoneAt     *time.Time
+	DoneBy     *uuid.UUID
+	CreatedBy  *uuid.UUID
+	CreatedAt  time.Time
+}
+
+// DeadlineInput adds a deadline: a preset computed from the incident's awareness (or, for the
+// final CRA report, mitigation) time, or a custom one with its own DueAt.
+type DeadlineInput struct {
+	Preset string
+	Label  string
+	DueAt  *time.Time
+}
+
+// AddDeadline records a deadline (at most MaxDeadlines per incident).
+func (m *Manager) AddDeadline(ctx context.Context, a Actor, incidentID uuid.UUID, in DeadlineInput) (Deadline, error) {
+	verr := &validation.Error{}
+	label := strings.TrimSpace(in.Label)
+	if _, ok := presetLabels[in.Preset]; !ok && in.Preset != PresetCustom {
+		verr.Add("preset", "unknown preset")
+	}
+	if label == "" {
+		label = presetLabels[in.Preset]
+	}
+	if label == "" || utf8.RuneCountInString(label) > 120 {
+		verr.Add("label", "1 to 120 characters")
+	}
+	if err := verr.Err(); err != nil {
+		return Deadline{}, err
+	}
+	var out Deadline
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, incidentID, "incident.update")
+		if err != nil {
+			return err
+		}
+		due, err := deadlineDue(in.Preset, cur.AwareAt, cur.MitigatedAt, in.DueAt)
+		if err != nil {
+			verr.Add("preset", err.Error())
+			return verr
+		}
+		n, err := q.CountDeadlines(ctx, incidentsdb.CountDeadlinesParams{TenantID: a.TenantID, IncidentID: incidentID})
+		if err != nil {
+			return fmt.Errorf("incidents: deadlines: %w", err)
+		}
+		if n >= MaxDeadlines {
+			return fmt.Errorf("%w: at most %d deadlines per incident", ErrLimit, MaxDeadlines)
+		}
+		id, user := uuidv7.New(), a.UserID
+		if err := q.InsertDeadline(ctx, incidentsdb.InsertDeadlineParams{ID: id, TenantID: a.TenantID, IncidentID: incidentID,
+			Label: label, Preset: in.Preset, DueAt: due, CreatedBy: &user}); err != nil {
+			return fmt.Errorf("incidents: add deadline: %w", err)
+		}
+		data := map[string]any{"deadlineId": id.String(), "preset": in.Preset, "dueAt": due.Format(time.RFC3339)}
+		if _, err := m.appendEvent(ctx, q, a, incidentID, eventInput{Kind: "deadline_added", Audience: AudienceInternal, Body: label, Data: data}); err != nil {
+			return err
+		}
+		if err := m.audit(ctx, tx, a, "incident.deadline_added", "incident", incidentID, data); err != nil {
+			return err
+		}
+		out, err = getDeadline(ctx, q, a.TenantID, id)
+		return err
+	})
+	return out, err
+}
+
+// CompleteDeadline marks a deadline done; completing a done one is ErrInvalidTransition.
+func (m *Manager) CompleteDeadline(ctx context.Context, a Actor, incidentID, id uuid.UUID) (Deadline, error) {
+	var out Deadline
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		if _, err := m.loadFor(ctx, q, a, incidentID, "incident.update"); err != nil {
+			return err
+		}
+		d, err := getDeadline(ctx, q, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if d.IncidentID != incidentID {
+			return ErrNotFound
+		}
+		user := a.UserID
+		n, err := q.CompleteDeadline(ctx, incidentsdb.CompleteDeadlineParams{DoneBy: &user, TenantID: a.TenantID, ID: id})
+		if err != nil {
+			return fmt.Errorf("incidents: complete deadline: %w", err)
+		}
+		if n == 0 {
+			return fmt.Errorf("%w: the deadline is already done", ErrInvalidTransition)
+		}
+		data := map[string]any{"deadlineId": id.String()}
+		if _, err := m.appendEvent(ctx, q, a, incidentID, eventInput{Kind: "deadline_done", Audience: AudienceInternal, Data: data}); err != nil {
+			return err
+		}
+		if err := m.audit(ctx, tx, a, "incident.deadline_completed", "incident", incidentID, data); err != nil {
+			return err
+		}
+		out, err = getDeadline(ctx, q, a.TenantID, id)
+		return err
+	})
+	return out, err
+}
+
+// ListDeadlines returns the deadlines of an incident, soonest first.
+func (m *Manager) ListDeadlines(ctx context.Context, a Actor, incidentID uuid.UUID) ([]Deadline, error) {
+	var out []Deadline
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		if _, err := m.load(ctx, q, a, incidentID, false); err != nil {
+			return err
+		}
+		rows, err := q.ListDeadlines(ctx, incidentsdb.ListDeadlinesParams{TenantID: a.TenantID, IncidentID: incidentID})
+		if err != nil {
+			return fmt.Errorf("incidents: deadlines: %w", err)
+		}
+		out = make([]Deadline, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, deadlineFrom(incidentsdb.GetDeadlineRow(r)))
+		}
+		return nil
+	})
+	return out, err
+}
+
+func getDeadline(ctx context.Context, q *incidentsdb.Queries, tenantID, id uuid.UUID) (Deadline, error) {
+	r, err := q.GetDeadline(ctx, incidentsdb.GetDeadlineParams{TenantID: tenantID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Deadline{}, ErrNotFound
+	}
+	if err != nil {
+		return Deadline{}, fmt.Errorf("incidents: deadline: %w", err)
+	}
+	return deadlineFrom(r), nil
+}
+
+func deadlineFrom(r incidentsdb.GetDeadlineRow) Deadline {
+	return Deadline{ID: r.ID, IncidentID: r.IncidentID, Label: r.Label, Preset: r.Preset, DueAt: r.DueAt, DoneAt: r.DoneAt,
+		DoneBy: r.DoneBy, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt}
+}
+
+// Finding is an entry of the security findings register.
+type Finding struct {
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	Number      int
+	Title       string
+	Description string
+	Severity    string
+	CVSSVector  string
+	CVSSScore   *float64
+	Status      string
+	Component   string
+	IncidentID  *uuid.UUID
+	DueOn       *time.Time
+	ReportedBy  string
+	CreatedBy   *uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Version     int
+}
+
+// FindingInput creates a finding or, with Version, replaces its fields.
+type FindingInput struct {
+	Version     int
+	ProjectID   uuid.UUID // create only
+	Title       string
+	Description string
+	Severity    string
+	CVSSVector  string
+	CVSSScore   *float64
+	Status      string
+	Component   string
+	IncidentID  *uuid.UUID
+	DueOn       *time.Time
+	ReportedBy  string
+}
+
+var (
+	findingSeverities = []string{"critical", "high", "medium", "low", "info"}
+	findingStatuses   = []string{"open", "triaged", "in_progress", "fixed", "accepted", "false_positive"}
+)
+
+func validateFinding(verr *validation.Error, in *FindingInput) {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Status = defaultTo(in.Status, "open")
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 200 {
+		verr.Add("title", "1 to 200 characters")
+	}
+	if utf8.RuneCountInString(in.Description) > 20000 {
+		verr.Add("description", "at most 20000 characters")
+	}
+	if !slices.Contains(findingSeverities, in.Severity) {
+		verr.Add("severity", "must be critical, high, medium, low or info")
+	}
+	if !slices.Contains(findingStatuses, in.Status) {
+		verr.Add("status", "must be open, triaged, in_progress, fixed, accepted or false_positive")
+	}
+	validateCVSS(verr, in.CVSSVector, in.CVSSScore)
+	if utf8.RuneCountInString(in.Component) > 200 {
+		verr.Add("component", "at most 200 characters")
+	}
+	if utf8.RuneCountInString(in.ReportedBy) > 200 {
+		verr.Add("reportedBy", "at most 200 characters")
+	}
+}
+
+// CreateFinding adds a finding to a project's register (security.manage).
+func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (Finding, error) {
+	verr := &validation.Error{}
+	validateFinding(verr, &in)
+	if err := verr.Err(); err != nil {
+		return Finding{}, err
+	}
+	var out Finding
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+		if err != nil {
+			return fmt.Errorf("incidents: project: %w", err)
+		}
+		if !live || !a.Access.Sees(in.ProjectID) {
+			verr.Add("projectId", "no such project")
+			return verr
+		}
+		if !a.Access.CanIn(in.ProjectID, "security.manage") {
+			return authz.ErrProjectForbidden
+		}
+		if err := m.checkFindingIncident(ctx, q, a, in.ProjectID, in.IncidentID); err != nil {
+			return err
+		}
+		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: "finding"})
+		if err != nil {
+			return fmt.Errorf("incidents: number: %w", err)
+		}
+		id, user := uuidv7.New(), a.UserID
+		if err := q.InsertFinding(ctx, incidentsdb.InsertFindingParams{ID: id, TenantID: a.TenantID, ProjectID: in.ProjectID, Number: n,
+			Title: in.Title, Description: in.Description, Severity: in.Severity, CvssVector: nonEmpty(in.CVSSVector), CvssScore: in.CVSSScore,
+			Status: in.Status, Component: nonEmpty(strings.TrimSpace(in.Component)), IncidentID: in.IncidentID, DueOn: toDate(in.DueOn),
+			ReportedBy: strings.TrimSpace(in.ReportedBy), CreatedBy: &user}); err != nil {
+			return fmt.Errorf("incidents: add finding: %w", err)
+		}
+		if err := m.audit(ctx, tx, a, "security.finding_created", "security_finding", id, map[string]any{
+			"projectId": in.ProjectID.String(), "number": n, "severity": in.Severity}); err != nil {
+			return err
+		}
+		out, err = getFinding(ctx, q, a.TenantID, id)
+		return err
+	})
+	return out, err
+}
+
+// UpdateFinding replaces the fields of a finding (security.manage); Version must match.
+func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in FindingInput) (Finding, error) {
+	verr := &validation.Error{}
+	validateFinding(verr, &in)
+	if err := verr.Err(); err != nil {
+		return Finding{}, err
+	}
+	var out Finding
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		if _, err := q.LockFinding(ctx, incidentsdb.LockFindingParams{TenantID: a.TenantID, ID: id}); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("incidents: finding: %w", err)
+		}
+		cur, err := m.findingFor(ctx, q, a, id)
+		if err != nil {
+			return err
+		}
+		if !a.Access.CanIn(cur.ProjectID, "security.manage") {
+			return authz.ErrProjectForbidden
+		}
+		if in.Version != cur.Version {
+			return ErrConflict
+		}
+		if err := m.checkFindingIncident(ctx, q, a, cur.ProjectID, in.IncidentID); err != nil {
+			return err
+		}
+		if err := q.UpdateFinding(ctx, incidentsdb.UpdateFindingParams{Title: in.Title, Description: in.Description, Severity: in.Severity,
+			CvssVector: nonEmpty(in.CVSSVector), CvssScore: in.CVSSScore, Status: in.Status, Component: nonEmpty(strings.TrimSpace(in.Component)),
+			IncidentID: in.IncidentID, DueOn: toDate(in.DueOn), ReportedBy: strings.TrimSpace(in.ReportedBy), TenantID: a.TenantID, ID: id}); err != nil {
+			return fmt.Errorf("incidents: update finding: %w", err)
+		}
+		if err := m.audit(ctx, tx, a, "security.finding_updated", "security_finding", id, map[string]any{
+			"status": in.Status, "severity": in.Severity}); err != nil {
+			return err
+		}
+		out, err = getFinding(ctx, q, a.TenantID, id)
+		return err
+	})
+	return out, err
+}
+
+// GetFinding returns a finding the actor may read.
+func (m *Manager) GetFinding(ctx context.Context, a Actor, id uuid.UUID) (Finding, error) {
+	var out Finding
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		var err error
+		out, err = m.findingFor(ctx, q, a, id)
+		return err
+	})
+	return out, err
+}
+
+// findingFor loads a finding the actor may read: security.read in its project, its creator, or
+// someone who may see its linked incident.
+func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID) (Finding, error) {
+	f, err := getFinding(ctx, q, a.TenantID, id)
+	if err != nil {
+		return Finding{}, err
+	}
+	if !a.Access.Sees(f.ProjectID) {
+		return Finding{}, ErrNotFound
+	}
+	if a.Access.CanIn(f.ProjectID, "security.read") || isUser(f.CreatedBy, a.UserID) {
+		return f, nil
+	}
+	if f.IncidentID != nil {
+		if _, err := m.load(ctx, q, a, *f.IncidentID, false); err == nil {
+			return f, nil
+		} else if !errors.Is(err, ErrNotFound) {
+			return Finding{}, err
+		}
+	}
+	return Finding{}, ErrNotFound
+}
+
+// checkFindingIncident requires a linked incident to be one the actor may see, in the same project.
+func (m *Manager) checkFindingIncident(ctx context.Context, q *incidentsdb.Queries, a Actor, project uuid.UUID, id *uuid.UUID) error {
+	if id == nil {
+		return nil
+	}
+	in, err := m.load(ctx, q, a, *id, false)
+	if errors.Is(err, ErrNotFound) || (err == nil && (in.ProjectID == nil || *in.ProjectID != project)) {
+		verr := &validation.Error{}
+		verr.Add("incidentId", "no such incident in the project")
+		return verr
+	}
+	return err
+}
+
+// FindingFilter narrows the findings list.
+type FindingFilter struct {
+	ProjectID *uuid.UUID
+	Status    string
+	Page      pagecursor.Page
+}
+
+// ListFindings returns the findings the actor may read, newest first.
+func (m *Manager) ListFindings(ctx context.Context, a Actor, f FindingFilter) ([]Finding, string, error) {
+	sc, sec := a.Access.ScopeFor("incident.read"), a.Access.ScopeFor("security.read")
+	size := pageSize(f.Page)
+	p := incidentsdb.ListFindingsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), SecurityAll: sec.All,
+		SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, ProjectID: f.ProjectID,
+		Status: nonEmpty(f.Status), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
+	if f.Page.After != nil {
+		p.AfterAt, p.AfterID = &f.Page.After.At, &f.Page.After.ID
+	}
+	var out []Finding
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		rows, err := q.ListFindings(ctx, p)
+		if err != nil {
+			return fmt.Errorf("incidents: findings: %w", err)
+		}
+		out = make([]Finding, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, findingFrom(incidentsdb.GetFindingRow(r)))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	page, next := pagecursor.Trim(pagecursor.Page{Limit: size - 1, After: f.Page.After}, out, func(x Finding) pagecursor.Position {
+		return pagecursor.Position{At: x.CreatedAt, ID: x.ID}
+	})
+	return page, next, nil
+}
+
+func getFinding(ctx context.Context, q *incidentsdb.Queries, tenantID, id uuid.UUID) (Finding, error) {
+	r, err := q.GetFinding(ctx, incidentsdb.GetFindingParams{TenantID: tenantID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Finding{}, ErrNotFound
+	}
+	if err != nil {
+		return Finding{}, fmt.Errorf("incidents: finding: %w", err)
+	}
+	return findingFrom(r), nil
+}
+
+func findingFrom(r incidentsdb.GetFindingRow) Finding {
+	f := Finding{ID: r.ID, ProjectID: r.ProjectID, Number: int(r.Number), Title: r.Title, Description: r.Description, Severity: r.Severity,
+		CVSSVector: deref(r.CvssVector), Status: r.Status, Component: deref(r.Component), IncidentID: r.IncidentID, DueOn: fromDate(r.DueOn),
+		ReportedBy: r.ReportedBy, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: int(r.Version)}
+	if r.CvssScore >= 0 {
+		s := r.CvssScore
+		f.CVSSScore = &s
+	}
+	return f
+}

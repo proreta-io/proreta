@@ -155,13 +155,15 @@ func (e *env) deliver(tenant string, monitor uuid.UUID, kind string, payload map
 	if kind != notify.DeliveryTLSExpiring {
 		inc := uuid.New()
 		incident = &inc
-		// A reminder is checked against its open incident and monitor; the other kinds
-		// get incidents without a monitor, so several can be open for one monitor.
-		monitorCol := "NULL"
+		// A reminder is checked against its open incident and monitor; the other kinds get
+		// manual incidents without a monitor, so several can be open for one monitor.
 		if kind == notify.DeliveryReminder || payload["late"] == true {
-			monitorCol = "'" + monitor.String() + "'"
+			pgtest.MustExec(e.t, e.admin, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES ('%s', '%s', '%s', now())`, inc, tenant, monitor))
+		} else {
+			pgtest.MustExec(e.t, e.admin, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, started_at, source, project_id, number, title)
+				SELECT '%s', '%s', now(), 'manual', m.project_id, (SELECT coalesce(max(number), 0) + 1 FROM incidents WHERE project_id = m.project_id), 't'
+				FROM monitors m WHERE m.id = '%s'`, inc, tenant, monitor))
 		}
-		pgtest.MustExec(e.t, e.admin, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES ('%s', '%s', %s, now())`, inc, tenant, monitorCol))
 	}
 	payload["monitorId"] = monitor
 	raw, _ := json.Marshal(payload)

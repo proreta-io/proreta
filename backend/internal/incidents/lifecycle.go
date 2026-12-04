@@ -1,0 +1,144 @@
+package incidents
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/platform/validation"
+)
+
+// StatusInput changes the status of a manual or security incident. Version, when set, must be the
+// version the caller read. Body is an optional message stored with the change; Audience public
+// makes it a status page update.
+type StatusInput struct {
+	Status   string
+	Version  *int
+	Body     string
+	Audience string
+}
+
+// SetStatus moves a manual or security incident to another status. Resolving needs the creator,
+// the commander or incident.manage; resolved is final.
+func (m *Manager) SetStatus(ctx context.Context, a Actor, id uuid.UUID, in StatusInput) (Incident, Event, error) {
+	verr := &validation.Error{}
+	validateBody(verr, in.Body, false)
+	in.Audience = defaultTo(in.Audience, AudienceInternal)
+	if in.Audience != AudienceInternal && in.Audience != AudiencePublic {
+		verr.Add("audience", "must be internal or public")
+	}
+	if err := verr.Err(); err != nil {
+		return Incident{}, Event{}, err
+	}
+	var out Incident
+	var ev Event
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, id, "incident.update")
+		if err != nil {
+			return err
+		}
+		if in.Version != nil && *in.Version != cur.Version {
+			return ErrConflict
+		}
+		if err := checkTransition(cur.Source, cur.Status, in.Status); err != nil {
+			return err
+		}
+		if in.Status == StatusResolved && !isUser(cur.CreatedBy, a.UserID) && !isUser(cur.CommanderUserID, a.UserID) &&
+			!a.can(cur.ProjectID, "incident.manage") {
+			return authz.ErrProjectForbidden
+		}
+		now := m.now()
+		ack, mitigated := statusTimes(in.Status, cur.AcknowledgedAt, cur.MitigatedAt, now)
+		p := incidentsdb.UpdateIncidentStatusParams{Status: in.Status, AcknowledgedAt: ack, MitigatedAt: mitigated, TenantID: a.TenantID, ID: id}
+		if in.Status == StatusResolved {
+			p.ResolvedAt, p.ResolveReason = &now, nonEmpty(ReasonManual)
+		}
+		if err := q.UpdateIncidentStatus(ctx, p); err != nil {
+			return fmt.Errorf("incidents: status: %w", err)
+		}
+		if ev, err = m.appendEvent(ctx, q, a, id, eventInput{Kind: "status_changed", Audience: in.Audience, Body: in.Body,
+			Data: map[string]any{"from": cur.Status, "to": in.Status}}); err != nil {
+			return err
+		}
+		if err := m.audit(ctx, tx, a, "incident.status_changed", "incident", id, map[string]any{"from": cur.Status, "to": in.Status}); err != nil {
+			return err
+		}
+		out, err = m.get(ctx, q, a, id)
+		return err
+	})
+	return out, ev, err
+}
+
+// Acknowledge records that a person took the incident (acknowledged_at); allowed on automatic
+// incidents too. A second acknowledge changes nothing and returns the incident as it is.
+func (m *Manager) Acknowledge(ctx context.Context, a Actor, id uuid.UUID) (Incident, error) {
+	var out Incident
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, id, "incident.update")
+		if err != nil {
+			return err
+		}
+		if cur.AcknowledgedAt == nil && cur.ResolvedAt == nil {
+			now := m.now()
+			if err := q.AcknowledgeIncident(ctx, incidentsdb.AcknowledgeIncidentParams{AcknowledgedAt: &now, TenantID: a.TenantID, ID: id}); err != nil {
+				return fmt.Errorf("incidents: acknowledge: %w", err)
+			}
+			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "acknowledged", Audience: AudienceInternal}); err != nil {
+				return err
+			}
+			if err := m.audit(ctx, tx, a, "incident.acknowledged", "incident", id, nil); err != nil {
+				return err
+			}
+		}
+		out, err = m.get(ctx, q, a, id)
+		return err
+	})
+	return out, err
+}
+
+// SetCommander names the incident commander (nil clears it). The person must see the project; a
+// Specula incident (no project) needs an organization member.
+func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user *uuid.UUID) (Incident, error) {
+	var out Incident
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, id, "incident.update")
+		if err != nil {
+			return err
+		}
+		if user != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *user, "userId"); err != nil {
+				return err
+			}
+		}
+		if err := q.SetCommander(ctx, incidentsdb.SetCommanderParams{CommanderUserID: user, TenantID: a.TenantID, ID: id}); err != nil {
+			return fmt.Errorf("incidents: commander: %w", err)
+		}
+		data := map[string]any{"userId": nil}
+		if user != nil {
+			data["userId"] = user.String()
+		}
+		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "commander_changed", Audience: AudienceInternal, Data: data}); err != nil {
+			return err
+		}
+		if err := m.audit(ctx, tx, a, "incident.commander_changed", "incident", id, data); err != nil {
+			return err
+		}
+		out, err = m.get(ctx, q, a, id)
+		return err
+	})
+	return out, err
+}
+
+// checkPersonFor checks a person against the incident's project; for an incident without a project
+// the person needs an organization role.
+func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, in Incident, user uuid.UUID, field string) error {
+	project := uuid.Nil
+	if in.ProjectID != nil {
+		project = *in.ProjectID
+	}
+	return m.checkPerson(ctx, q, tenantID, project, user, field)
+}

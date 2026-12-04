@@ -1,5 +1,7 @@
-// Package incidents owns incidents, incident_monitors and the notification outbox
-// (notification_deliveries). It applies the incident state machine (package machine) to a check
+// Package incidents owns incidents, incident_monitors, the incident timeline and what people add
+// to an incident (manage.go and its siblings), and the notification outbox
+// (notification_deliveries). Restricted (security) incidents are read only through this package's
+// Manager, which applies the visibility rule. It applies the incident state machine (package machine) to a check
 // result inside the caller's transaction: per-location and aggregated state, opening and
 // resolving incidents, and outbox rows, so a state change and its notification commit together.
 // It also writes the state-machine fields of monitor_state, which the monitors module created and
@@ -156,6 +158,9 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 		if err := q.InsertIncidentMonitor(ctx, incidentsdb.InsertIncidentMonitorParams{TenantID: in.TenantID, IncidentID: id, MonitorID: in.MonitorID}); err != nil {
 			return machine.Output{}, fmt.Errorf("incidents: link monitor: %w", err)
 		}
+		if err := systemEvent(ctx, tx, in.TenantID, id, startedAt, "created", map[string]any{"reason": in.Result.ErrorKind}); err != nil {
+			return machine.Output{}, err
+		}
 	case machine.Resolved:
 		if incidentID != nil {
 			res, err := q.ResolveIncident(ctx, incidentsdb.ResolveIncidentParams{
@@ -168,6 +173,9 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 				return machine.Output{}, fmt.Errorf("incidents: resolve: %w", err)
 			}
 			startedAt = res.StartedAt.UTC()
+			if err := systemEvent(ctx, tx, in.TenantID, *incidentID, *res.ResolvedAt, "resolved", map[string]any{"reason": ReasonRecovered}); err != nil {
+				return machine.Output{}, err
+			}
 		}
 	}
 
@@ -314,8 +322,13 @@ func (s *Service) ResolveOpen(ctx context.Context, tx pgx.Tx, tenantID, monitorI
 	if st.CurrentIncidentID == nil {
 		return nil
 	}
-	_, err = q.ResolveIncident(ctx, incidentsdb.ResolveIncidentParams{TenantID: tenantID, ID: *st.CurrentIncidentID, ResolveReason: &reason})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	res, err := q.ResolveIncident(ctx, incidentsdb.ResolveIncidentParams{TenantID: tenantID, ID: *st.CurrentIncidentID, ResolveReason: &reason})
+	switch {
+	case err == nil:
+		if err := systemEvent(ctx, tx, tenantID, *st.CurrentIncidentID, *res.ResolvedAt, "resolved", map[string]any{"reason": reason}); err != nil {
+			return err
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("incidents: resolve %s: %w", reason, err)
 	}
 	if err := q.ClearCurrentIncident(ctx, incidentsdb.ClearCurrentIncidentParams{TenantID: tenantID, MonitorID: monitorID}); err != nil {

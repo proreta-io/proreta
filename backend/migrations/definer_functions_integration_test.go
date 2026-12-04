@@ -125,6 +125,9 @@ var definerCalls = map[string]string{
 	"specula_sync_offline":              `SELECT * FROM specula_sync_offline()`,
 	"specula_status_counts":             `SELECT * FROM specula_status_counts()`,
 	"specula_delivery_context":          `SELECT * FROM specula_delivery_context(gen_random_uuid(), gen_random_uuid())`,
+	// The redaction refuses without a tenant (PRI02); the erasure trigger is not callable.
+	"incident_event_redact":      `SELECT incident_event_redact(gen_random_uuid(), gen_random_uuid())`,
+	"incident_events_erase_user": `SELECT incident_events_erase_user()`,
 }
 
 // Every definer function in the allow-list is executable by exactly the roles listed there: a
@@ -158,20 +161,27 @@ func TestIntegrationDefinerCallsByRole(t *testing.T) {
 }
 
 // The partial unique index allows one open automatic incident per monitor; resolved and manual
-// (monitor_id NULL) incidents are not limited.
+// incidents (monitor_id NULL, the monitor linked through incident_monitors) are not limited.
 func TestIntegrationOneOpenIncidentPerMonitor(t *testing.T) {
 	env := pgtest.New(t, pgtest.DBName("oneopen"))
 	ctx := context.Background()
 	admin := env.AdminConn(t)
 	pgtest.MustExec(t, admin, `INSERT INTO tenants (id, slug, name) VALUES ('`+tenantA+`', 'a', 'A')`)
 	m := seedMonitor(t, admin, tenantA, "now()", false, false)
+	manual := 0
 	insert := func(monitor string) (string, error) {
 		id := uuid.New().String()
-		mon := "NULL"
-		if monitor != "" {
-			mon = "'" + monitor + "'"
+		if monitor == "" {
+			// A manual incident links monitors through incident_monitors, never monitor_id.
+			manual++
+			_, err := admin.Exec(ctx, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, source, project_id, number, title, started_at)
+				VALUES ('%s', '%s', 'manual', %s, %d, 'Outage', now())`, id, tenantA, defaultProject(tenantA), manual))
+			if err == nil {
+				pgtest.MustExec(t, admin, fmt.Sprintf(`INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id) VALUES ('%s', '%s', '%s')`, tenantA, id, m))
+			}
+			return id, err
 		}
-		_, err := admin.Exec(ctx, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES ('%s', '%s', %s, now())`, id, tenantA, mon))
+		_, err := admin.Exec(ctx, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES ('%s', '%s', '%s', now())`, id, tenantA, monitor))
 		return id, err
 	}
 	first, err := insert(m)

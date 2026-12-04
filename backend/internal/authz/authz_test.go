@@ -239,6 +239,14 @@ var expectedInProject = map[Permission][]Role{
 	"specula.read":           {Owner, Maintainer, Member, Viewer},
 	"monitor.read":           {Owner, Maintainer, Member, Viewer},
 	"incident.read":          {Owner, Maintainer, Member, Viewer},
+	"incident.create":        {Owner, Maintainer, Member},
+	"incident.update":        {Owner, Maintainer, Member},
+	"incident.manage":        {Owner, Maintainer},
+	"postmortem.read":        {Owner, Maintainer, Member, Viewer},
+	"postmortem.write":       {Owner, Maintainer, Member},
+	"postmortem.publish":     {Owner, Maintainer},
+	"security.read":          {Owner, Maintainer},
+	"security.manage":        {Owner, Maintainer},
 	"channel.read":           {Owner, Maintainer, Member, Viewer},
 	"monitor.create":         {Owner, Maintainer, Member},
 	"monitor.update":         {Owner, Maintainer, Member},
@@ -492,8 +500,8 @@ func TestHeldAndRolesWith(t *testing.T) {
 	if got := (Actor{}).Held(); len(got) != 0 {
 		t.Errorf("nobody holds %v", got)
 	}
-	if got := (Actor{UserID: uuid.New(), Role: Member}).Held(); len(got) != 14 {
-		t.Errorf("member holds %v, want 14 permissions", got)
+	if got := (Actor{UserID: uuid.New(), Role: Member}).Held(); len(got) != 18 {
+		t.Errorf("member holds %v, want 18 permissions", got)
 	}
 	if got := ProjectPermissions("nobody"); len(got) != 0 {
 		t.Errorf("unknown role holds %v in a project", got)
