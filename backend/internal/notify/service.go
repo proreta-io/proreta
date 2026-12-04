@@ -123,8 +123,7 @@ type Channel struct {
 	ProjectID *uuid.UUID
 	// ConfigHidden is true when the settings were withheld by ForViewer.
 	ConfigHidden bool
-	// AllowRestricted sends restricted (security) incidents with their details; without it the
-	// channel gets a notice without title or text.
+	// AllowRestricted: the channel also gets restricted (security) incidents; others never do.
 	AllowRestricted bool
 	// Status is StatusActive or StatusFailed.
 	Status    string

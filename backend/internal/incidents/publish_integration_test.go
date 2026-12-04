@@ -89,17 +89,15 @@ func TestIntegrationIncidentNotifications(t *testing.T) {
 		t.Fatalf("resolved: %v", got) // an internal resolution text stays internal
 	}
 
-	// A restricted incident goes with its title only to the channel marked for it.
+	// A restricted incident goes only to the channel marked for it.
 	sec := f.create(f.member, incidents.CreateInput{Source: incidents.SourceSecurity, Title: "Leaked token"})
-	got := f.deliveries(sec.ID, "incident_opened")
-	if len(got) != 2 || got[trusted]["title"] != "Leaked token" || got[trusted]["restricted"] != nil ||
-		got[plain]["title"] != nil || got[plain]["restricted"] != true {
+	if got := f.deliveries(sec.ID, "incident_opened"); len(got) != 1 || got[trusted]["title"] != "Leaked token" {
 		t.Fatalf("restricted: %v", got)
 	}
 	if _, err := f.m.PostUpdate(f.ctx, f.actor(f.member), sec.ID, "token rotated", incidents.AudiencePublic); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.deliveries(sec.ID, "incident_updated"); got[plain]["body"] != nil || got[trusted]["body"] != "token rotated" {
+	if got := f.deliveries(sec.ID, "incident_updated"); len(got) != 1 || got[trusted]["body"] != "token rotated" {
 		t.Fatalf("restricted update: %v", got)
 	}
 

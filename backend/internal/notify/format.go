@@ -60,8 +60,7 @@ type Payload struct {
 	SpeculaName  string     `json:"speculaName,omitempty"`
 	MonitorCount int        `json:"monitorCount,omitempty"`
 	// The incident_* kinds: the incident's number, title, severity and status, the text of the
-	// update (public text only) and the names of its project and organization. Restricted means
-	// the channel is not marked for restricted incidents: title and text were left out.
+	// update (public text only) and the names of its project and organization.
 	IncidentNumber   int    `json:"incidentNumber,omitempty"`
 	Title            string `json:"title,omitempty"`
 	Severity         string `json:"severity,omitempty"`
@@ -69,7 +68,6 @@ type Payload struct {
 	Body             string `json:"body,omitempty"`
 	ProjectName      string `json:"projectName,omitempty"`
 	OrganizationName string `json:"organizationName,omitempty"`
-	Restricted       bool   `json:"restricted,omitempty"`
 }
 
 // ErrBadPayload means an outbox row cannot be turned into a message; retrying will not help.
@@ -153,11 +151,8 @@ func IncidentURL(publicURL string, id uuid.UUID) string {
 	return trimSlash(publicURL) + "/incidents/" + id.String()
 }
 
-// incidentName is "#12 Title", or "A restricted incident (#12)" when the details were withheld.
+// incidentName is "#12 Title".
 func incidentName(p Payload) string {
-	if p.Restricted {
-		return fmt.Sprintf("A restricted incident (#%d)", p.IncidentNumber)
-	}
 	return fmt.Sprintf("#%d %s", p.IncidentNumber, p.Title)
 }
 
@@ -183,7 +178,7 @@ func FormatIncident(kind string, p Payload, publicURL string) string {
 	if len(facts) > 0 {
 		b.WriteString("\n" + strings.Join(facts, " · "))
 	}
-	if p.Body != "" && !p.Restricted {
+	if p.Body != "" {
 		b.WriteString("\n" + Escape(p.Body))
 	}
 	if p.IncidentID != nil {

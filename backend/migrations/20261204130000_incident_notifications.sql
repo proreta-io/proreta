@@ -9,8 +9,8 @@ SET LOCAL lock_timeout = '5s';
 -- Channels: incident events and the restricted flag
 -- ---------------------------------------------------------------------------------------------
 
--- A restricted (security) incident is sent with its details only to channels marked for it;
--- every other subscribed channel gets a notice without title or text.
+-- A restricted (security) incident is sent only to channels marked for it; the other subscribed
+-- channels of the project never hear of it.
 ALTER TABLE notification_channels ADD COLUMN allow_restricted boolean DEFAULT false NOT NULL;
 
 ALTER TABLE notification_channels

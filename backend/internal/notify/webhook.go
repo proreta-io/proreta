@@ -132,7 +132,7 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 }
 
 // incidentValues are the placeholder values of a manual or security incident; monitor.* and the
-// check values are empty. A restricted payload has no title and no text.
+// check values are empty.
 func incidentValues(kind string, p Payload, publicURL string) (map[string]string, error) {
 	if p.IncidentID == nil {
 		return nil, ErrBadPayload
@@ -143,9 +143,6 @@ func incidentValues(kind string, p Payload, publicURL string) (map[string]string
 		"project.name": p.ProjectName, "organization.name": p.OrganizationName,
 		"incident.id": p.IncidentID.String(), "incident.title": p.Title, "incident.severity": p.Severity,
 		"incident.status": p.Status, "incident.url": u, "update.body": p.Body, "link": u,
-	}
-	if p.Restricted {
-		v["incident.title"], v["update.body"] = incidentName(p), ""
 	}
 	if p.StartedAt != nil {
 		v["incident.startedAt"] = p.StartedAt.UTC().Format(time.RFC3339)

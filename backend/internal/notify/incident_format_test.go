@@ -9,21 +9,18 @@ import (
 	"github.com/google/uuid"
 )
 
-func incidentPayload(t *testing.T, restricted bool) []byte {
+func incidentPayload(t *testing.T) []byte {
 	t.Helper()
 	id := uuid.MustParse("01920000-0000-7000-8000-0000000000cc")
 	start := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	end := start.Add(90 * time.Minute)
 	p := Payload{IncidentID: &id, StartedAt: &start, ResolvedAt: &end, IncidentNumber: 7, Title: "Checkout <!channel>", Severity: "sev1",
-		Status: "resolved", Body: "Fixed <https://evil|here>", ProjectName: "Shop", OrganizationName: "Acme", Restricted: restricted}
-	if restricted {
-		p.Title, p.Body = "", ""
-	}
+		Status: "resolved", Body: "Fixed <https://evil|here>", ProjectName: "Shop", OrganizationName: "Acme"}
 	return mustJSON(t, p)
 }
 
 func TestFormatIncidentMessages(t *testing.T) {
-	raw := incidentPayload(t, false)
+	raw := incidentPayload(t)
 	got, err := Message(DeliveryIncidentOpened, raw, publicURL+"/", []string{"@here"})
 	want := "<!here> :rotating_light: Incident *#7 Checkout &lt;!channel&gt;* opened\nSeverity: sev1 · Status: resolved\nFixed &lt;https://evil|here&gt;\n" +
 		"<https://proreta.example.com/incidents/01920000-0000-7000-8000-0000000000cc|Open in Proreta>"
@@ -36,17 +33,13 @@ func TestFormatIncidentMessages(t *testing.T) {
 	if got, _ := Message(DeliveryIncidentResolved, raw, publicURL, nil); !strings.HasPrefix(got, ":large_green_circle: Incident *#7") {
 		t.Fatalf("resolved: %q", got)
 	}
-	got, _ = Message(DeliveryIncidentOpened, incidentPayload(t, true), publicURL, nil)
-	if !strings.Contains(got, "*A restricted incident (#7)* opened") || strings.Contains(got, "Checkout") || strings.Contains(got, "Fixed") {
-		t.Fatalf("restricted: %q", got)
-	}
 	if _, err := Message(DeliveryIncidentOpened, []byte(`{"incidentNumber":1}`), publicURL, nil); !errors.Is(err, ErrBadPayload) {
 		t.Fatalf("payload without incident: %v", err)
 	}
 }
 
 func TestIncidentWebhookValues(t *testing.T) {
-	v, err := WebhookValues(DeliveryIncidentResolved, incidentPayload(t, false), publicURL, WebhookContext{})
+	v, err := WebhookValues(DeliveryIncidentResolved, incidentPayload(t), publicURL, WebhookContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,14 +50,10 @@ func TestIncidentWebhookValues(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, v[k], want)
 		}
 	}
-	v, _ = WebhookValues(DeliveryIncidentOpened, incidentPayload(t, true), publicURL, WebhookContext{})
-	if v["incident.title"] != "A restricted incident (#7)" || v["update.body"] != "" {
-		t.Fatalf("restricted values: %v", v)
-	}
 	// The incident placeholders render, escaped for JSON.
 	v["update.body"] = `a "quoted" text`
 	body, err := RenderTemplate(ContentJSON, `{"t":"{{incident.title}}","b":"{{update.body}}","u":"{{incident.url}}","s":"{{incident.severity}}/{{incident.status}}"}`, v)
-	if err != nil || body != `{"t":"A restricted incident (#7)","b":"a \"quoted\" text","u":"`+publicURL+`/incidents/01920000-0000-7000-8000-0000000000cc","s":"sev1/resolved"}` {
+	if err != nil || body != `{"t":"Checkout <!channel>","b":"a \"quoted\" text","u":"`+publicURL+`/incidents/01920000-0000-7000-8000-0000000000cc","s":"sev1/resolved"}` {
 		t.Fatalf("template: %s %v", body, err)
 	}
 }

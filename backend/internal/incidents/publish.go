@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -18,8 +19,8 @@ import (
 // notifyChange queues the notification of a lifecycle step of a manual or security incident (an
 // event of notify: opened, updated, resolved) to the subscribed channels of its project, in the
 // caller's transaction. Automatic incidents notify through their monitor and are skipped. A
-// restricted incident goes with its title and text only to channels marked allow_restricted; the
-// others get a notice without them. Only public text is ever sent: body is "" for internal entries.
+// restricted incident goes only to channels marked allow_restricted, so the others do not learn it
+// exists. Only public text is ever sent: body is "" for internal entries.
 func (m *Manager) notifyChange(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, event, body string) error {
 	if in.Automatic() || in.ProjectID == nil || in.Number == nil {
 		return nil
@@ -28,6 +29,9 @@ func (m *Manager) notifyChange(ctx context.Context, q *incidentsdb.Queries, a Ac
 	if err != nil {
 		return fmt.Errorf("incidents: channels: %w", err)
 	}
+	channels = slices.DeleteFunc(channels, func(c incidentsdb.IncidentChannelsRow) bool {
+		return in.Visibility == VisibilityRestricted && !c.AllowRestricted
+	})
 	if len(channels) == 0 {
 		return nil
 	}
@@ -36,20 +40,13 @@ func (m *Manager) notifyChange(ctx context.Context, q *incidentsdb.Queries, a Ac
 		return fmt.Errorf("incidents: names: %w", err)
 	}
 	id, started := in.ID, in.StartedAt
-	full := notify.Payload{IncidentID: &id, StartedAt: &started, ResolvedAt: in.ResolvedAt, IncidentNumber: *in.Number,
+	raw, err := json.Marshal(notify.Payload{IncidentID: &id, StartedAt: &started, ResolvedAt: in.ResolvedAt, IncidentNumber: *in.Number,
 		Title: in.Title, Severity: in.Severity, Status: in.Status, Body: truncateRunes(body, notify.MaxUpdateBody),
-		ProjectName: names.ProjectName, OrganizationName: names.OrganizationName}
-	withheld := full
-	withheld.Title, withheld.Body, withheld.Restricted = "", "", true
+		ProjectName: names.ProjectName, OrganizationName: names.OrganizationName})
+	if err != nil {
+		return fmt.Errorf("incidents: payload: %w", err)
+	}
 	for _, c := range channels {
-		p := full
-		if in.Visibility == VisibilityRestricted && !c.AllowRestricted {
-			p = withheld
-		}
-		raw, err := json.Marshal(p)
-		if err != nil {
-			return fmt.Errorf("incidents: payload: %w", err)
-		}
 		if err := q.InsertIncidentDelivery(ctx, incidentsdb.InsertIncidentDeliveryParams{ID: uuidv7.New(), TenantID: a.TenantID,
 			Kind: event, IncidentID: &id, ChannelID: c.ID, Payload: raw}); err != nil {
 			return fmt.Errorf("incidents: queue notification: %w", err)
