@@ -197,6 +197,9 @@ func (m *Manager) SetPostmortemStatus(ctx context.Context, a Actor, incidentID u
 		if err := m.audit(ctx, tx, a, action, "incident", incidentID, data); err != nil {
 			return err
 		}
+		if err := m.refreshPages(ctx, q, tx, a, incidentID); err != nil {
+			return err
+		}
 		out, err = getPostmortem(ctx, q, a.TenantID, incidentID, false)
 		return err
 	})

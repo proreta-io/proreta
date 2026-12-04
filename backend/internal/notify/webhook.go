@@ -70,6 +70,9 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, ErrBadPayload
 	}
+	if IncidentKind(kind) {
+		return incidentValues(kind, p, publicURL)
+	}
 	v := map[string]string{
 		"monitor.id":        p.MonitorID.String(),
 		"monitor.name":      p.MonitorName,
@@ -124,6 +127,34 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 	}
 	if p.ResolvedAt != nil {
 		v["incident.resolvedAt"] = p.ResolvedAt.UTC().Format(time.RFC3339)
+	}
+	return v, nil
+}
+
+// incidentValues are the placeholder values of a manual or security incident; monitor.* and the
+// check values are empty. A restricted payload has no title and no text.
+func incidentValues(kind string, p Payload, publicURL string) (map[string]string, error) {
+	if p.IncidentID == nil {
+		return nil, ErrBadPayload
+	}
+	u := IncidentURL(publicURL, *p.IncidentID)
+	v := map[string]string{
+		"event": kind, "status": p.Status, "late": "false",
+		"project.name": p.ProjectName, "organization.name": p.OrganizationName,
+		"incident.id": p.IncidentID.String(), "incident.title": p.Title, "incident.severity": p.Severity,
+		"incident.status": p.Status, "incident.url": u, "update.body": p.Body, "link": u,
+	}
+	if p.Restricted {
+		v["incident.title"], v["update.body"] = incidentName(p), ""
+	}
+	if p.StartedAt != nil {
+		v["incident.startedAt"] = p.StartedAt.UTC().Format(time.RFC3339)
+	}
+	if p.ResolvedAt != nil {
+		v["incident.resolvedAt"] = p.ResolvedAt.UTC().Format(time.RFC3339)
+		if p.StartedAt != nil {
+			v["incident.duration"] = HumanDuration(p.ResolvedAt.Sub(*p.StartedAt))
+		}
 	}
 	return v, nil
 }

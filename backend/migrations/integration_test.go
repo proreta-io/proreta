@@ -193,6 +193,9 @@ var definerAllowList = map[string][]string{
 	// trigger of a user's deletion.
 	"incident_event_redact":      {"proreta_api"},
 	"incident_events_erase_user": {},
+	// Public fields of published manual incidents for the status page snapshot (api and jobs).
+	"status_page_incidents":        {"proreta_api", "proreta_worker"},
+	"status_page_incident_updates": {"proreta_api", "proreta_worker"},
 }
 
 // extraPolicies are the permissive policies on tenant tables that are not tenant isolation

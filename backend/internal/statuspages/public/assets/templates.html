@@ -36,7 +36,8 @@
     <ul class="incidents">
       {{range .Active}}<li id="incident-{{.Ref}}">
         <div class="title"><span class="shape s-outage" aria-hidden="true"></span>{{.Title}}</div>
-        <div class="when mono">Since <time datetime="{{.StartISO}}">{{.Start}}</time> · ongoing for {{.Duration}}</div>
+        <div class="when mono">{{if .StatusText}}{{.StatusText}} · {{end}}Since <time datetime="{{.StartISO}}">{{.Start}}</time> · ongoing for {{.Duration}}</div>
+        {{template "updates" .}}
       </li>{{end}}
     </ul>
   </section>
@@ -76,6 +77,7 @@
       {{range .Past}}<li id="incident-{{.Ref}}">
         <div class="title">{{.Title}}</div>
         <div class="when mono"><time datetime="{{.StartISO}}">{{.Start}}</time> to <time datetime="{{.EndISO}}">{{.End}}</time> · resolved after {{.Duration}}</div>
+        {{template "updates" .}}
       </li>{{end}}
     </ul>
     {{else}}<p class="empty">No incidents in the last 90 days.</p>{{end}}
@@ -91,6 +93,12 @@
 </body>
 </html>
 {{end}}
+
+{{define "updates"}}{{if .Updates}}
+        <ol class="updates">
+          {{range .Updates}}<li><div class="when mono">{{if .StatusText}}{{.StatusText}} · {{end}}<time datetime="{{.AtISO}}">{{.At}}</time></div><p class="text">{{.Body}}</p></li>{{end}}
+        </ol>{{end}}{{if .Postmortem}}
+        <details class="postmortem"><summary>Postmortem</summary><p class="text">{{.Postmortem}}</p></details>{{end}}{{end}}
 
 {{define "lock"}}{{template "head" .}}
 </head>

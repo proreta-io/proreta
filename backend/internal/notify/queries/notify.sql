@@ -1,11 +1,11 @@
 -- name: ListChannels :many
-SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template
+SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted
 FROM notification_channels
 WHERE tenant_id = @tenant_id AND deleted_at IS NULL
 ORDER BY created_at, id;
 
 -- name: GetChannelInfo :one
-SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template
+SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted
 FROM notification_channels
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 
@@ -19,12 +19,12 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL
 FOR NO KEY UPDATE;
 
 -- name: InsertChannel :exec
-INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template)
-VALUES (@id, @tenant_id, @type, @name, @config_encrypted, @events, @mention, @reminder_minutes, sqlc.narg('project_id'), sqlc.narg('content_type'), sqlc.narg('body_template'));
+INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted)
+VALUES (@id, @tenant_id, @type, @name, @config_encrypted, @events, @mention, @reminder_minutes, sqlc.narg('project_id'), sqlc.narg('content_type'), sqlc.narg('body_template'), @allow_restricted);
 
 -- name: UpdateChannel :exec
 UPDATE notification_channels
-SET name = @name, events = @events, mention = @mention, reminder_minutes = @reminder_minutes,
+SET name = @name, events = @events, mention = @mention, reminder_minutes = @reminder_minutes, allow_restricted = @allow_restricted,
     content_type = sqlc.narg('content_type'), body_template = sqlc.narg('body_template'), updated_at = now()
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 

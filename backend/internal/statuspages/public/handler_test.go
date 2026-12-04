@@ -561,3 +561,41 @@ func TestLastGoodSnapshotIsServedWhileTheSourceIsDown(t *testing.T) {
 		t.Errorf("expired snapshot not served during an outage: %d", r.code)
 	}
 }
+
+// Public updates and the postmortem of a published incident are shown as escaped text, in the page
+// and in the feed.
+func TestPublishedIncidentTextIsEscaped(t *testing.T) {
+	h := newHarness(t)
+	h.src.pages["acme"] = stored{payload: payload(t, func(s *statuspages.Snapshot) {
+		pm := "## Cause\n" + xss
+		inc := &s.PastIncidents[0]
+		inc.Status, inc.Postmortem = "resolved", &pm
+		inc.Updates = []statuspages.Update{{At: *inc.ResolvedAt, Status: "resolved", Body: "Fixed " + xss}, {At: inc.StartedAt, Status: "identified", Body: "[x](javascript:alert(3))"}}
+	})}
+	r := h.get("/status/acme")
+	for _, want := range []string{"Postmortem", "## Cause", "Fixed &lt;script&gt;", "[x](javascript:alert(3))", "Identified"} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"<script>", "<img src=x", `href="javascript`} {
+		if strings.Contains(r.body, bad) {
+			t.Errorf("unescaped %q in page", bad)
+		}
+	}
+	f := h.get("/status/acme/feed.rss")
+	var feed rss
+	if err := xml.Unmarshal([]byte(f.body), &feed); err != nil {
+		t.Fatalf("rss is not XML: %v", err)
+	}
+	var guids []string
+	for _, it := range feed.Channel.Items {
+		guids = append(guids, it.GUID.Value)
+	}
+	if got := strings.Join(guids, " "); !strings.Contains(got, "bbbbbbbbbbbbbbbbbbbbbbbb-postmortem") || strings.Count(got, "bbbbbbbbbbbbbbbbbbbbbbbb-update-") != 2 {
+		t.Fatalf("feed items: %s", got)
+	}
+	if strings.Contains(f.body, "<script>") {
+		t.Fatal("rss not escaped")
+	}
+}

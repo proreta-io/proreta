@@ -14,6 +14,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/audit"
 	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/pagecursor"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
@@ -335,8 +336,10 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 			"source": in.Source, "projectId": in.ProjectID.String(), "number": n, "severity": in.Severity, "visibility": in.Visibility}); err != nil {
 			return err
 		}
-		out, err = m.get(ctx, q, a, id)
-		return err
+		if out, err = m.get(ctx, q, a, id); err != nil {
+			return err
+		}
+		return m.notifyChange(ctx, q, a, out, notify.EventIncidentOpened, "")
 	})
 	return out, err
 }
@@ -518,6 +521,9 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			}
 		}
 		if err := m.audit(ctx, tx, a, "incident.updated", "incident", id, map[string]any{"fields": changed, "severity": d.Severity}); err != nil {
+			return err
+		}
+		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {
 			return err
 		}
 		out, err = m.get(ctx, q, a, id)

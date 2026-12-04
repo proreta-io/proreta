@@ -29,7 +29,7 @@ monitor_schedule_epochs kind=r owner=proreta_owner rls=true force=true acl=prore
 monitor_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=80 acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
 monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-notification_deliveries kind=r owner=proreta_owner rls=true force=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
+notification_deliveries kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
 org_auth_domains kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 password_resets kind=r owner=proreta_owner rls=false force=false acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 plans kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
@@ -295,6 +295,7 @@ notification_channels.12 deleted_at timestamp with time zone
 notification_channels.13 project_id uuid
 notification_channels.14 content_type text
 notification_channels.15 body_template text
+notification_channels.16 allow_restricted boolean not null default false
 notification_deliveries.1 id uuid not null
 notification_deliveries.2 tenant_id uuid not null
 notification_deliveries.3 kind text not null
@@ -717,7 +718,7 @@ notification_channels notification_channels_body_template_check CHECK ((char_len
 notification_channels notification_channels_config_encrypted_check CHECK (((length(config_encrypted) >= 1) AND (length(config_encrypted) <= 4096)))
 notification_channels notification_channels_config_present CHECK (((deleted_at IS NOT NULL) OR (config_encrypted IS NOT NULL)))
 notification_channels notification_channels_content_type_check CHECK ((content_type = ANY (ARRAY['json'::text, 'text'::text])))
-notification_channels notification_channels_events_check CHECK ((((cardinality(events) >= 1) AND (cardinality(events) <= 5)) AND (events <@ ARRAY['down'::text, 'recovered'::text, 'tls_expiring'::text, 'agent_offline'::text, 'agent_online'::text])))
+notification_channels notification_channels_events_check CHECK ((((cardinality(events) >= 1) AND (cardinality(events) <= 8)) AND (events <@ ARRAY['down'::text, 'recovered'::text, 'tls_expiring'::text, 'agent_offline'::text, 'agent_online'::text, 'incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])))
 notification_channels notification_channels_mention_check CHECK (((cardinality(mention) <= 3) AND (array_to_string(mention, ' '::text) ~ '^((@here|@channel|<!subteam\^[A-Z0-9]{2,20}>|<@[UW][A-Z0-9]{2,20}>)( |$))*$'::text)))
 notification_channels notification_channels_name_check CHECK (((length(name) >= 1) AND (length(name) <= 60)))
 notification_channels notification_channels_pkey PRIMARY KEY (id)
@@ -733,13 +734,17 @@ notification_deliveries notification_deliveries_check CHECK (((status = 'in_prog
 notification_deliveries notification_deliveries_check1 CHECK (((status = 'sent'::text) = (sent_at IS NOT NULL)))
 notification_deliveries notification_deliveries_check2 CHECK (((kind = 'tls_expiring'::text) OR (incident_id IS NOT NULL)))
 notification_deliveries notification_deliveries_claim_token_check CHECK (((status = 'in_progress'::text) = (claim_token IS NOT NULL)))
-notification_deliveries notification_deliveries_kind_check CHECK ((kind = ANY (ARRAY['opened'::text, 'resolved'::text, 'tls_expiring'::text, 'reminder'::text, 'agent_offline'::text, 'agent_online'::text])))
+notification_deliveries notification_deliveries_kind_check CHECK ((kind = ANY (ARRAY['opened'::text, 'resolved'::text, 'tls_expiring'::text, 'reminder'::text, 'agent_offline'::text, 'agent_online'::text, 'incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])))
 notification_deliveries notification_deliveries_last_error_check CHECK ((length(last_error) <= 500))
 notification_deliveries notification_deliveries_payload_check CHECK ((jsonb_typeof(payload) = 'object'::text))
 notification_deliveries notification_deliveries_pkey PRIMARY KEY (id)
 notification_deliveries notification_deliveries_specula_fkey FOREIGN KEY (tenant_id, specula_id) REFERENCES specula_agents(tenant_id, id)
 notification_deliveries notification_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'in_progress'::text, 'sent'::text, 'failed'::text])))
-notification_deliveries notification_deliveries_subject_check CHECK ((((kind = ANY (ARRAY['agent_offline'::text, 'agent_online'::text])) = (specula_id IS NOT NULL)) AND ((specula_id IS NOT NULL) <> (monitor_id IS NOT NULL))))
+notification_deliveries notification_deliveries_subject_check CHECK (
+CASE
+    WHEN (kind = ANY (ARRAY['incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])) THEN ((monitor_id IS NULL) AND (specula_id IS NULL) AND (incident_id IS NOT NULL))
+    ELSE (((kind = ANY (ARRAY['agent_offline'::text, 'agent_online'::text])) = (specula_id IS NOT NULL)) AND ((specula_id IS NOT NULL) <> (monitor_id IS NOT NULL)))
+END)
 notification_deliveries notification_deliveries_tenant_id_channel_id_fkey FOREIGN KEY (tenant_id, channel_id) REFERENCES notification_channels(tenant_id, id)
 notification_deliveries notification_deliveries_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 notification_deliveries notification_deliveries_tenant_id_monitor_id_fkey FOREIGN KEY (tenant_id, monitor_id) REFERENCES monitors(tenant_id, id)
@@ -1238,6 +1243,8 @@ status_page_domain_record_check(uuid,uuid,text,text,text) owner=proreta_owner de
 status_page_domain_takeover(text,uuid,text[]) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_domains_due(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_domains_export(boolean) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+status_page_incident_updates(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+status_page_incidents(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_published_pages() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_slug_held(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_snapshot(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_statuspage=X/proreta_owner
@@ -4217,6 +4224,63 @@ BEGIN
            OR (d.state IN ('verified', 'active') AND d.disabled_at IS NULL
                AND p.deleted_at IS NULL AND t.status = 'active' AND t.deleted_at IS NULL))
     ORDER BY d.host, d.id;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.status_page_incident_updates(p_page_id uuid, p_since timestamp with time zone)
+ RETURNS TABLE(incident_id uuid, at timestamp with time zone, status text, body text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+BEGIN
+    IF v_tenant IS NULL THEN
+        RAISE EXCEPTION 'status_page_incident_updates: app.tenant_id is not set' USING ERRCODE = 'PRI02';
+    END IF;
+    RETURN QUERY
+    SELECT u.incident_id, u.at, u.status, u.body
+    FROM (
+        SELECT e.incident_id, e.at, e.id, COALESCE(e.data ->> 'to', '') AS status, e.body,
+               row_number() OVER (PARTITION BY e.incident_id ORDER BY e.at DESC, e.id DESC) AS n
+        FROM incident_status_pages AS sp
+        JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
+        JOIN incident_events AS e ON e.tenant_id = i.tenant_id AND e.incident_id = i.id
+        WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
+          AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL
+          AND (i.resolved_at IS NULL OR i.resolved_at >= p_since)
+          AND e.audience = 'public' AND e.redacted_at IS NULL AND e.body <> ''
+          AND e.kind = ANY (ARRAY['update_posted', 'status_changed'])
+    ) AS u
+    WHERE u.n <= 50
+    ORDER BY u.incident_id, u.at DESC, u.id DESC;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.status_page_incidents(p_page_id uuid, p_since timestamp with time zone)
+ RETURNS TABLE(incident_id uuid, public_title text, status text, started_at timestamp with time zone, resolved_at timestamp with time zone, monitor_ids uuid[], postmortem text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+BEGIN
+    IF v_tenant IS NULL THEN
+        RAISE EXCEPTION 'status_page_incidents: app.tenant_id is not set' USING ERRCODE = 'PRI02';
+    END IF;
+    RETURN QUERY
+    SELECT i.id, i.public_title, i.status, i.started_at, i.resolved_at,
+           COALESCE((SELECT array_agg(im.monitor_id ORDER BY im.monitor_id) FROM incident_monitors AS im
+                     WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id), '{}'::uuid[]),
+           (SELECT pm.public_body_md FROM postmortems AS pm
+            WHERE pm.tenant_id = i.tenant_id AND pm.incident_id = i.id AND pm.status = 'published' AND pm.public_body_md <> '')
+    FROM incident_status_pages AS sp
+    JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
+    WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
+      AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL
+      AND (i.resolved_at IS NULL OR i.resolved_at >= p_since)
+    ORDER BY i.started_at DESC, i.id
+    LIMIT 200;
 END
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_published_pages()

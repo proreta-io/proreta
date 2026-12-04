@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,10 +25,10 @@ func Build(ctx context.Context, tx pgx.Tx, tenantID, pageID uuid.UUID, now time.
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("statuspages: page: %w", err)
 	}
-	return build(ctx, q, tenantID, page, now.UTC())
+	return build(ctx, tx, q, tenantID, page, now.UTC())
 }
 
-func build(ctx context.Context, q *statuspagesdb.Queries, tenantID uuid.UUID, page statuspagesdb.GetPageForBuildRow, now time.Time) (Snapshot, error) {
+func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uuid.UUID, page statuspagesdb.GetPageForBuildRow, now time.Time) (Snapshot, error) {
 	comps, err := q.ListComponents(ctx, statuspagesdb.ListComponentsParams{TenantID: tenantID, PageID: page.ID})
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("statuspages: components: %w", err)
@@ -100,25 +101,19 @@ func build(ctx context.Context, q *statuspagesdb.Queries, tenantID uuid.UUID, pa
 		if !ok {
 			continue
 		}
-		pub := Incident{
-			ID:         IncidentRef(page.ID, inc.ID),
-			Title:      IncidentTitle([]string{name}),
-			Components: []string{name},
-			StartedAt:  inc.StartedAt.UTC().Truncate(time.Second),
-		}
-		end := now
+		status := "open"
 		if inc.ResolvedAt != nil {
-			r := inc.ResolvedAt.UTC().Truncate(time.Second)
-			pub.ResolvedAt = &r
-			end = r
+			status = "resolved"
 		}
-		pub.DurationSeconds = max(int64(end.Sub(pub.StartedAt)/time.Second), 0)
-		if pub.ResolvedAt == nil {
-			snap.ActiveIncidents = append(snap.ActiveIncidents, pub)
-		} else {
-			snap.PastIncidents = append(snap.PastIncidents, pub)
-		}
+		snap.add(Incident{ID: IncidentRef(page.ID, inc.ID), Title: IncidentTitle([]string{name}), Components: []string{name},
+			StartedAt: inc.StartedAt, ResolvedAt: inc.ResolvedAt, Status: status, Updates: []Update{}}, now)
 	}
+	if err := addPublished(ctx, tx, &snap, page.ID, names, since, now); err != nil {
+		return Snapshot{}, err
+	}
+	byStart := func(a, b Incident) int { return b.StartedAt.Compare(a.StartedAt) }
+	slices.SortStableFunc(snap.ActiveIncidents, byStart)
+	slices.SortStableFunc(snap.PastIncidents, byStart)
 	// Every open incident is listed; past ones only the newest MaxPastIncidents (the bars above
 	// used all of them).
 	if len(snap.PastIncidents) > MaxPastIncidents {
@@ -129,6 +124,87 @@ func build(ctx context.Context, q *statuspagesdb.Queries, tenantID uuid.UUID, pa
 
 // MaxPastIncidents is how many resolved incidents a snapshot lists.
 const MaxPastIncidents = 100
+
+// add puts an incident into the active or past list, with its times truncated to the second and
+// its duration up to its end or now.
+func (s *Snapshot) add(pub Incident, now time.Time) {
+	pub.StartedAt = pub.StartedAt.UTC().Truncate(time.Second)
+	end := now
+	if pub.ResolvedAt != nil {
+		r := pub.ResolvedAt.UTC().Truncate(time.Second)
+		pub.ResolvedAt = &r
+		end = r
+	}
+	pub.DurationSeconds = max(int64(end.Sub(pub.StartedAt)/time.Second), 0)
+	if pub.ResolvedAt == nil {
+		s.ActiveIncidents = append(s.ActiveIncidents, pub)
+	} else {
+		s.PastIncidents = append(s.PastIncidents, pub)
+	}
+}
+
+// addPublished adds the manual and security incidents people published on the page. They are read
+// only through the definer functions status_page_incidents and status_page_incident_updates, which
+// return public fields alone (public title, status, times, public updates, published postmortem):
+// internal titles, summaries, notes and restricted details cannot reach the snapshot. Components
+// are the page's names of the monitors linked to the incident.
+func addPublished(ctx context.Context, tx pgx.Tx, s *Snapshot, pageID uuid.UUID, names map[uuid.UUID]string, since, now time.Time) error {
+	// Not sqlc queries: sqlc cannot resolve the columns of a function returning a table.
+	rows, err := tx.Query(ctx, `SELECT incident_id, public_title, status, started_at, resolved_at, monitor_ids, postmortem
+		FROM status_page_incidents($1, $2)`, pageID, since)
+	if err != nil {
+		return fmt.Errorf("statuspages: published incidents: %w", err)
+	}
+	type published struct {
+		id       uuid.UUID
+		pub      Incident
+		monitors []uuid.UUID
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (published, error) {
+		var x published
+		err := r.Scan(&x.id, &x.pub.Title, &x.pub.Status, &x.pub.StartedAt, &x.pub.ResolvedAt, &x.monitors, &x.pub.Postmortem)
+		return x, err
+	})
+	if err != nil {
+		return fmt.Errorf("statuspages: published incidents: %w", err)
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	rows, err = tx.Query(ctx, `SELECT incident_id, at, status, body FROM status_page_incident_updates($1, $2)`, pageID, since)
+	if err != nil {
+		return fmt.Errorf("statuspages: incident updates: %w", err)
+	}
+	updates := map[uuid.UUID][]Update{}
+	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
+		var id uuid.UUID
+		var u Update
+		if err := r.Scan(&id, &u.At, &u.Status, &u.Body); err != nil {
+			return struct{}{}, err
+		}
+		u.At = u.At.UTC().Truncate(time.Second)
+		updates[id] = append(updates[id], u)
+		return struct{}{}, nil
+	})
+	if err != nil {
+		return fmt.Errorf("statuspages: incident updates: %w", err)
+	}
+	for _, x := range list {
+		x.pub.ID = IncidentRef(pageID, x.id)
+		x.pub.Components = []string{}
+		for _, m := range x.monitors {
+			if n, ok := names[m]; ok && !slices.Contains(x.pub.Components, n) {
+				x.pub.Components = append(x.pub.Components, n)
+			}
+		}
+		x.pub.Updates = updates[x.id]
+		if x.pub.Updates == nil {
+			x.pub.Updates = []Update{}
+		}
+		s.add(x.pub, now)
+	}
+	return nil
+}
 
 // RefreshForMonitor refreshes, in the caller's tenant transaction, every published page that shows
 // the monitor. monitors calls it when it pauses, resumes or deletes one, so the public page
@@ -177,7 +253,7 @@ func Refresh(ctx context.Context, tx pgx.Tx, tenantID, pageID uuid.UUID, now tim
 	if err != nil {
 		return false, fmt.Errorf("statuspages: page: %w", err)
 	}
-	snap, err := build(ctx, q, tenantID, page, now.UTC())
+	snap, err := build(ctx, tx, q, tenantID, page, now.UTC())
 	if err != nil {
 		return false, err
 	}

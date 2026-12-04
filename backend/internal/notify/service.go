@@ -123,6 +123,9 @@ type Channel struct {
 	ProjectID *uuid.UUID
 	// ConfigHidden is true when the settings were withheld by ForViewer.
 	ConfigHidden bool
+	// AllowRestricted sends restricted (security) incidents with their details; without it the
+	// channel gets a notice without title or text.
+	AllowRestricted bool
 	// Status is StatusActive or StatusFailed.
 	Status    string
 	CreatedAt time.Time
@@ -147,6 +150,7 @@ type CreateInput struct {
 	Events          *[]string
 	Mention         *[]string
 	ReminderMinutes *int
+	AllowRestricted *bool
 }
 
 // UpdateInput changes the non-nil fields. ProjectID moves the channel to a project,
@@ -161,6 +165,7 @@ type UpdateInput struct {
 	Events           *[]string
 	Mention          *[]string
 	ReminderMinutes  *int
+	AllowRestricted  *bool
 }
 
 // Target is a channel resolved for delivery.
@@ -213,7 +218,7 @@ func (c Channel) ForViewer(a authz.Actor) Channel {
 		return c
 	}
 	c.ConfigHidden = true
-	c.Events, c.Mention, c.ReminderMinutes = []string{}, []string{}, 0
+	c.Events, c.Mention, c.ReminderMinutes, c.AllowRestricted = []string{}, []string{}, 0, false
 	c.ContentType, c.BodyTemplate = nil, nil
 	return c
 }
@@ -276,7 +281,7 @@ func get(ctx context.Context, q *notifydb.Queries, tenantID, id uuid.UUID) (Chan
 func toChannel(r notifydb.ListChannelsRow) Channel {
 	c := Channel{ID: r.ID, Name: r.Name, Type: r.Type, Events: r.Events, Mention: r.Mention,
 		ReminderMinutes: int(r.ReminderMinutes), Status: r.Status, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ProjectID: r.ProjectID,
-		ContentType: r.ContentType, BodyTemplate: r.BodyTemplate}
+		ContentType: r.ContentType, BodyTemplate: r.BodyTemplate, AllowRestricted: r.AllowRestricted}
 	if c.Events == nil {
 		c.Events = []string{}
 	}
@@ -422,6 +427,7 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel,
 			ID: id, TenantID: a.TenantID, Type: in.Type, Name: f.name, ConfigEncrypted: sealed, ProjectID: project,
 			ContentType: contentType, BodyTemplate: tpl,
 			Events: f.events, Mention: f.mention, ReminderMinutes: int32(f.reminder), //nolint:gosec // validated 0..1440
+			AllowRestricted: in.AllowRestricted != nil && *in.AllowRestricted,
 		}); err != nil {
 			return fmt.Errorf("notify: insert channel: %w", err)
 		}
@@ -462,7 +468,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		if len(changed) > 0 {
 			if err := q.UpdateChannel(ctx, notifydb.UpdateChannelParams{
 				TenantID: a.TenantID, ID: id, Name: edit.fields.name, Events: edit.fields.events, Mention: edit.fields.mention,
-				ContentType: edit.contentType, BodyTemplate: edit.tpl,
+				ContentType: edit.contentType, BodyTemplate: edit.tpl, AllowRestricted: edit.allowRestricted,
 				ReminderMinutes: int32(edit.fields.reminder), //nolint:gosec // validated 0..1440
 			}); err != nil {
 				return fmt.Errorf("notify: update channel: %w", err)
@@ -534,6 +540,8 @@ type channelEdit struct {
 	tpl         *string
 	target      string
 	changed     []string
+	// allowRestricted is the flag after the change.
+	allowRestricted bool
 }
 
 // planChannelUpdate validates what depends on the stored channel (its type) and merges the request
@@ -595,7 +603,12 @@ func planChannelUpdate(cur Channel, in UpdateInput, upd channelFields) (channelE
 	if touched && (!equalPtr(contentType, cur.ContentType) || !equalPtr(tpl, cur.BodyTemplate)) {
 		changed = append(changed, "template")
 	}
-	return channelEdit{fields: f, contentType: contentType, tpl: tpl, target: target, changed: changed}, nil
+	allow := cur.AllowRestricted
+	if in.AllowRestricted != nil && *in.AllowRestricted != allow {
+		allow = *in.AllowRestricted
+		changed = append(changed, "allowRestricted")
+	}
+	return channelEdit{fields: f, contentType: contentType, tpl: tpl, target: target, changed: changed, allowRestricted: allow}, nil
 }
 
 // moveChannel moves the channel to the project (or to the whole organization) the request names,

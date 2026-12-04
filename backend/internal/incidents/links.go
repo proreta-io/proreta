@@ -57,6 +57,9 @@ func (m *Manager) monitorLink(ctx context.Context, a Actor, id, monitorID uuid.U
 		if err := m.audit(ctx, tx, a, action, "incident", id, data); err != nil {
 			return err
 		}
+		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {
+			return err
+		}
 		out, err = m.get(ctx, q, a, id)
 		return err
 	})
@@ -136,6 +139,9 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 			return err
 		}
 		if err := m.audit(ctx, tx, a, action, "incident", id, data); err != nil {
+			return err
+		}
+		if err := m.refreshPages(ctx, q, tx, a, id, pageID); err != nil {
 			return err
 		}
 		out, err = m.get(ctx, q, a, id)

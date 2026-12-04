@@ -142,7 +142,7 @@ func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChan
 }
 
 const getChannelInfo = `-- name: GetChannelInfo :one
-SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template
+SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted
 FROM notification_channels
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 `
@@ -165,6 +165,7 @@ type GetChannelInfoRow struct {
 	ProjectID       *uuid.UUID
 	ContentType     *string
 	BodyTemplate    *string
+	AllowRestricted bool
 }
 
 func (q *Queries) GetChannelInfo(ctx context.Context, arg GetChannelInfoParams) (GetChannelInfoRow, error) {
@@ -183,13 +184,14 @@ func (q *Queries) GetChannelInfo(ctx context.Context, arg GetChannelInfoParams) 
 		&i.ProjectID,
 		&i.ContentType,
 		&i.BodyTemplate,
+		&i.AllowRestricted,
 	)
 	return i, err
 }
 
 const insertChannel = `-- name: InsertChannel :exec
-INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type InsertChannelParams struct {
@@ -204,6 +206,7 @@ type InsertChannelParams struct {
 	ProjectID       *uuid.UUID
 	ContentType     *string
 	BodyTemplate    *string
+	AllowRestricted bool
 }
 
 func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) error {
@@ -219,6 +222,7 @@ func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) er
 		arg.ProjectID,
 		arg.ContentType,
 		arg.BodyTemplate,
+		arg.AllowRestricted,
 	)
 	return err
 }
@@ -240,7 +244,7 @@ func (q *Queries) InsertMonitorChannel(ctx context.Context, arg InsertMonitorCha
 }
 
 const listChannels = `-- name: ListChannels :many
-SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template
+SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted
 FROM notification_channels
 WHERE tenant_id = $1 AND deleted_at IS NULL
 ORDER BY created_at, id
@@ -259,6 +263,7 @@ type ListChannelsRow struct {
 	ProjectID       *uuid.UUID
 	ContentType     *string
 	BodyTemplate    *string
+	AllowRestricted bool
 }
 
 func (q *Queries) ListChannels(ctx context.Context, tenantID uuid.UUID) ([]ListChannelsRow, error) {
@@ -283,6 +288,7 @@ func (q *Queries) ListChannels(ctx context.Context, tenantID uuid.UUID) ([]ListC
 			&i.ProjectID,
 			&i.ContentType,
 			&i.BodyTemplate,
+			&i.AllowRestricted,
 		); err != nil {
 			return nil, err
 		}
@@ -553,9 +559,9 @@ func (q *Queries) SoftDeleteChannel(ctx context.Context, arg SoftDeleteChannelPa
 
 const updateChannel = `-- name: UpdateChannel :exec
 UPDATE notification_channels
-SET name = $1, events = $2, mention = $3, reminder_minutes = $4,
-    content_type = $5, body_template = $6, updated_at = now()
-WHERE tenant_id = $7 AND id = $8 AND deleted_at IS NULL
+SET name = $1, events = $2, mention = $3, reminder_minutes = $4, allow_restricted = $5,
+    content_type = $6, body_template = $7, updated_at = now()
+WHERE tenant_id = $8 AND id = $9 AND deleted_at IS NULL
 `
 
 type UpdateChannelParams struct {
@@ -563,6 +569,7 @@ type UpdateChannelParams struct {
 	Events          []string
 	Mention         []string
 	ReminderMinutes int32
+	AllowRestricted bool
 	ContentType     *string
 	BodyTemplate    *string
 	TenantID        uuid.UUID
@@ -575,6 +582,7 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) er
 		arg.Events,
 		arg.Mention,
 		arg.ReminderMinutes,
+		arg.AllowRestricted,
 		arg.ContentType,
 		arg.BodyTemplate,
 		arg.TenantID,

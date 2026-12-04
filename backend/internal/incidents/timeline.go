@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/platform/pagecursor"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
@@ -139,10 +140,10 @@ func (m *Manager) AddEvidence(ctx context.Context, a Actor, id uuid.UUID, body, 
 func (m *Manager) annotate(ctx context.Context, a Actor, id uuid.UUID, action string, in eventInput, meta map[string]any) (Event, error) {
 	var out Event
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		if _, err := m.loadFor(ctx, q, a, id, "incident.update"); err != nil {
+		cur, err := m.loadFor(ctx, q, a, id, "incident.update")
+		if err != nil {
 			return err
 		}
-		var err error
 		if out, err = m.appendEvent(ctx, q, a, id, in); err != nil {
 			return err
 		}
@@ -150,7 +151,17 @@ func (m *Manager) annotate(ctx context.Context, a Actor, id uuid.UUID, action st
 			meta = map[string]any{}
 		}
 		meta["eventId"] = out.ID.String()
-		return m.audit(ctx, tx, a, action, "incident", id, meta)
+		if err := m.audit(ctx, tx, a, action, "incident", id, meta); err != nil {
+			return err
+		}
+		if in.Audience != AudiencePublic {
+			return nil
+		}
+		// A public update shows on the status pages and goes to the channels.
+		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {
+			return err
+		}
+		return m.notifyChange(ctx, q, a, cur, notify.EventIncidentUpdated, in.Body)
 	})
 	return out, err
 }
@@ -231,7 +242,10 @@ func (m *Manager) Redact(ctx context.Context, a Actor, incidentID, eventID uuid.
 			Body: reason, Data: map[string]any{"eventId": eventID.String()}}); err != nil {
 			return err
 		}
-		return m.audit(ctx, tx, a, "incident.event_redacted", "incident", incidentID, map[string]any{"eventId": eventID.String()})
+		if err := m.audit(ctx, tx, a, "incident.event_redacted", "incident", incidentID, map[string]any{"eventId": eventID.String()}); err != nil {
+			return err
+		}
+		return m.refreshPages(ctx, q, tx, a, incidentID)
 	})
 	return out, err
 }

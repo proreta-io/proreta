@@ -9,6 +9,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
 )
 
@@ -67,8 +68,20 @@ func (m *Manager) SetStatus(ctx context.Context, a Actor, id uuid.UUID, in Statu
 		if err := m.audit(ctx, tx, a, "incident.status_changed", "incident", id, map[string]any{"from": cur.Status, "to": in.Status}); err != nil {
 			return err
 		}
-		out, err = m.get(ctx, q, a, id)
-		return err
+		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {
+			return err
+		}
+		if out, err = m.get(ctx, q, a, id); err != nil {
+			return err
+		}
+		event, body := notify.EventIncidentUpdated, ""
+		if in.Status == StatusResolved {
+			event = notify.EventIncidentResolved
+		}
+		if in.Audience == AudiencePublic {
+			body = in.Body
+		}
+		return m.notifyChange(ctx, q, a, out, event, body)
 	})
 	return out, ev, err
 }

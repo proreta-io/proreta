@@ -145,9 +145,14 @@ var goldenKeys = []string{
 	"activeIncidents[].components[]",
 	"activeIncidents[].durationSeconds",
 	"activeIncidents[].id",
+	"activeIncidents[].postmortem",
 	"activeIncidents[].resolvedAt",
 	"activeIncidents[].startedAt",
+	"activeIncidents[].status",
 	"activeIncidents[].title",
+	"activeIncidents[].updates[].at",
+	"activeIncidents[].updates[].body",
+	"activeIncidents[].updates[].status",
 	"components[].days[].date",
 	"components[].days[].status",
 	"components[].days[].uptime",
@@ -164,9 +169,14 @@ var goldenKeys = []string{
 	"pastIncidents[].components[]",
 	"pastIncidents[].durationSeconds",
 	"pastIncidents[].id",
+	"pastIncidents[].postmortem",
 	"pastIncidents[].resolvedAt",
 	"pastIncidents[].startedAt",
+	"pastIncidents[].status",
 	"pastIncidents[].title",
+	"pastIncidents[].updates[].at",
+	"pastIncidents[].updates[].body",
+	"pastIncidents[].updates[].status",
 	"status",
 	"version",
 }
@@ -211,8 +221,10 @@ func JSONPaths(t *testing.T, raw []byte) []string {
 func fullSnapshot() Snapshot {
 	logo, accent, group := "https://cdn.example.com/logo.png", "#1f6feb", "Core"
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
-	inc := Incident{ID: "abc", Title: "API is unavailable", Components: []string{"API"}, StartedAt: now, ResolvedAt: &now, DurationSeconds: 60}
-	return Snapshot{Version: 1, Page: PublicPage{Slug: "acme", Title: "Acme", Description: "d", LogoURL: &logo, AccentColor: &accent},
+	pm := "We fixed it."
+	inc := Incident{ID: "abc", Title: "API is unavailable", Components: []string{"API"}, StartedAt: now, ResolvedAt: &now, DurationSeconds: 60,
+		Status: "resolved", Updates: []Update{{At: now, Status: "resolved", Body: "Fixed."}}, Postmortem: &pm}
+	return Snapshot{Version: SnapshotVersion, Page: PublicPage{Slug: "acme", Title: "Acme", Description: "d", LogoURL: &logo, AccentColor: &accent},
 		Status: Operational, GeneratedAt: now,
 		Components:      []Component{{Name: "API", Group: &group, Status: Operational, Uptime: f64(99.9), Days: []Day{{Date: "2026-11-06", Status: Operational, Uptime: f64(100)}}}},
 		ActiveIncidents: []Incident{inc}, PastIncidents: []Incident{inc}}

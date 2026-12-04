@@ -126,3 +126,10 @@ footer.page .grow { flex: 1; }
   .axis .d90 { display: none; }
   .axis .d30 { display: inline; }
 }
+
+/* Public updates and postmortems of published incidents: plain text, line breaks kept. */
+.updates { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line, #d0d7de); }
+.updates li { margin: 0 0 8px; }
+.text { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.postmortem { margin-top: 8px; }
+.postmortem summary { cursor: pointer; }

@@ -822,11 +822,29 @@ func (h *handler) serveRSS(w http.ResponseWriter, r *http.Request) {
 			Title: inc.Title, Link: link + "#incident-" + inc.ID, PubDate: inc.StartedAt.UTC().Format(time.RFC1123Z),
 			Description: "Started " + formatTime(inc.StartedAt) + ".", GUID: rssGUID{Value: inc.ID + "-opened"},
 		})
+		// Public updates of a published incident; the text goes out as plain text (the encoder
+		// escapes it).
+		for _, u := range inc.Updates {
+			title := "Update: " + inc.Title
+			if u.Status != "" {
+				title = statusWord(u.Status) + ": " + inc.Title
+			}
+			feed.Channel.Items = append(feed.Channel.Items, rssItem{
+				Title: title, Link: link + "#incident-" + inc.ID, PubDate: u.At.UTC().Format(time.RFC1123Z),
+				Description: u.Body, GUID: rssGUID{Value: inc.ID + "-update-" + strconv.FormatInt(u.At.Unix(), 10)},
+			})
+		}
 		if inc.ResolvedAt != nil {
 			feed.Channel.Items = append(feed.Channel.Items, rssItem{
 				Title: "Resolved: " + inc.Title, Link: link + "#incident-" + inc.ID, PubDate: inc.ResolvedAt.UTC().Format(time.RFC1123Z),
 				Description: "Resolved " + formatTime(*inc.ResolvedAt) + " after " + formatDuration(inc.DurationSeconds) + ".",
 				GUID:        rssGUID{Value: inc.ID + "-resolved"},
+			})
+		}
+		if inc.Postmortem != nil && inc.ResolvedAt != nil {
+			feed.Channel.Items = append(feed.Channel.Items, rssItem{
+				Title: "Postmortem: " + inc.Title, Link: link + "#incident-" + inc.ID, PubDate: inc.ResolvedAt.UTC().Format(time.RFC1123Z),
+				Description: *inc.Postmortem, GUID: rssGUID{Value: inc.ID + "-postmortem"},
 			})
 		}
 	}
@@ -879,6 +897,48 @@ type barView struct {
 
 type incidentView struct {
 	Ref, Title, Start, StartISO, End, EndISO, Duration string
+	// StatusText is the status of a published incident ("" for an automatic one).
+	StatusText string
+	Updates    []updateView
+	// Postmortem is Markdown source, shown as escaped text with its line breaks.
+	Postmortem string
+}
+
+type updateView struct {
+	At, AtISO, StatusText, Body string
+}
+
+// published fills the parts of a view only published incidents have.
+func published(iv incidentView, inc statuspages.Incident) incidentView {
+	if inc.Status != "open" && inc.Status != "resolved" || len(inc.Updates) > 0 {
+		iv.StatusText = statusWord(inc.Status)
+	}
+	for _, u := range inc.Updates {
+		uv := updateView{At: formatTime(u.At), AtISO: u.At.UTC().Format(time.RFC3339), Body: u.Body}
+		if u.Status != "" {
+			uv.StatusText = statusWord(u.Status)
+		}
+		iv.Updates = append(iv.Updates, uv)
+	}
+	if inc.Postmortem != nil {
+		iv.Postmortem = *inc.Postmortem
+	}
+	return iv
+}
+
+// statusWord is the public word of an incident status.
+func statusWord(s string) string {
+	switch s {
+	case "investigating":
+		return "Investigating"
+	case "identified":
+		return "Identified"
+	case "mitigated":
+		return "Mitigated"
+	case "resolved":
+		return "Resolved"
+	}
+	return "Update"
 }
 
 func (h *handler) pageView(r *http.Request, slug string, s statuspages.Snapshot, nonce string) pageView {
@@ -930,8 +990,8 @@ func (h *handler) pageView(r *http.Request, slug string, s statuspages.Snapshot,
 		cur.Components = append(cur.Components, cv)
 	}
 	for _, inc := range s.ActiveIncidents {
-		v.Active = append(v.Active, incidentView{Ref: inc.ID, Title: inc.Title, Start: formatTime(inc.StartedAt),
-			StartISO: inc.StartedAt.UTC().Format(time.RFC3339), Duration: formatDuration(inc.DurationSeconds)})
+		v.Active = append(v.Active, published(incidentView{Ref: inc.ID, Title: inc.Title, Start: formatTime(inc.StartedAt),
+			StartISO: inc.StartedAt.UTC().Format(time.RFC3339), Duration: formatDuration(inc.DurationSeconds)}, inc))
 	}
 	for _, inc := range s.PastIncidents {
 		iv := incidentView{Ref: inc.ID, Title: inc.Title, Start: formatTime(inc.StartedAt),
@@ -939,7 +999,7 @@ func (h *handler) pageView(r *http.Request, slug string, s statuspages.Snapshot,
 		if inc.ResolvedAt != nil {
 			iv.End, iv.EndISO = formatTime(*inc.ResolvedAt), inc.ResolvedAt.UTC().Format(time.RFC3339)
 		}
-		v.Past = append(v.Past, iv)
+		v.Past = append(v.Past, published(iv, inc))
 	}
 	return v
 }

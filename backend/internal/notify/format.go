@@ -22,7 +22,21 @@ const (
 	// DeliveryAgentOffline and DeliveryAgentOnline are queued by specula_sync_offline.
 	DeliveryAgentOffline = "agent_offline"
 	DeliveryAgentOnline  = "agent_online"
+	// DeliveryIncidentOpened, DeliveryIncidentUpdated and DeliveryIncidentResolved are queued by
+	// internal/incidents for manual and security incidents; they carry no monitor.
+	DeliveryIncidentOpened   = EventIncidentOpened
+	DeliveryIncidentUpdated  = EventIncidentUpdated
+	DeliveryIncidentResolved = EventIncidentResolved
 )
+
+// IncidentKind reports whether a delivery kind is one of a manual or security incident.
+func IncidentKind(kind string) bool {
+	return kind == DeliveryIncidentOpened || kind == DeliveryIncidentUpdated || kind == DeliveryIncidentResolved
+}
+
+// MaxUpdateBody is how much of an update's text a message carries (a webhook body has at most
+// MaxRenderedBytes); the rest stays in Proreta.
+const MaxUpdateBody = 3000
 
 // Payload is the outbox payload written by internal/incidents and enqueue_incident_reminders.
 // It holds what a message needs and no secret.
@@ -45,6 +59,17 @@ type Payload struct {
 	SpeculaID    *uuid.UUID `json:"speculaId,omitempty"`
 	SpeculaName  string     `json:"speculaName,omitempty"`
 	MonitorCount int        `json:"monitorCount,omitempty"`
+	// The incident_* kinds: the incident's number, title, severity and status, the text of the
+	// update (public text only) and the names of its project and organization. Restricted means
+	// the channel is not marked for restricted incidents: title and text were left out.
+	IncidentNumber   int    `json:"incidentNumber,omitempty"`
+	Title            string `json:"title,omitempty"`
+	Severity         string `json:"severity,omitempty"`
+	Status           string `json:"status,omitempty"`
+	Body             string `json:"body,omitempty"`
+	ProjectName      string `json:"projectName,omitempty"`
+	OrganizationName string `json:"organizationName,omitempty"`
+	Restricted       bool   `json:"restricted,omitempty"`
 }
 
 // ErrBadPayload means an outbox row cannot be turned into a message; retrying will not help.
@@ -77,6 +102,11 @@ func Format(kind string, raw []byte, publicURL string) (string, error) {
 			return FormatAgentOnline(p, publicURL), nil
 		}
 		return FormatAgentOffline(p, publicURL), nil
+	case DeliveryIncidentOpened, DeliveryIncidentUpdated, DeliveryIncidentResolved:
+		if p.IncidentID == nil {
+			return "", ErrBadPayload
+		}
+		return FormatIncident(kind, p, publicURL), nil
 	}
 	return "", ErrBadPayload
 }
@@ -85,7 +115,7 @@ func Format(kind string, raw []byte, publicURL string) (string, error) {
 // (opened and reminder); other kinds never mention anybody.
 func Message(kind string, raw []byte, publicURL string, mention []string) (string, error) {
 	text, err := Format(kind, raw, publicURL)
-	if err != nil || (kind != DeliveryOpened && kind != DeliveryReminder && kind != DeliveryAgentOffline) {
+	if err != nil || (kind != DeliveryOpened && kind != DeliveryReminder && kind != DeliveryAgentOffline && kind != DeliveryIncidentOpened) {
 		return text, err
 	}
 	var parts []string
@@ -115,6 +145,50 @@ func FormatOpened(p Payload, publicURL string) string {
 		b.WriteString("\nSince: " + p.StartedAt.UTC().Format("2006-01-02 15:04:05") + " UTC")
 	}
 	fmt.Fprintf(&b, "\n<%s/monitors/%s|Open in Proreta>", Escape(publicURL), p.MonitorID)
+	return b.String()
+}
+
+// IncidentURL is the incident in the dashboard.
+func IncidentURL(publicURL string, id uuid.UUID) string {
+	return trimSlash(publicURL) + "/incidents/" + id.String()
+}
+
+// incidentName is "#12 Title", or "A restricted incident (#12)" when the details were withheld.
+func incidentName(p Payload) string {
+	if p.Restricted {
+		return fmt.Sprintf("A restricted incident (#%d)", p.IncidentNumber)
+	}
+	return fmt.Sprintf("#%d %s", p.IncidentNumber, p.Title)
+}
+
+// FormatIncident renders the lifecycle messages of a manual or security incident: the name, the
+// severity and status, the text of a public update and a link. Everything from people is escaped.
+func FormatIncident(kind string, p Payload, publicURL string) string {
+	var b strings.Builder
+	switch kind {
+	case DeliveryIncidentOpened:
+		fmt.Fprintf(&b, ":rotating_light: Incident *%s* opened", Escape(incidentName(p)))
+	case DeliveryIncidentResolved:
+		fmt.Fprintf(&b, ":large_green_circle: Incident *%s* resolved", Escape(incidentName(p)))
+	default:
+		fmt.Fprintf(&b, ":memo: Incident *%s* updated", Escape(incidentName(p)))
+	}
+	var facts []string
+	if p.Severity != "" {
+		facts = append(facts, "Severity: "+Escape(p.Severity))
+	}
+	if p.Status != "" {
+		facts = append(facts, "Status: "+Escape(p.Status))
+	}
+	if len(facts) > 0 {
+		b.WriteString("\n" + strings.Join(facts, " · "))
+	}
+	if p.Body != "" && !p.Restricted {
+		b.WriteString("\n" + Escape(p.Body))
+	}
+	if p.IncidentID != nil {
+		fmt.Fprintf(&b, "\n<%s|Open in Proreta>", Escape(IncidentURL(publicURL, *p.IncidentID)))
+	}
 	return b.String()
 }
 

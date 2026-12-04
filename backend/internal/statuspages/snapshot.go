@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// SnapshotVersion is the version of the public snapshot format.
-const SnapshotVersion = 1
+// SnapshotVersion is the version of the public snapshot format. Version 2 added the status,
+// updates and postmortem of incidents.
+const SnapshotVersion = 2
 
 // HistoryDays is the number of daily bars per component.
 const HistoryDays = 90
@@ -76,7 +77,8 @@ type Day struct {
 	Uptime *float64 `json:"uptime"`
 }
 
-// Incident is an automatic incident with a generated public title.
+// Incident is an automatic incident with a generated public title, or an incident people
+// published on the page with its public title, public updates and published postmortem.
 type Incident struct {
 	// ID is an opaque reference (a hash), stable per incident, for RSS guids and anchors.
 	ID              string     `json:"id"`
@@ -85,6 +87,21 @@ type Incident struct {
 	StartedAt       time.Time  `json:"startedAt"`
 	ResolvedAt      *time.Time `json:"resolvedAt"`
 	DurationSeconds int64      `json:"durationSeconds"`
+	// Status is open or resolved for an automatic incident; investigating, identified, mitigated
+	// or resolved for a published one.
+	Status string `json:"status"`
+	// Updates are the public updates, newest first; empty for automatic incidents.
+	Updates []Update `json:"updates"`
+	// Postmortem is the public text of a published postmortem (Markdown source, shown as text).
+	Postmortem *string `json:"postmortem"`
+}
+
+// Update is one public update of a published incident.
+type Update struct {
+	At time.Time `json:"at"`
+	// Status is the status the update moved the incident to, "" for a plain update.
+	Status string `json:"status"`
+	Body   string `json:"body"`
 }
 
 // Encode returns the JSON of s and its ETag: 32 hex characters of the SHA-256 of the JSON without
