@@ -23,6 +23,8 @@ An operation marked `x-experimental: true` is not frozen: it may change in any r
 Experimental today:
 - every operation under `/api/v1/admin/` (the platform admin API behind the bundled admin panel; a test requires the marker on all of them);
 - the status page domain operations: `listStatusPageDomains`, `addStatusPageDomain`, `setPrimaryStatusPageDomain`, `removeStatusPageDomain`, `verifyStatusPageDomain` (`/api/v1/status-pages/{statusPageId}/domains`).
+- the Specula slot losses: `getSpeculaSlotLosses`;
+- every operation of the `incidents` tag (incident management): `listIncidents`, `listProjectIncidents`, `createIncident`, `getIncident`, `updateIncident`, `listIncidentEvents`, `postIncidentEvent`, `redactIncidentEvent`, `setIncidentStatus`, `acknowledgeIncident`, `setIncidentCommander`, `linkIncidentMonitor`, `unlinkIncidentMonitor`, `publishIncident`, `unpublishIncident`, `setIncidentTags`, `listIncidentFollowups`, `createIncidentFollowup`, `updateIncidentFollowup`, `getPostmortem`, `putPostmortem`, `setPostmortemStatus`, `getPostmortemTemplate`, `listIncidentDeadlines`, `addIncidentDeadline`, `completeIncidentDeadline`, `listIncidentAccess`, `grantIncidentAccess`, `revokeIncidentAccess`, `getIncidentStats`, `listSecurityFindings`, `createSecurityFinding`, `getSecurityFinding`, `updateSecurityFinding`.
 
 Adding or removing the marker changes this list; keep it in sync.
 

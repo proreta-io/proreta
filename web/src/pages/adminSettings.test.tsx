@@ -51,6 +51,7 @@ const channel: Channel = {
   name: "ops-alerts",
   type: "slack_webhook",
   configHidden: false,
+  allowRestricted: false,
   events: ["down", "recovered"],
   mention: [],
   reminderMinutes: 60,

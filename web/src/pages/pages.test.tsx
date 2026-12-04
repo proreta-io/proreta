@@ -89,6 +89,7 @@ const channel = (over: Partial<Channel> = {}): Channel => ({
   name: "#ops",
   type: "slack_webhook",
   configHidden: false,
+  allowRestricted: false,
   events: ["down", "recovered", "tls_expiring"],
   mention: [],
   reminderMinutes: 0,

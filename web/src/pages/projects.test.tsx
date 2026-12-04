@@ -423,6 +423,7 @@ describe("monitor form with projects", () => {
     name: id,
     type: "slack_webhook",
     configHidden: false,
+    allowRestricted: false,
     events: ["down", "recovered", "tls_expiring"],
     mention: [],
     reminderMinutes: 0,

@@ -417,6 +417,47 @@ var operations = map[string]Permission{
 	"removestatuspagedomain":     "statuspage.manage",
 	"verifystatuspagedomain":     "statuspage.manage",
 
+	// Incident management. Reads are judged again per incident by the incidents service: a
+	// restricted incident is seen only by its creator, commander, access list and the owners.
+	"listincidents":            "incident.read",
+	"listprojectincidents":     "incident.read",
+	"getincident":              "incident.read",
+	"listincidentevents":       "incident.read",
+	"listincidentfollowups":    "incident.read",
+	"listincidentdeadlines":    "incident.read",
+	"getincidentstats":         "incident.read",
+	"createincident":           "incident.create",
+	"updateincident":           "incident.update",
+	"postincidentevent":        "incident.update",
+	"setincidentstatus":        "incident.update",
+	"acknowledgeincident":      "incident.update",
+	"setincidentcommander":     "incident.update",
+	"linkincidentmonitor":      "incident.update",
+	"unlinkincidentmonitor":    "incident.update",
+	"setincidenttags":          "incident.update",
+	"createincidentfollowup":   "incident.update",
+	"updateincidentfollowup":   "incident.update",
+	"addincidentdeadline":      "incident.update",
+	"completeincidentdeadline": "incident.update",
+	"publishincident":          "incident.manage",
+	"unpublishincident":        "incident.manage",
+	"redactincidentevent":      "incident.manage",
+	"listincidentaccess":       "incident.manage",
+	"grantincidentaccess":      "incident.manage",
+	"revokeincidentaccess":     "incident.manage",
+	"getpostmortem":            "postmortem.read",
+	"getpostmortemtemplate":    "postmortem.read",
+	"putpostmortem":            "postmortem.write",
+	// Moving to review needs postmortem.write; approving and publishing postmortem.publish (the
+	// service decides per step).
+	"setpostmortemstatus": "postmortem.write",
+	// The register is read by security.read holders and, per finding, by its reporter and those who
+	// see its incident: the service narrows the list.
+	"listsecurityfindings":  "incident.read",
+	"getsecurityfinding":    "incident.read",
+	"createsecurityfinding": "security.manage",
+	"updatesecurityfinding": "security.manage",
+
 	// The organization itself.
 	"deleteorganization": "organization.delete",
 	// Google Workspace sign-in domains.

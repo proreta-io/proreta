@@ -2873,6 +2873,666 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incidents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List incidents across the organization
+     * @description The incidents of every project the caller sees, automatic ones (opened by a monitor or a
+     *     Specula) and manual and security ones, newest first by `startedAt`. A restricted incident
+     *     is listed only for its creator, its commander, the people on its access list and the
+     *     organization owners. `projectId` limits the list to one project (404 when the caller does
+     *     not see it); `status`, `severity` and `source` keep the matching incidents and `mine` those
+     *     the caller created or commands.
+     *
+     *     The list is paged: at most `limit` items (default and maximum 100) and `nextCursor`, the
+     *     `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
+     *     `cursor` that this API did not issue is 400. Needs the `incident_management` feature of the
+     *     plan (403 `urn:proreta:problem:feature-unavailable` otherwise).
+     */
+    get: operations["listIncidents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/projects/{projectId}/incidents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * List the incidents of a project
+     * @description `listIncidents` for one project: the same filters, order, paging and visibility rules. 404
+     *     when the caller does not see the project.
+     */
+    get: operations["listProjectIncidents"];
+    put?: never;
+    /**
+     * Open a manual or security incident
+     * @description Opens an incident by hand in the project (`incident.create`: `member` and up there). It gets
+     *     the next number of the project (`#1`, `#2`, ...), starts as `investigating` unless `status`
+     *     says `identified` or `mitigated`, and is acknowledged at once. A `security` incident is
+     *     `restricted` unless `visibility` says otherwise: only its creator, its commander, the people
+     *     on its access list and the organization owners see it, and to everyone else it does not
+     *     exist (404). Linked monitors must belong to the project and the commander must see it
+     *     (422 otherwise). The subscribed notification channels of the project get
+     *     `incident_opened`; a restricted incident goes only to channels with `allowRestricted`.
+     */
+    post: operations["createIncident"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * One incident
+     * @description The incident with its linked monitors, the status pages it is published on and its tags.
+     *     404 when it does not exist or the caller may not see it (a restricted incident is never
+     *     answered with 403).
+     */
+    get: operations["getIncident"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edit the details of an incident
+     * @description Changes title, public title, severity, summary, detection and awareness times and visibility
+     *     (`incident.update`; visibility needs `incident.manage`). Only the fields that are sent
+     *     change; an empty `publicTitle` removes it. `version` is the `version` the caller read: when
+     *     the incident changed since, nothing is stored and the answer is 409
+     *     `urn:proreta:problem:incident-conflict`. The status pages the incident is published on are
+     *     rebuilt.
+     */
+    patch: operations["updateIncident"];
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The timeline of an incident
+     * @description The entries of the timeline, oldest first: status changes, public updates, internal notes,
+     *     evidence, links, follow-ups, deadlines, access changes and redactions. Entries are never
+     *     changed or deleted; a redacted entry keeps its place with an empty `body` and `data` and
+     *     `redactedAt` set. `public` keeps the entries written for the public. Paged like
+     *     `listIncidents` (at most 100 per page).
+     */
+    get: operations["listIncidentEvents"];
+    put?: never;
+    /**
+     * Post an update or an internal note
+     * @description Adds an entry to the timeline (`incident.update`). `audience` `public` is an update: it shows
+     *     on the status pages the incident is published on and goes to the project's channels that
+     *     subscribe to `incident_updated`. `internal` (the default) is a note seen only in Proreta.
+     *     With `sha256` the entry records a piece of evidence by its SHA-256 (64 hexadecimal
+     *     characters; internal only, no file is stored). At most 1 000 entries per incident (409
+     *     `urn:proreta:problem:incident-limit`).
+     */
+    post: operations["postIncidentEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/events/{eventId}/redact": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Timeline entry id; a value that is not a UUID is answered with 400 */
+        eventId: components["parameters"]["IncidentEventId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Redact a timeline entry
+     * @description Replaces the text and data of an entry for good (`incident.manage`) and adds a `redacted`
+     *     entry with the reason; the original is not kept anywhere. An entry that is already redacted
+     *     or has no text is 409 `urn:proreta:problem:invalid-transition`. Status pages are rebuilt.
+     */
+    post: operations["redactIncidentEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Change the status of an incident
+     * @description Moves a manual or security incident between `investigating`, `identified`, `mitigated` and
+     *     `resolved` (`incident.update`). Resolving needs the creator, the commander or
+     *     `incident.manage`; a resolved incident does not reopen (409
+     *     `urn:proreta:problem:incident-resolved`), and an automatic incident follows its checks (409
+     *     `urn:proreta:problem:incident-automatic`). `body` is written to the timeline with
+     *     `audience`; a public text shows on status pages and goes with the notification. With
+     *     `version` the change is refused when the incident changed since (409
+     *     `urn:proreta:problem:incident-conflict`). Channels subscribed to `incident_resolved` or
+     *     `incident_updated` are notified.
+     */
+    post: operations["setIncidentStatus"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/acknowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Acknowledge an incident
+     * @description Records that a person is on it (`incident.update`), on automatic incidents too. An incident
+     *     that is already acknowledged or resolved is returned unchanged.
+     */
+    post: operations["acknowledgeIncident"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/commander": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set or clear the commander
+     * @description Names the person who leads the incident (`incident.update`); null clears it. The person must
+     *     see the incident's project (422 on `userId` otherwise).
+     */
+    put: operations["setIncidentCommander"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/monitors/{monitorId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Link a monitor to an incident
+     * @description Links a monitor of the incident's project (`incident.update`; 422 on `monitorId` for another
+     *     project's monitor). Linking a linked monitor changes nothing. The monitors of an automatic
+     *     incident are fixed (409 `urn:proreta:problem:incident-automatic`).
+     */
+    put: operations["linkIncidentMonitor"];
+    post?: never;
+    /**
+     * Unlink a monitor from an incident
+     * @description Removes the link (`incident.update`); 404 when the monitor is not linked.
+     */
+    delete: operations["unlinkIncidentMonitor"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/status-pages/{statusPageId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Status page id; a value that is not a UUID is answered with 400 */
+        statusPageId: components["parameters"]["StatusPageId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Publish an incident on a status page
+     * @description Shows a manual or security incident on a status page (`incident.manage`, plus
+     *     `statuspage.manage` in the incident's project for a page of that project, or the
+     *     organization role that manages organization pages; any other page is 404): the public title (required, 422 on `publicTitle` without one), the
+     *     status, the times, the public updates and, once published, the postmortem's public text.
+     *     Internal titles, summaries, notes and everything else stay in Proreta. The page is rebuilt
+     *     at once.
+     */
+    put: operations["publishIncident"];
+    post?: never;
+    /**
+     * Take an incident off a status page
+     * @description Removes the incident from the page (the same rights as `publishIncident`; 404 when it is not on it); the page is rebuilt at once.
+     */
+    delete: operations["unpublishIncident"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/tags": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace the tags of an incident
+     * @description Replaces the tags (`incident.update`): at most 20, each 1 to 40 lower-case letters, digits
+     *     and hyphens starting with a letter or digit (lower-cased, sorted, duplicates dropped; 422
+     *     otherwise).
+     */
+    put: operations["setIncidentTags"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/followups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The follow-ups of an incident
+     * @description Every follow-up of the incident (at most 100), oldest first.
+     */
+    get: operations["listIncidentFollowups"];
+    put?: never;
+    /**
+     * Add a follow-up
+     * @description Adds a follow-up action (`incident.update`), at most 100 per incident (409
+     *     `urn:proreta:problem:incident-limit`). Follow-ups are never deleted: a dropped one is
+     *     `not_doing`. `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
+     *     incident's project.
+     */
+    post: operations["createIncidentFollowup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/followups/{followupId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+        followupId: components["parameters"]["IncidentFollowupId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edit a follow-up
+     * @description Only the fields that are sent change (`incident.update`); `clear` removes the owner or the
+     *     due day.
+     */
+    patch: operations["updateIncidentFollowup"];
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/postmortem": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The postmortem of an incident
+     * @description The postmortem (`postmortem.read`); 404 when the incident has none yet.
+     */
+    get: operations["getPostmortem"];
+    /**
+     * Write the postmortem
+     * @description Creates the postmortem (`version` 0 or omitted) or replaces its texts (`version` as read;
+     *     409 `urn:proreta:problem:incident-conflict` when it changed since) with `postmortem.write`.
+     *     Editing is allowed in `draft` and `in_review`; an `approved` or `published` postmortem is
+     *     taken back to `draft` first (409 `urn:proreta:problem:postmortem-rule`). Both texts are
+     *     Markdown of at most 200 KB; raw HTML and links other than `http`, `https` and `mailto` are
+     *     refused (422). `publicBodyMd` is what a status page shows once published; it is written on
+     *     purpose and never derived from `bodyMd`.
+     */
+    put: operations["putPostmortem"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/postmortem/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move the postmortem through review and publication
+     * @description `draft` -> `in_review` -> `approved` -> `published`, and back to `draft` from `in_review`
+     *     (`postmortem.write`) or from `approved` and `published` (`postmortem.publish`). Approving
+     *     and publishing need `postmortem.publish` and a resolved incident; publishing also needs a
+     *     public text and the incident published on at least one status page, which then shows it.
+     *     A step that breaks these rules is 409 `urn:proreta:problem:postmortem-rule`; a stale
+     *     `version` is 409 `urn:proreta:problem:incident-conflict`.
+     */
+    post: operations["setPostmortemStatus"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/postmortem-template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The built-in postmortem template
+     * @description The blameless Markdown template a new postmortem starts from, with its version.
+     */
+    get: operations["getPostmortemTemplate"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/deadlines": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The reporting deadlines of an incident
+     * @description The deadlines of the incident, soonest first.
+     */
+    get: operations["listIncidentDeadlines"];
+    put?: never;
+    /**
+     * Record a deadline
+     * @description Records a deadline to remember (`incident.update`), at most 50 per incident. A preset computes
+     *     the due time from the incident's `awareAt` (`gdpr_72h`, `nis2_early_24h`,
+     *     `nis2_notification_72h`, `nis2_final_1m`, `cra_early_24h`) or from its `mitigatedAt`
+     *     (`cra_final_14d`); without that time the answer is 422. `custom` needs `dueAt` and a
+     *     `label`. Proreta records and reminds; it does not decide what must be reported and files
+     *     nothing.
+     */
+    post: operations["addIncidentDeadline"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/deadlines/{deadlineId}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Deadline id; a value that is not a UUID is answered with 400 */
+        deadlineId: components["parameters"]["IncidentDeadlineId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mark a deadline done
+     * @description Marks the deadline done (`incident.update`); a done deadline is 409 `urn:proreta:problem:invalid-transition`.
+     */
+    post: operations["completeIncidentDeadline"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The access list of an incident
+     * @description The people who may read the incident while it is restricted (`incident.manage`).
+     */
+    get: operations["listIncidentAccess"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/access/{userId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Let a person read a restricted incident
+     * @description Adds a person who sees the incident's project to its access list (`incident.manage`; 422 on
+     *     `userId` otherwise), at most 100 people. Granting twice changes nothing.
+     */
+    put: operations["grantIncidentAccess"];
+    post?: never;
+    /**
+     * Remove a person from the access list
+     * @description Removes the person (`incident.manage`); 404 when not on the list.
+     */
+    delete: operations["revokeIncidentAccess"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incident-stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Incident metrics over a period
+     * @description Metrics of the incidents that started in [`from`, `to`) (at most 366 days), of one project
+     *     (`projectId`; 404 when the caller does not see it) or of every project the caller sees:
+     *     counts by severity and source, open ones, the median and 90th percentile of the time to
+     *     acknowledge, to mitigate and to resolve (from detection, or from the start), and the
+     *     monitors with the most incidents. Restricted incidents count only for those who may see
+     *     them.
+     */
+    get: operations["getIncidentStats"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/security-findings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The security findings register
+     * @description The findings the caller may read, newest first: those of the projects where it holds
+     *     `security.read` (`maintainer` and up), those it reported, and those linked to an incident it
+     *     may see. `projectId` and `status` narrow the list. Paged like `listIncidents`.
+     */
+    get: operations["listSecurityFindings"];
+    put?: never;
+    /**
+     * Add a security finding
+     * @description Adds a finding to a project's register (`security.manage`: `maintainer` and up there). The
+     *     CVSS vector and score are reference data the reporter supplies: validated, never computed.
+     *     A linked incident must be one of the project the caller may see (422 on `incidentId`).
+     */
+    post: operations["createSecurityFinding"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/security-findings/{findingId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * One security finding
+     * @description The finding; 404 when it does not exist or the caller may not read it.
+     */
+    get: operations["getSecurityFinding"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edit a security finding
+     * @description Only the fields that are sent change (`security.manage`); `clear` removes optional values.
+     *     `version` is the one read (409 `urn:proreta:problem:incident-conflict` when it changed
+     *     since). Findings are never deleted: a closed one is `fixed`, `accepted` or `false_positive`.
+     */
+    patch: operations["updateSecurityFinding"];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3474,10 +4134,18 @@ export interface components {
      */
     ChannelType: "slack_webhook" | "webhook";
     /**
-     * @description `down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again
+     * @description `down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again; `incident_opened`, `incident_updated` (a public update or a status change) and `incident_resolved`: a manual or security incident of the channel's project (organization-wide channels do not get them)
      * @enum {string}
      */
-    ChannelEvent: "down" | "recovered" | "tls_expiring" | "agent_offline" | "agent_online";
+    ChannelEvent:
+      | "down"
+      | "recovered"
+      | "tls_expiring"
+      | "agent_offline"
+      | "agent_online"
+      | "incident_opened"
+      | "incident_updated"
+      | "incident_resolved";
     ChannelEvents: components["schemas"]["ChannelEvent"][];
     /**
      * @description Slack mentions put in front of `down` and reminder messages (Slack channels only; a `webhook` channel must have none); each is `@here`, `@channel`, `<!subteam^ID>` or `<@UID>` (400 otherwise)
@@ -3512,6 +4180,8 @@ export interface components {
       contentType?: "json" | "text";
       /** @description The message template of a `webhook` channel (not a secret); absent for Slack channels and when `configHidden` is true */
       bodyTemplate?: string;
+      /** @description The channel also gets restricted (security) incidents of its project; others never hear of them. False when `configHidden` is true */
+      allowRestricted: boolean;
       /**
        * @description `failed` means the endpoint answered 404 or 410 (a Slack webhook was revoked); nothing is sent until a new webhook URL is stored.
        * @enum {string}
@@ -3530,13 +4200,18 @@ export interface components {
     /**
      * @description The body of the message a `webhook` channel sends, with placeholders written `{{name}}`.
      *     Known names: `event` (`opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`,
-     *     `agent_online`, `test`), `status` (`down`, `up`, `offline` or `online`), `monitor.id`, `monitor.name`, `monitor.url`, `monitor.type`,
+     *     `agent_online`, `incident_opened`, `incident_updated`, `incident_resolved`, `test`), `status` (`down`, `up`, `offline` or `online`;
+     *     the incident status for the `incident_*` events), `monitor.id`, `monitor.name`, `monitor.url`, `monitor.type`,
      *     `project.name`, `organization.name`, `incident.id`, `incident.startedAt` and
      *     `incident.resolvedAt` (RFC 3339, UTC), `incident.duration` (for example `5m`),
      *     `specula.id` and `specula.name` (the Specula events only; `monitor.*` is empty for them),
      *     `error.kind`, `tls.expiresAt`, `tls.daysLeft`, `late` (`true` or `false`: the result was replayed late),
-     *     `observedAt` (RFC 3339, UTC: when Proreta received a late result, empty otherwise) and `link`
-     *     (the monitor in the dashboard, the Specula page for the Specula events). A
+     *     `observedAt` (RFC 3339, UTC: when Proreta received a late result, empty otherwise),
+     *     `incident.title`, `incident.severity`, `incident.status`, `incident.url` and `update.body`
+     *     (the `incident_*` events: the incident's title, severity, status, its page in the dashboard
+     *     and the text of a public update) and `link`
+     *     (the monitor in the dashboard, the Specula page for the Specula events, the incident for the
+     *     `incident_*` events). A
      *     value that does not exist for the event is empty. An unknown name is 422. With `json` the
      *     template rendered with sample data must be one valid JSON document.
      */
@@ -3711,6 +4386,8 @@ export interface components {
       events?: components["schemas"]["ChannelEvents"];
       mention?: components["schemas"]["ChannelMention"];
       reminderMinutes?: components["schemas"]["ReminderMinutes"];
+      /** @description Also send restricted (security) incidents to this channel (false by default) */
+      allowRestricted?: boolean;
     };
     /** @description Only the given fields change. */
     ChannelUpdate: {
@@ -3732,6 +4409,8 @@ export interface components {
       events?: components["schemas"]["ChannelEvents"];
       mention?: components["schemas"]["ChannelMention"];
       reminderMinutes?: components["schemas"]["ReminderMinutes"];
+      /** @description Also send restricted (security) incidents to this channel (false by default) */
+      allowRestricted?: boolean;
     };
     PermissionsInfo: {
       /** @description The organization role; null for a person who belongs through projects only */
@@ -4705,6 +5384,464 @@ export interface components {
       defaultRole?: components["schemas"]["AuthDomainRole"];
       enabled?: boolean;
     };
+    /**
+     * @description `monitor` and `specula`: opened and resolved by checks (automatic); `manual`: opened by a person; `security`: a security incident, restricted by default
+     * @enum {string}
+     */
+    IncidentSource: "monitor" | "specula" | "manual" | "security";
+    /**
+     * @description `open` is the only status of an automatic incident before it resolves; manual and security incidents go through `investigating`, `identified` and `mitigated` to `resolved`
+     * @enum {string}
+     */
+    IncidentStatus: "open" | "investigating" | "identified" | "mitigated" | "resolved";
+    /**
+     * @description `sev1` is the most severe
+     * @enum {string}
+     */
+    IncidentSeverity: "sev1" | "sev2" | "sev3" | "sev4";
+    /**
+     * @description `tenant`: everyone who sees the project; `restricted`: only the creator, the commander, the access list and the organization owners
+     * @enum {string}
+     */
+    IncidentVisibility: "tenant" | "restricted";
+    /**
+     * @description `internal`: seen only in Proreta; `public`: also on the status pages the incident is published on and in notifications
+     * @enum {string}
+     */
+    IncidentAudience: "internal" | "public";
+    /**
+     * @description An incident: automatic (opened by a monitor or a Specula) or manual and security ones
+     *     opened by people. `monitorIds`, `statusPageIds` and `tags` are returned by the operations
+     *     on one incident and left out of lists.
+     */
+    ManagedIncident: {
+      /** Format: uuid */
+      id: string;
+      source: components["schemas"]["IncidentSource"];
+      status: components["schemas"]["IncidentStatus"];
+      /**
+       * Format: uuid
+       * @description Null for a Specula incident, which belongs to the organization
+       */
+      projectId: string | null;
+      /** @description The number in the project (`#12`); null for automatic incidents */
+      number: number | null;
+      /** @description Internal title; empty for an automatic incident nobody named */
+      title: string;
+      /** @description The title a status page shows; null when none was given */
+      publicTitle: string | null;
+      severity: components["schemas"]["IncidentSeverity"] | null;
+      summary: string;
+      /** Format: uuid */
+      commanderUserId: string | null;
+      /**
+       * Format: uuid
+       * @description The person who opened it; null for automatic incidents and after the account was deleted
+       */
+      createdBy: string | null;
+      /** Format: date-time */
+      startedAt: string;
+      /** Format: date-time */
+      detectedAt: string | null;
+      /** Format: date-time */
+      acknowledgedAt: string | null;
+      /** Format: date-time */
+      mitigatedAt: string | null;
+      /** Format: date-time */
+      resolvedAt: string | null;
+      /** @description How it was resolved (for example `recovered` by checks or `manual`); null while open */
+      resolveReason: string | null;
+      /**
+       * Format: date-time
+       * @description When the organization became aware (the start of reporting deadlines)
+       */
+      awareAt: string | null;
+      visibility: components["schemas"]["IncidentVisibility"];
+      /** @description The error kind that opened an automatic incident; null for the others */
+      reason: string | null;
+      /**
+       * Format: uuid
+       * @description The monitor of an automatic monitor incident
+       */
+      monitorId: string | null;
+      /**
+       * Format: uuid
+       * @description The Specula of an automatic Specula incident
+       */
+      speculaId: string | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+      /** @description Changes with every edit; send it back to `updateIncident` and `setIncidentStatus` */
+      version: number;
+      monitorIds?: string[];
+      statusPageIds?: string[];
+      tags?: string[];
+    };
+    ManagedIncidentList: {
+      items: components["schemas"]["ManagedIncident"][];
+      nextCursor: components["schemas"]["NextCursor"];
+    };
+    ManagedIncidentCreate: {
+      /**
+       * @description `manual` when omitted
+       * @enum {string}
+       */
+      source?: "manual" | "security";
+      title: string;
+      /** @description Needed before the incident can be published on a status page */
+      publicTitle?: string;
+      severity: components["schemas"]["IncidentSeverity"];
+      summary?: string;
+      /**
+       * @description `investigating` when omitted
+       * @enum {string}
+       */
+      status?: "investigating" | "identified" | "mitigated";
+      /**
+       * Format: date-time
+       * @description Now when omitted
+       */
+      startedAt?: string;
+      /** Format: date-time */
+      detectedAt?: string;
+      /**
+       * Format: date-time
+       * @description For security incidents, when the organization became aware; now when omitted
+       */
+      awareAt?: string;
+      /** Format: uuid */
+      commanderUserId?: string;
+      visibility?: components["schemas"]["IncidentVisibility"];
+      monitorIds?: string[];
+      tags?: string[];
+    };
+    /** @description Only the given fields change. */
+    ManagedIncidentUpdate: {
+      /** @description The `version` of the incident the change is based on */
+      version: number;
+      title?: string;
+      /** @description An empty string removes it */
+      publicTitle?: string;
+      severity?: components["schemas"]["IncidentSeverity"];
+      summary?: string;
+      /** Format: date-time */
+      detectedAt?: string;
+      /** Format: date-time */
+      awareAt?: string;
+      visibility?: components["schemas"]["IncidentVisibility"];
+    };
+    IncidentEvent: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      incidentId: string;
+      /** Format: date-time */
+      at: string;
+      /**
+       * @description What happened, for example `created`, `status_changed`, `update_posted`, `note_added`,
+       *     `evidence_added`, `acknowledged`, `commander_changed`, `monitor_linked`,
+       *     `page_published`, `followup_added`, `deadline_added`, `access_granted`, `redacted` or
+       *     `resolved`; new kinds may be added
+       */
+      kind: string;
+      audience: components["schemas"]["IncidentAudience"];
+      /**
+       * Format: uuid
+       * @description Null for entries of the system and after the author's account was deleted
+       */
+      actorUserId: string | null;
+      /** @description The author's name when the entry was written; empty for the system and after the account was deleted */
+      actorLabel: string;
+      body: string;
+      /** @description Details of the kind (for example `from` and `to` of a status change, `sha256` of evidence) */
+      data: {
+        [key: string]: unknown;
+      };
+      /** Format: date-time */
+      redactedAt: string | null;
+      /** Format: uuid */
+      redactedBy: string | null;
+    };
+    IncidentEventList: {
+      items: components["schemas"]["IncidentEvent"][];
+      nextCursor: components["schemas"]["NextCursor"];
+    };
+    IncidentEventCreate: {
+      body: string;
+      audience?: components["schemas"]["IncidentAudience"];
+      /** @description Records the entry as evidence with this SHA-256; internal only (422 with `audience` `public`) */
+      sha256?: string;
+    };
+    IncidentEventRedaction: {
+      reason: string;
+    };
+    IncidentStatusChange: {
+      /** @enum {string} */
+      status: "investigating" | "identified" | "mitigated" | "resolved";
+      /** @description When given, the change is refused if the incident changed since */
+      version?: number;
+      /** @description Text written to the timeline with the change */
+      body?: string;
+      audience?: components["schemas"]["IncidentAudience"];
+    };
+    IncidentCommander: {
+      /** Format: uuid */
+      userId: string | null;
+    };
+    IncidentTags: {
+      tags: string[];
+    };
+    /** @enum {string} */
+    IncidentFollowupStatus: "outstanding" | "completed" | "not_doing";
+    IncidentFollowup: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      incidentId: string;
+      title: string;
+      /** Format: uuid */
+      ownerUserId: string | null;
+      status: components["schemas"]["IncidentFollowupStatus"];
+      /** Format: date */
+      dueOn: string | null;
+      externalUrl: string | null;
+      notes: string;
+      /** Format: uuid */
+      createdBy: string | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+      /** Format: date-time */
+      completedAt: string | null;
+    };
+    IncidentFollowupList: {
+      items: components["schemas"]["IncidentFollowup"][];
+    };
+    IncidentFollowupCreate: {
+      title: string;
+      /** Format: uuid */
+      ownerUserId?: string;
+      status?: components["schemas"]["IncidentFollowupStatus"];
+      /** Format: date */
+      dueOn?: string;
+      /** @description An https URL (422 otherwise) */
+      externalUrl?: string;
+      notes?: string;
+    };
+    /** @description Only the given fields change. */
+    IncidentFollowupUpdate: {
+      title?: string;
+      /** Format: uuid */
+      ownerUserId?: string;
+      status?: components["schemas"]["IncidentFollowupStatus"];
+      /** Format: date */
+      dueOn?: string;
+      /** @description An https URL; an empty string removes it */
+      externalUrl?: string;
+      notes?: string;
+      /** @description Removes these values */
+      clear?: ("ownerUserId" | "dueOn")[];
+    };
+    /** @enum {string} */
+    PostmortemStatus: "draft" | "in_review" | "approved" | "published";
+    Postmortem: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      incidentId: string;
+      status: components["schemas"]["PostmortemStatus"];
+      /** @description The internal postmortem, Markdown */
+      bodyMd: string;
+      /** @description The text a status page shows once published, Markdown (shown as plain text) */
+      publicBodyMd: string;
+      templateVersion: number;
+      /** Format: date-time */
+      publishedAt: string | null;
+      /** Format: uuid */
+      createdBy: string | null;
+      /** Format: uuid */
+      updatedBy: string | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+      version: number;
+    };
+    PostmortemUpdate: {
+      /** @description 0 or omitted creates the postmortem; otherwise the `version` read */
+      version?: number;
+      bodyMd: string;
+      publicBodyMd?: string;
+    };
+    PostmortemStatusChange: {
+      status: components["schemas"]["PostmortemStatus"];
+      version: number;
+    };
+    PostmortemTemplate: {
+      version: number;
+      bodyMd: string;
+    };
+    /** @enum {string} */
+    IncidentDeadlinePreset:
+      | "gdpr_72h"
+      | "nis2_early_24h"
+      | "nis2_notification_72h"
+      | "nis2_final_1m"
+      | "cra_early_24h"
+      | "cra_final_14d"
+      | "custom";
+    IncidentDeadline: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      incidentId: string;
+      label: string;
+      preset: components["schemas"]["IncidentDeadlinePreset"];
+      /** Format: date-time */
+      dueAt: string;
+      /** Format: date-time */
+      doneAt: string | null;
+      /** Format: uuid */
+      doneBy: string | null;
+      /** Format: uuid */
+      createdBy: string | null;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    IncidentDeadlineList: {
+      items: components["schemas"]["IncidentDeadline"][];
+    };
+    IncidentDeadlineCreate: {
+      preset: components["schemas"]["IncidentDeadlinePreset"];
+      /** @description The preset's name when omitted; required for `custom` */
+      label?: string;
+      /**
+       * Format: date-time
+       * @description Required for `custom`, ignored otherwise
+       */
+      dueAt?: string;
+    };
+    IncidentAccessEntry: {
+      /** Format: uuid */
+      userId: string;
+      /** Format: uuid */
+      grantedBy: string | null;
+    };
+    IncidentAccessList: {
+      items: components["schemas"]["IncidentAccessEntry"][];
+    };
+    /** @description Seconds from detection (or the start) to the milestone; null when no incident of the period reached it */
+    IncidentDurations: {
+      p50Seconds: number | null;
+      p90Seconds: number | null;
+    };
+    IncidentStats: {
+      /** Format: date-time */
+      from: string;
+      /** Format: date-time */
+      to: string;
+      total: number;
+      open: number;
+      /** @description Counts by severity; `none` counts incidents without one (automatic ones) */
+      bySeverity: {
+        [key: string]: number;
+      };
+      /** @description Counts by source */
+      bySource: {
+        [key: string]: number;
+      };
+      acknowledge: components["schemas"]["IncidentDurations"];
+      mitigate: components["schemas"]["IncidentDurations"];
+      resolve: components["schemas"]["IncidentDurations"];
+      /** @description The monitors with the most incidents in the period, most first (at most 10) */
+      recurrence: components["schemas"]["IncidentMonitorCount"][];
+    };
+    IncidentMonitorCount: {
+      /** Format: uuid */
+      monitorId: string;
+      incidents: number;
+    };
+    /** @enum {string} */
+    SecurityFindingSeverity: "critical" | "high" | "medium" | "low" | "info";
+    /** @enum {string} */
+    SecurityFindingStatus:
+      "open" | "triaged" | "in_progress" | "fixed" | "accepted" | "false_positive";
+    SecurityFinding: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      projectId: string;
+      /** @description The number in the project's register */
+      number: number;
+      title: string;
+      description: string;
+      severity: components["schemas"]["SecurityFindingSeverity"];
+      cvssVector: string | null;
+      /** Format: double */
+      cvssScore: number | null;
+      status: components["schemas"]["SecurityFindingStatus"];
+      component: string | null;
+      /** Format: uuid */
+      incidentId: string | null;
+      /** Format: date */
+      dueOn: string | null;
+      /** @description Who reported it, as free text (a person, a scanner, a researcher) */
+      reportedBy: string;
+      /** Format: uuid */
+      createdBy: string | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+      version: number;
+    };
+    SecurityFindingList: {
+      items: components["schemas"]["SecurityFinding"][];
+      nextCursor: components["schemas"]["NextCursor"];
+    };
+    SecurityFindingCreate: {
+      /** Format: uuid */
+      projectId: string;
+      title: string;
+      description?: string;
+      severity: components["schemas"]["SecurityFindingSeverity"];
+      /** @description A CVSS vector such as `CVSS:3.1/AV:N/AC:L/...` */
+      cvssVector?: string;
+      /**
+       * Format: double
+       * @description 0.0 to 10.0 with at most one decimal
+       */
+      cvssScore?: number;
+      status?: components["schemas"]["SecurityFindingStatus"];
+      component?: string;
+      /** Format: uuid */
+      incidentId?: string;
+      /** Format: date */
+      dueOn?: string;
+      reportedBy?: string;
+    };
+    /** @description Only the given fields change. */
+    SecurityFindingUpdate: {
+      version: number;
+      title?: string;
+      description?: string;
+      severity?: components["schemas"]["SecurityFindingSeverity"];
+      cvssVector?: string;
+      /** Format: double */
+      cvssScore?: number;
+      status?: components["schemas"]["SecurityFindingStatus"];
+      component?: string;
+      /** Format: uuid */
+      incidentId?: string;
+      /** Format: date */
+      dueOn?: string;
+      reportedBy?: string;
+      /** @description Removes these values */
+      clear?: ("cvssVector" | "cvssScore" | "component" | "incidentId" | "dueOn")[];
+    };
     FieldError: {
       /**
        * @description Dotted path of the request body field
@@ -4758,6 +5895,12 @@ export interface components {
      *     | `urn:proreta:problem:last-login-method` | 409 | Unlinking would leave the user without a way to sign in |
      *     | `urn:proreta:problem:domain-unavailable` | 409 | The host cannot be taken for a status page now; the same answer whoever holds it |
      *     | `urn:proreta:problem:domain-taken` | 409 | Another organization claimed the sign-in domain |
+     *     | `urn:proreta:problem:incident-conflict` | 409 | The incident, postmortem or finding changed since it was read (`version` differs); read it again |
+     *     | `urn:proreta:problem:incident-automatic` | 409 | The change is not possible on an automatic incident, which follows its checks |
+     *     | `urn:proreta:problem:incident-resolved` | 409 | The incident is resolved and does not reopen |
+     *     | `urn:proreta:problem:invalid-transition` | 409 | The status change or step is not allowed from the current state |
+     *     | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
+     *     | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
      *     | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
      *     | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
      *     | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |
@@ -4945,6 +6088,26 @@ export interface components {
     AuthDomainId: string;
     /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
     CsrfToken: string;
+    /** @description Incident id; a value that is not a UUID is answered with 400 */
+    IncidentId: string;
+    /** @description Timeline entry id; a value that is not a UUID is answered with 400 */
+    IncidentEventId: string;
+    /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+    IncidentFollowupId: string;
+    /** @description Deadline id; a value that is not a UUID is answered with 400 */
+    IncidentDeadlineId: string;
+    /** @description Security finding id; a value that is not a UUID is answered with 400 */
+    SecurityFindingId: string;
+    /** @description Page size of a cursor-paged incident list */
+    IncidentPageLimit: number;
+    /** @description Only incidents in this status */
+    IncidentStatusFilter: components["schemas"]["IncidentStatus"];
+    /** @description Only incidents of this severity */
+    IncidentSeverityFilter: components["schemas"]["IncidentSeverity"];
+    /** @description Only incidents of this source */
+    IncidentSourceFilter: components["schemas"]["IncidentSource"];
+    /** @description Only the incidents the caller created or commands */
+    IncidentMineFilter: boolean;
   };
   requestBodies: never;
   headers: never;
@@ -9251,6 +10414,1160 @@ export interface operations {
       409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listIncidents: {
+    parameters: {
+      query?: {
+        /** @description Only this project; 404 when the caller does not see it */
+        projectId?: components["parameters"]["ProjectFilter"];
+        /** @description Only incidents in this status */
+        status?: components["parameters"]["IncidentStatusFilter"];
+        /** @description Only incidents of this severity */
+        severity?: components["parameters"]["IncidentSeverityFilter"];
+        /** @description Only incidents of this source */
+        source?: components["parameters"]["IncidentSourceFilter"];
+        /** @description Only the incidents the caller created or commands */
+        mine?: components["parameters"]["IncidentMineFilter"];
+        /** @description Page size of a cursor-paged incident list */
+        limit?: components["parameters"]["IncidentPageLimit"];
+        /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
+        cursor?: components["parameters"]["PageCursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incidents */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncidentList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listProjectIncidents: {
+    parameters: {
+      query?: {
+        /** @description Only incidents in this status */
+        status?: components["parameters"]["IncidentStatusFilter"];
+        /** @description Only incidents of this severity */
+        severity?: components["parameters"]["IncidentSeverityFilter"];
+        /** @description Only incidents of this source */
+        source?: components["parameters"]["IncidentSourceFilter"];
+        /** @description Only the incidents the caller created or commands */
+        mine?: components["parameters"]["IncidentMineFilter"];
+        /** @description Page size of a cursor-paged incident list */
+        limit?: components["parameters"]["IncidentPageLimit"];
+        /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
+        cursor?: components["parameters"]["PageCursor"];
+      };
+      header?: never;
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incidents of the project */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncidentList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManagedIncidentCreate"];
+      };
+    };
+    responses: {
+      /** @description The new incident */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getIncident: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  updateIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManagedIncidentUpdate"];
+      };
+    };
+    responses: {
+      /** @description The changed incident */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listIncidentEvents: {
+    parameters: {
+      query?: {
+        /** @description Only the entries whose audience is `public` */
+        public?: boolean;
+        /** @description Page size of a cursor-paged incident list */
+        limit?: components["parameters"]["IncidentPageLimit"];
+        /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
+        cursor?: components["parameters"]["PageCursor"];
+      };
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The timeline */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentEventList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postIncidentEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentEventCreate"];
+      };
+    };
+    responses: {
+      /** @description The new entry */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentEvent"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  redactIncidentEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Timeline entry id; a value that is not a UUID is answered with 400 */
+        eventId: components["parameters"]["IncidentEventId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentEventRedaction"];
+      };
+    };
+    responses: {
+      /** @description The new `redacted` entry; `data.eventId` names the entry it replaced */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentEvent"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setIncidentStatus: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentStatusChange"];
+      };
+    };
+    responses: {
+      /** @description The incident after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  acknowledgeIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The acknowledged incident */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setIncidentCommander: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentCommander"];
+      };
+    };
+    responses: {
+      /** @description The incident with its commander */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  linkIncidentMonitor: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident with its monitors */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  unlinkIncidentMonitor: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident with its monitors */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  publishIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Status page id; a value that is not a UUID is answered with 400 */
+        statusPageId: components["parameters"]["StatusPageId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident with its status pages */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  unpublishIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Status page id; a value that is not a UUID is answered with 400 */
+        statusPageId: components["parameters"]["StatusPageId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident with its status pages */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setIncidentTags: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentTags"];
+      };
+    };
+    responses: {
+      /** @description The incident with its tags */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listIncidentFollowups: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The follow-ups */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentFollowupList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createIncidentFollowup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentFollowupCreate"];
+      };
+    };
+    responses: {
+      /** @description The new follow-up */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentFollowup"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  updateIncidentFollowup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+        followupId: components["parameters"]["IncidentFollowupId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentFollowupUpdate"];
+      };
+    };
+    responses: {
+      /** @description The changed follow-up */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentFollowup"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getPostmortem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The postmortem */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Postmortem"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  putPostmortem: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PostmortemUpdate"];
+      };
+    };
+    responses: {
+      /** @description The postmortem */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Postmortem"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setPostmortemStatus: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PostmortemStatusChange"];
+      };
+    };
+    responses: {
+      /** @description The postmortem */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Postmortem"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getPostmortemTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostmortemTemplate"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listIncidentDeadlines: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deadlines */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentDeadlineList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  addIncidentDeadline: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentDeadlineCreate"];
+      };
+    };
+    responses: {
+      /** @description The new deadline */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentDeadline"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  completeIncidentDeadline: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Deadline id; a value that is not a UUID is answered with 400 */
+        deadlineId: components["parameters"]["IncidentDeadlineId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The done deadline */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentDeadline"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listIncidentAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The access list */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentAccessList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  grantIncidentAccess: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The person is on the access list */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  revokeIncidentAccess: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getIncidentStats: {
+    parameters: {
+      query: {
+        /** @description Only this project; 404 when the caller does not see it */
+        projectId?: components["parameters"]["ProjectFilter"];
+        /** @description Start of the period (inclusive) */
+        from: string;
+        /** @description End of the period (exclusive), after `from` and at most 366 days later (422 otherwise) */
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The metrics */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentStats"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listSecurityFindings: {
+    parameters: {
+      query?: {
+        /** @description Only this project; 404 when the caller does not see it */
+        projectId?: components["parameters"]["ProjectFilter"];
+        /** @description Only findings in this state */
+        status?: components["schemas"]["SecurityFindingStatus"];
+        /** @description Page size of a cursor-paged incident list */
+        limit?: components["parameters"]["IncidentPageLimit"];
+        /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
+        cursor?: components["parameters"]["PageCursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The findings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecurityFindingList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createSecurityFinding: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SecurityFindingCreate"];
+      };
+    };
+    responses: {
+      /** @description The new finding */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecurityFinding"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getSecurityFinding: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The finding */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecurityFinding"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  updateSecurityFinding: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SecurityFindingUpdate"];
+      };
+    };
+    responses: {
+      /** @description The changed finding */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecurityFinding"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

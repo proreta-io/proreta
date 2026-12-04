@@ -308,6 +308,7 @@ const channels: (S["Channel"] & { orgId: string })[] = [
   name: name as string,
   type: type as S["ChannelType"],
   configHidden: false,
+  allowRestricted: false,
   events: events as S["ChannelEvents"],
   mention: mention as string[],
   reminderMinutes: reminderMinutes as number,

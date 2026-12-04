@@ -10,6 +10,7 @@ const webhook = (over: Partial<Channel> = {}): Channel => ({
   name: "Incident tool",
   type: "webhook",
   configHidden: false,
+  allowRestricted: false,
   events: ["down"],
   mention: [],
   reminderMinutes: 0,

@@ -35,10 +35,15 @@ var expectedMinimum = map[Role][]string{
 		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorIncidents",
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
+		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",
+		"getIncidentStats", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding",
 	},
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
 		"regenerateHeartbeatToken",
+		"createIncident", "updateIncident", "postIncidentEvent", "setIncidentStatus", "acknowledgeIncident", "setIncidentCommander",
+		"linkIncidentMonitor", "unlinkIncidentMonitor", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup",
+		"addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
 		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
@@ -47,6 +52,8 @@ var expectedMinimum = map[Role][]string{
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
 		"createSpecula", "updateSpecula", "revokeSpecula",
+		"publishIncident", "unpublishIncident", "redactIncidentEvent", "listIncidentAccess", "grantIncidentAccess", "revokeIncidentAccess",
+		"createSecurityFinding", "updateSecurityFinding",
 	},
 	Owner: {
 		"deleteProject", "deleteOrganization", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",

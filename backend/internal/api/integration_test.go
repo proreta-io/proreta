@@ -108,7 +108,7 @@ func newServerKeys(t *testing.T, env *pgtest.Env, opts auth.Options, requestKeys
 	sched := scheduler.New()
 	h, err := api.NewHandler(api.Config{Version: "test", Commit: "test", CookieSecure: true, TrustedProxyHops: 1},
 		api.Deps{Auth: svc, Monitors: monitors.NewService(pool, sched, incidents.NewService(sched)).WithRequestKeys(requestKeys), Queries: queries.New(pool, nil),
-			Plans: plans.NewService(pool), Projects: projects.NewService(pool), Specula: specula.NewService(pool), Logger: log})
+			Plans: plans.NewService(pool), Projects: projects.NewService(pool), Specula: specula.NewService(pool), Incidents: incidents.NewManager(pool), Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}

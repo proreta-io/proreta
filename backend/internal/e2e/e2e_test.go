@@ -33,6 +33,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/api"
 	"github.com/proreta-io/proreta/backend/internal/auth"
 	"github.com/proreta-io/proreta/backend/internal/checks"
+	"github.com/proreta-io/proreta/backend/internal/entitlements"
 	"github.com/proreta-io/proreta/backend/internal/incidents"
 	"github.com/proreta-io/proreta/backend/internal/jobs"
 	"github.com/proreta-io/proreta/backend/internal/monitors"
@@ -263,6 +264,7 @@ func TestIntegrationEndToEnd(t *testing.T) {
 	handler, err := api.NewHandler(api.Config{Version: "e2e", Commit: "e2e", CookieSecure: true, PublicURL: publicURL}, api.Deps{
 		Auth: authSvc, Monitors: monitors.NewService(apiPool, sched, incidents.NewService(sched)),
 		Queries: queries.New(apiPool, nil), Channels: notify.NewService(apiPool, keys, notifier, publicURL), Plans: plans.NewService(apiPool), Projects: projects.NewService(apiPool),
+		Entitlements: entitlements.NewService(apiPool), Incidents: incidents.NewManager(apiPool),
 		Logger: log, Metrics: metrics.NewHTTP(prometheus.NewRegistry()), Clock: apiClock,
 	})
 	if err != nil {
@@ -330,8 +332,9 @@ func TestIntegrationEndToEnd(t *testing.T) {
 	if r := c.do(http.MethodPost, "/api/v1/channels", `{"name":"ops","webhookUrl":"https://hooks.slack.com.evil.test/services/x"}`, unsafe); r.code != http.StatusUnprocessableEntity {
 		t.Fatalf("foreign webhook host: %d %s", r.code, r.raw)
 	}
-	if s := c.mustDo(http.StatusCreated, http.MethodPost, "/api/v1/channels", `{"name":"ops","webhookUrl":"`+webhookURL+`"}`, unsafe); s["status"] != "active" {
-		t.Fatalf("channel: %v", s)
+	ops := c.mustDo(http.StatusCreated, http.MethodPost, "/api/v1/channels", `{"name":"ops","webhookUrl":"`+webhookURL+`"}`, unsafe)
+	if ops["status"] != "active" || ops["allowRestricted"] != false {
+		t.Fatalf("channel: %v", ops)
 	}
 
 	// Monitor through the api.
@@ -574,6 +577,37 @@ func TestIntegrationEndToEnd(t *testing.T) {
 	}
 	if cks := checksOf(hbID); len(cks) != 0 {
 		t.Fatalf("heartbeat has check results: %v", cks)
+	}
+
+	// A manual incident: the api queues the notifications in the transaction that opens and
+	// resolves it, jobs delivers them like the monitor's.
+	c.mustDo(http.StatusOK, http.MethodPatch, "/api/v1/channels/"+ops["id"].(string),
+		`{"events":["down","recovered","incident_opened","incident_resolved"]}`, unsafe)
+	project := c.mustDo(http.StatusOK, http.MethodGet, "/api/v1/projects", "", read)["items"].([]any)[0].(map[string]any)["id"].(string)
+	manual := c.mustDo(http.StatusCreated, http.MethodPost, "/api/v1/projects/"+project+"/incidents",
+		`{"title":"Checkout fails","severity":"sev2","monitorIds":["`+id+`"]}`, unsafe)
+	if manual["number"] != 1.0 || manual["status"] != "investigating" || manual["source"] != "manual" {
+		t.Fatalf("manual incident: %v", manual)
+	}
+	manualID := manual["id"].(string)
+	if n := deliverer.RunOnce(ctx); n != 1 {
+		t.Fatalf("claimed %d incident deliveries, want 1", n)
+	}
+	wantManual := ":rotating_light: Incident *#1 Checkout fails* opened\nSeverity: sev2 · Status: investigating\n<" + publicURL + "/incidents/" + manualID + "|Open in Proreta>"
+	if got := slack.sent(); len(got) != 5 || got[4].text != wantManual {
+		t.Fatalf("incident opened message:\n%+v\nwant %q", got, wantManual)
+	}
+	c.mustDo(http.StatusCreated, http.MethodPost, "/api/v1/incidents/"+manualID+"/events", `{"body":"internal only"}`, unsafe)
+	c.mustDo(http.StatusOK, http.MethodPost, "/api/v1/incidents/"+manualID+"/status", `{"status":"resolved","body":"Fixed.","audience":"public"}`, unsafe)
+	if n := deliverer.RunOnce(ctx); n != 1 {
+		t.Fatalf("claimed %d incident deliveries, want 1 (the note sends nothing)", n)
+	}
+	if got := slack.sent(); len(got) != 6 || !strings.HasPrefix(got[5].text, ":large_green_circle: Incident *#1 Checkout fails* resolved\nSeverity: sev2 · Status: resolved\nFixed.") {
+		t.Fatalf("incident resolved message:\n%+v", got)
+	}
+	events := c.mustDo(http.StatusOK, http.MethodGet, "/api/v1/incidents/"+manualID+"/events?public=true", "", read)["items"].([]any)
+	if len(events) != 1 || events[0].(map[string]any)["body"] != "Fixed." {
+		t.Fatalf("public timeline: %v", events)
 	}
 
 	// No secret reached the logs of any process.
