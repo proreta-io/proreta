@@ -72,6 +72,7 @@ describe("webhook channels in settings", () => {
       webhookUrl: "https://example.com/hook",
       events: ["down", "recovered", "tls_expiring"],
       reminderMinutes: 0,
+      allowRestricted: false,
       contentType: "json",
       bodyTemplate: defaultTemplates.json,
     });
@@ -179,6 +180,7 @@ describe("webhook channels in settings", () => {
       name: "Incident tool",
       events: ["down"],
       reminderMinutes: 0,
+      allowRestricted: false,
       contentType: "text",
       bodyTemplate: "{{event}}",
     });

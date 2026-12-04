@@ -648,7 +648,20 @@ function ChannelForm({
               {errors.events}
             </span>
           )}
+          <span className="pt-1 text-caption text-muted-foreground">
+            The incident events are about incidents people open by hand in the channel&apos;s
+            project: opened, a public update or a status change, and resolved. Internal notes are
+            never sent, and organization-wide channels do not get these events.
+          </span>
         </fieldset>
+
+        <Checkbox
+          name="allowRestricted"
+          label="Also send restricted security incidents"
+          description="Off: this channel never hears of a restricted incident, not even its title. On: it gets their events like any other incident's, so choose a channel only the right people read."
+          checked={values.allowRestricted}
+          onChange={(e) => update("allowRestricted", e.target.checked)}
+        />
 
         {projects && projects.length > 0 && (
           <Field

@@ -1432,6 +1432,7 @@ describe("settings", () => {
       events: ["down", "recovered"],
       mention: ["@here"],
       reminderMinutes: 30,
+      allowRestricted: false,
     });
     expect(screen.queryByLabelText("Slack webhook URL")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Channel #alerts added");
@@ -1513,6 +1514,7 @@ describe("settings", () => {
       events: ["down", "recovered", "tls_expiring"],
       mention: [],
       reminderMinutes: 0,
+      allowRestricted: false,
     });
   });
 

@@ -18,6 +18,16 @@ export const channelEvents: { value: ChannelEvent; label: string }[] = [
   { value: "tls_expiring", label: "TLS certificate expiring" },
   { value: "agent_offline", label: "Specula unreachable" },
   { value: "agent_online", label: "Specula back online" },
+  { value: "incident_opened", label: "Incident opened" },
+  { value: "incident_updated", label: "Incident updated" },
+  { value: "incident_resolved", label: "Incident resolved" },
+];
+
+/** The events about manual and security incidents, which only a project's channels get. */
+export const INCIDENT_EVENTS: ChannelEvent[] = [
+  "incident_opened",
+  "incident_updated",
+  "incident_resolved",
 ];
 
 /** Mirrors the server rule: @here, @channel, a user group or a user. */
@@ -46,6 +56,8 @@ export interface ChannelFormValues {
   reminderMinutes: string;
   /** A project id, ORGANIZATION_WIDE, or empty for the Default project. */
   project: string;
+  /** Also gets restricted (security) incidents of its project. */
+  allowRestricted: boolean;
 }
 
 /** The project choice of an organization-wide channel (no project, every project may use it). */
@@ -63,6 +75,7 @@ export const emptyChannelForm: ChannelFormValues = {
   mention: "",
   reminderMinutes: "0",
   project: "",
+  allowRestricted: false,
 };
 
 export function valuesFromChannel(c: Channel): ChannelFormValues {
@@ -77,6 +90,7 @@ export function valuesFromChannel(c: Channel): ChannelFormValues {
     mention: c.mention.join(" "),
     reminderMinutes: String(c.reminderMinutes),
     project: c.projectId ?? ORGANIZATION_WIDE,
+    allowRestricted: c.allowRestricted,
   };
 }
 
@@ -137,6 +151,7 @@ export function toChannelCreate(v: ChannelFormValues): ChannelCreate {
     webhookUrl: v.webhookUrl.trim(),
     events: v.events,
     reminderMinutes: reminderOf(v.reminderMinutes) ?? 0,
+    allowRestricted: v.allowRestricted,
     ...scope,
   };
   if (v.type === "webhook") {
