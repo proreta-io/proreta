@@ -22,6 +22,9 @@ import ResetPassword from "./pages/ResetPassword";
 import Settings from "./pages/Settings";
 import StatusPageSettings from "./pages/StatusPage";
 import VerifyEmail from "./pages/VerifyEmail";
+import IncidentDetails from "./pages/incidents/IncidentDetails";
+import Incidents from "./pages/incidents/Incidents";
+import SecurityFindings from "./pages/incidents/SecurityFindings";
 import AdminDomains from "./pages/admin/AdminDomains";
 import AdminEmail from "./pages/admin/AdminEmail";
 import AdminRegistration from "./pages/admin/AdminRegistration";
@@ -55,6 +58,20 @@ export default function App() {
           <Route path="/help/roles" element={<HelpRoles />} />
           <Route element={<RequirePermission permission="project.read" />}>
             <Route path="/projects" element={<Projects />} />
+          </Route>
+          <Route element={<RequirePermission permission="incident.read" />}>
+            <Route path="/incidents" element={<Incidents />} />
+            <Route path="/projects/:projectId/incidents" element={<Incidents />} />
+            <Route path="/incidents/:id" element={<IncidentDetails section="overview" />} />
+            <Route
+              path="/incidents/:id/postmortem"
+              element={<IncidentDetails section="postmortem" />}
+            />
+            <Route
+              path="/incidents/:id/security"
+              element={<IncidentDetails section="security" />}
+            />
+            <Route path="/security-findings" element={<SecurityFindings />} />
           </Route>
           <Route element={<RequirePermission permission="channel.read" />}>
             <Route path="/channels" element={<Channels />} />

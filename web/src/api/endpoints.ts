@@ -989,6 +989,7 @@ export type IncidentDeadlineCreate = Schemas["IncidentDeadlineCreate"];
 export type IncidentAccessEntry = Schemas["IncidentAccessEntry"];
 export type IncidentStats = Schemas["IncidentStats"];
 export type SecurityFinding = Schemas["SecurityFinding"];
+export type SecurityFindingList = Schemas["SecurityFindingList"];
 export type SecurityFindingStatus = Schemas["SecurityFindingStatus"];
 export type SecurityFindingSeverity = Schemas["SecurityFindingSeverity"];
 export type SecurityFindingCreate = Schemas["SecurityFindingCreate"];

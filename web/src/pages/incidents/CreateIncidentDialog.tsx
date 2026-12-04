@@ -1,0 +1,275 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { ApiError } from "../../api/client";
+import {
+  createManagedIncident,
+  incidentKeys,
+  listMonitorsPage,
+  queryKeys,
+  type IncidentSeverity,
+  type ManagedIncident,
+} from "../../api/endpoints";
+import { useToast } from "../../components/Toasts";
+import {
+  Alert,
+  Checkbox,
+  ConfirmDialog,
+  Field,
+  Input,
+  Segmented,
+  Select,
+  Textarea,
+} from "../../components/ui";
+import {
+  fromLocalInput,
+  incidentErrorMessage,
+  incidentRef,
+  SEVERITIES,
+  SEVERITY_LABELS,
+  toLocalInput,
+} from "../../lib/incidents";
+import { usePermissions } from "../../lib/permissions";
+
+const TITLE_MAX = 200;
+const SUMMARY_MAX = 10_000;
+
+type Errors = Partial<
+  Record<
+    "title" | "publicTitle" | "severity" | "summary" | "monitorIds" | "awareAt" | "project",
+    string
+  >
+>;
+
+/** Opens a manual or security incident in a project the person may open incidents in. */
+export default function CreateIncidentDialog({
+  projectId,
+  onClose,
+  onCreated,
+}: {
+  /** The project of the list, preselected. */
+  projectId: string | undefined;
+  onClose: () => void;
+  onCreated: (incident: ManagedIncident) => void;
+}) {
+  const can = usePermissions();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const projects = can.projectsWith("incident.create");
+  // An organization role holds the permission in every project; the list of projects is then
+  // every project the person sees.
+  const choices = can.org("incident.create") ? can.projects : projects;
+  const [project, setProject] = useState(projectId ?? choices[0]?.projectId ?? "");
+  const [kind, setKind] = useState<"manual" | "security">("manual");
+  const [title, setTitle] = useState("");
+  const [publicTitle, setPublicTitle] = useState("");
+  const [severity, setSeverity] = useState<IncidentSeverity>("sev3");
+  const [summary, setSummary] = useState("");
+  const [monitorIds, setMonitorIds] = useState<string[]>([]);
+  const [awareAt, setAwareAt] = useState(() => toLocalInput(new Date().toISOString()));
+  const [errors, setErrors] = useState<Errors>({});
+  const [general, setGeneral] = useState<string>();
+  const titleInput = useRef<HTMLInputElement>(null);
+
+  const monitors = useQuery({
+    queryKey: queryKeys.monitorPages(project || undefined, "", "picker"),
+    queryFn: () => listMonitorsPage(project, undefined, {}, 100),
+    enabled: !!project,
+  });
+
+  const create = useMutation({
+    mutationFn: () =>
+      createManagedIncident(project, {
+        source: kind,
+        title: title.trim(),
+        severity,
+        ...(publicTitle.trim() ? { publicTitle: publicTitle.trim() } : {}),
+        ...(summary.trim() ? { summary: summary.trim() } : {}),
+        ...(monitorIds.length ? { monitorIds } : {}),
+        ...(kind === "security" && fromLocalInput(awareAt)
+          ? { awareAt: fromLocalInput(awareAt) }
+          : {}),
+      }),
+    onSuccess: (incident) => {
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      toast(`${incidentRef(incident) ?? "Incident"} opened`);
+      onCreated(incident);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
+        const map = err.fieldErrors.reduce<Errors>((acc, f) => {
+          const field = f.field.split(".")[0] as keyof Errors;
+          acc[field] ??= f.message;
+          return acc;
+        }, {});
+        setErrors(map);
+        const known = ["title", "publicTitle", "severity", "summary", "monitorIds", "awareAt"];
+        setGeneral(
+          err.fieldErrors.some((f) => !known.includes(f.field.split(".")[0]!))
+            ? incidentErrorMessage(err)
+            : undefined,
+        );
+      } else {
+        setGeneral(incidentErrorMessage(err));
+      }
+    },
+  });
+
+  function submit() {
+    const found: Errors = {};
+    if (!project) found.project = "Choose a project.";
+    if (!title.trim()) found.title = "Enter a title.";
+    else if ([...title.trim()].length > TITLE_MAX)
+      found.title = `Use ${TITLE_MAX} characters or fewer.`;
+    if ([...publicTitle.trim()].length > TITLE_MAX)
+      found.publicTitle = `Use ${TITLE_MAX} characters or fewer.`;
+    if (summary.length > SUMMARY_MAX) found.summary = `Use ${SUMMARY_MAX} characters or fewer.`;
+    if (kind === "security" && awareAt && !fromLocalInput(awareAt))
+      found.awareAt = "Enter a date and time.";
+    setErrors(found);
+    setGeneral(undefined);
+    if (Object.keys(found).length === 0) create.mutate();
+  }
+
+  const monitorList = monitors.data?.items ?? [];
+  return (
+    <ConfirmDialog
+      title="Open an incident"
+      confirmLabel="Open incident"
+      confirmVariant="primary"
+      busy={create.isPending}
+      initialFocus={titleInput}
+      onConfirm={submit}
+      onCancel={onClose}
+    >
+      {general && <Alert title="Could not open it.">{general}</Alert>}
+      {choices.length > 1 && (
+        <Field label="Project" error={errors.project}>
+          {(c) => (
+            <Select
+              {...c}
+              value={project}
+              onChange={(e) => {
+                setProject(e.target.value);
+                setMonitorIds([]);
+              }}
+            >
+              {choices.map((p) => (
+                <option key={p.projectId} value={p.projectId}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-caption font-medium text-foreground">Type</span>
+        <Segmented
+          label="Type"
+          name="incidentKind"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "manual", label: "Incident" },
+            { value: "security", label: "Security incident" },
+          ]}
+        />
+        {kind === "security" && (
+          <span className="text-caption">
+            Restricted: only you, its commander, the people you add to its access list and the
+            organization owners see it.
+          </span>
+        )}
+      </div>
+      <Field label="Title" hint="Internal: never shown on a status page." error={errors.title}>
+        {(c) => (
+          <Input
+            {...c}
+            ref={titleInput}
+            autoComplete="off"
+            maxLength={TITLE_MAX * 2}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label="Public title (optional)"
+        hint="What status pages show once you publish the incident on one."
+        error={errors.publicTitle}
+      >
+        {(c) => (
+          <Input
+            {...c}
+            autoComplete="off"
+            maxLength={TITLE_MAX * 2}
+            value={publicTitle}
+            onChange={(e) => setPublicTitle(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Severity" error={errors.severity}>
+        {(c) => (
+          <Select
+            {...c}
+            value={severity}
+            onChange={(e) => setSeverity(e.target.value as IncidentSeverity)}
+          >
+            {SEVERITIES.map((s) => (
+              <option key={s} value={s}>
+                {SEVERITY_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <Field label="Summary (optional)" hint="Internal." error={errors.summary}>
+        {(c) => (
+          <Textarea {...c} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+        )}
+      </Field>
+      {kind === "security" && (
+        <Field
+          label="Aware since"
+          hint="When your organization became aware. Reporting deadlines count from it."
+          error={errors.awareAt}
+        >
+          {(c) => (
+            <Input
+              {...c}
+              type="datetime-local"
+              value={awareAt}
+              onChange={(e) => setAwareAt(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      {monitorList.length > 0 && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="pb-1.5 text-caption font-medium text-foreground">
+            Affected monitors (optional)
+          </legend>
+          <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+            {monitorList.map((m) => (
+              <Checkbox
+                key={m.id}
+                label={m.name}
+                checked={monitorIds.includes(m.id)}
+                onChange={(e) =>
+                  setMonitorIds((ids) =>
+                    e.target.checked ? [...ids, m.id] : ids.filter((x) => x !== m.id),
+                  )
+                }
+              />
+            ))}
+          </div>
+          {errors.monitorIds && (
+            <span role="alert" className="text-caption text-down">
+              {errors.monitorIds}
+            </span>
+          )}
+        </fieldset>
+      )}
+    </ConfirmDialog>
+  );
+}

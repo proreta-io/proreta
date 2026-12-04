@@ -14,6 +14,7 @@ const registered = {
   role: "owner",
   csrfToken: "csrf-reg",
   expiresAt: "2030-01-01T00:00:00Z",
+  features: [],
 };
 
 const PASSWORD = "correct horse battery";

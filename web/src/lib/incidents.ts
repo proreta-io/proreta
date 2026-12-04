@@ -65,14 +65,17 @@ export function incidentTitle(i: Pick<ManagedIncident, "title" | "source" | "rea
   return i.reason ? `Monitor failing (${i.reason.replaceAll("_", " ")})` : "Monitor failing";
 }
 
-const MANUAL_STATUSES: IncidentStatus[] = ["investigating", "identified", "mitigated", "resolved"];
+/** The statuses a person can set (open belongs to automatic incidents). */
+export type ManualStatus = Exclude<IncidentStatus, "open">;
+
+const MANUAL_STATUSES: ManualStatus[] = ["investigating", "identified", "mitigated", "resolved"];
 
 /**
  * The statuses a person may move the incident to, mirroring the server: any unresolved status of a
  * manual or security incident to any other, resolving from each; resolved is final, and automatic
  * incidents follow their checks.
  */
-export function nextStatuses(i: Pick<ManagedIncident, "source" | "status">): IncidentStatus[] {
+export function nextStatuses(i: Pick<ManagedIncident, "source" | "status">): ManualStatus[] {
   if (isAutomatic(i) || i.status === "resolved") return [];
   return MANUAL_STATUSES.filter((s) => s !== i.status);
 }

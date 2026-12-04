@@ -1,0 +1,450 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import {
+  grantIncidentAccess,
+  incidentKeys,
+  linkIncidentMonitor,
+  listIncidentAccess,
+  listMonitorsPage,
+  listStatusPages,
+  publishIncident,
+  queryKeys,
+  revokeIncidentAccess,
+  setIncidentTags,
+  unlinkIncidentMonitor,
+  unpublishIncident,
+  type ManagedIncident,
+  type StatusPage,
+} from "../../api/endpoints";
+import { useToast } from "../../components/Toasts";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyNote,
+  ErrorState,
+  Field,
+  Input,
+  Loading,
+  Select,
+} from "../../components/ui";
+import { incidentErrorMessage, isAutomatic, parseTags } from "../../lib/incidents";
+import { canManageStatusPageOf, usePermissions } from "../../lib/permissions";
+import type { IncidentContext } from "./IncidentDetails";
+
+function Panel({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-2.5">
+      <h2 id={id} className="text-lead font-semibold">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** Stores the incident a change returned and refreshes what depends on it. */
+function useApply(incidentId: string) {
+  const queryClient = useQueryClient();
+  return (incident: ManagedIncident) => {
+    queryClient.setQueryData(incidentKeys.one(incidentId), incident);
+    void queryClient.invalidateQueries({ queryKey: incidentKeys.events(incidentId) });
+  };
+}
+
+export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i, canUpdate, fail } = ctx;
+  const apply = useApply(i.id);
+  const toast = useToast();
+  const [choice, setChoice] = useState("");
+  const monitors = useQuery({
+    queryKey: queryKeys.monitorPages(i.projectId ?? undefined, "", "picker"),
+    queryFn: () => listMonitorsPage(i.projectId ?? undefined, undefined, {}, 100),
+    enabled: i.projectId !== null,
+  });
+  const link = useMutation({
+    mutationFn: (monitorId: string) => linkIncidentMonitor(i.id, monitorId),
+    onSuccess: (incident) => {
+      apply(incident);
+      setChoice("");
+      toast("Monitor linked");
+    },
+    onError: (err) => fail(err, "Could not link it."),
+  });
+  const unlink = useMutation({
+    mutationFn: (monitorId: string) => unlinkIncidentMonitor(i.id, monitorId),
+    onSuccess: (incident) => {
+      apply(incident);
+      toast("Monitor unlinked");
+    },
+    onError: (err) => fail(err, "Could not unlink it."),
+  });
+  const nameOf = (id: string) =>
+    monitors.data?.items.find((m) => m.id === id)?.name ?? "A monitor you cannot see";
+  const linked = i.monitorIds ?? [];
+  const automatic = isAutomatic(i);
+  const available = (monitors.data?.items ?? []).filter((m) => !linked.includes(m.id));
+
+  return (
+    <Panel id="monitors-heading" title="Monitors">
+      {automatic && i.monitorId && (
+        <p>
+          Opened by{" "}
+          <Link to={`/monitors/${i.monitorId}`} className="underline">
+            {nameOf(i.monitorId)}
+          </Link>
+          .
+        </p>
+      )}
+      {linked.length === 0 && !automatic && <EmptyNote>No linked monitors.</EmptyNote>}
+      {linked.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {linked.map((id) => (
+            <li key={id} className="flex items-center justify-between gap-2">
+              <Link to={`/monitors/${id}`} className="min-w-0 [overflow-wrap:anywhere] underline">
+                {nameOf(id)}
+              </Link>
+              {canUpdate && !automatic && (
+                <Button
+                  variant="ghost"
+                  size="small"
+                  aria-label={`Unlink ${nameOf(id)}`}
+                  disabled={unlink.isPending}
+                  onClick={() => unlink.mutate(id)}
+                >
+                  Unlink
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canUpdate && !automatic && available.length > 0 && (
+        <div className="flex items-end gap-2">
+          <Field label="Link a monitor" className="min-w-0 flex-1">
+            {(c) => (
+              <Select {...c} value={choice} onChange={(e) => setChoice(e.target.value)}>
+                <option value="">Choose a monitor</option>
+                {available.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Button
+            variant="secondary"
+            disabled={!choice}
+            busy={link.isPending}
+            onClick={() => link.mutate(choice)}
+          >
+            Link
+          </Button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+export function TagsPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i, canUpdate, fail } = ctx;
+  const apply = useApply(i.id);
+  const toast = useToast();
+  const tags = i.tags ?? [];
+  const [editing, setEditing] = useState(false);
+  const [raw, setRaw] = useState("");
+  const [error, setError] = useState<string>();
+  const save = useMutation({
+    mutationFn: (list: string[]) => setIncidentTags(i.id, list),
+    onSuccess: (incident) => {
+      apply(incident);
+      setEditing(false);
+      toast("Tags saved");
+    },
+    onError: (err) => fail(err, "Could not save the tags."),
+  });
+  return (
+    <Panel id="tags-heading" title="Tags">
+      {tags.length > 0 ? (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Tags">
+          {tags.map((t) => (
+            <li key={t}>
+              <Badge>{t}</Badge>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        !editing && <p className="text-muted-foreground">No tags.</p>
+      )}
+      {canUpdate &&
+        (editing ? (
+          <form
+            aria-label="Edit the tags"
+            noValidate
+            className="flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = parseTags(raw);
+              setError(parsed.error);
+              if (!parsed.error) save.mutate(parsed.tags);
+            }}
+          >
+            <Field
+              label="Tags"
+              hint="Separated by spaces or commas: lower-case letters, digits and hyphens."
+              error={error}
+            >
+              {(c) => (
+                <Input
+                  {...c}
+                  mono
+                  autoComplete="off"
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- the field replaces the Edit button that was just pressed.
+                  autoFocus
+                  value={raw}
+                  onChange={(e) => setRaw(e.target.value)}
+                />
+              )}
+            </Field>
+            <div className="flex gap-2">
+              <Button type="submit" size="small" busy={save.isPending}>
+                Save tags
+              </Button>
+              <Button variant="ghost" size="small" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => {
+                setRaw(tags.join(" "));
+                setError(undefined);
+                setEditing(true);
+              }}
+            >
+              Edit tags
+            </Button>
+          </div>
+        ))}
+    </Panel>
+  );
+}
+
+/** What a status page shows of an incident, stated once for the explanation and the dialog. */
+const PUBLIC_PARTS =
+  "the public title, the status, the start and resolve times, the public updates and, once published, the postmortem's public text";
+
+export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i, canManage, fail } = ctx;
+  const can = usePermissions();
+  const apply = useApply(i.id);
+  const toast = useToast();
+  const [confirming, setConfirming] = useState<StatusPage | null>(null);
+  const pages = useQuery({ queryKey: queryKeys.statusPages, queryFn: listStatusPages });
+  const toggle = useMutation({
+    mutationFn: ({ page, publish }: { page: StatusPage; publish: boolean }) =>
+      publish ? publishIncident(i.id, page.id) : unpublishIncident(i.id, page.id),
+    onSuccess: (incident, { page, publish }) => {
+      setConfirming(null);
+      apply(incident);
+      toast(publish ? `Published on ${page.title}` : `Taken off ${page.title}`);
+    },
+    onError: (err) => {
+      setConfirming(null);
+      fail(err, "Could not change the status page.");
+    },
+  });
+  if (isAutomatic(i)) return null;
+
+  const published = i.statusPageIds ?? [];
+  // Pages of the incident's project and the organization's own pages can show it.
+  const candidates = (pages.data?.items ?? []).filter(
+    (p) => p.projectId === null || p.projectId === i.projectId,
+  );
+  const manages = (p: StatusPage) => canManage && canManageStatusPageOf(can, p.projectId);
+  const blocked = !i.publicTitle
+    ? "Add a public title (Edit details) before publishing it."
+    : i.visibility === "restricted"
+      ? "Restricted incidents are never shown on status pages. Make it visible to everyone in the project first."
+      : null;
+
+  return (
+    <Panel id="publish-heading" title="Status pages">
+      <p className="text-caption text-muted-foreground">
+        A status page shows {PUBLIC_PARTS}. The internal title, summary, notes, follow-ups and
+        everything else stay in Proreta.
+      </p>
+      {pages.isPending ? (
+        <Loading label="Loading status pages…" />
+      ) : pages.isError ? (
+        <ErrorState
+          variant="section"
+          title="Cannot load the status pages"
+          detail={incidentErrorMessage(pages.error)}
+          onRetry={() => void pages.refetch()}
+        />
+      ) : candidates.length === 0 ? (
+        <EmptyNote>No status page can show this incident.</EmptyNote>
+      ) : (
+        <ul className="flex flex-col gap-1.5">
+          {candidates.map((p) => {
+            const on = published.includes(p.id);
+            return (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="[overflow-wrap:anywhere]">{p.title}</span>
+                  {on && <Badge tone="plan">Published</Badge>}
+                </span>
+                {manages(p) &&
+                  (on ? (
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      aria-label={`Take it off ${p.title}`}
+                      disabled={toggle.isPending}
+                      onClick={() => toggle.mutate({ page: p, publish: false })}
+                    >
+                      Unpublish
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      aria-label={`Publish on ${p.title}`}
+                      disabled={blocked !== null}
+                      onClick={() => setConfirming(p)}
+                    >
+                      Publish
+                    </Button>
+                  ))}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {canManage && blocked && <p className="text-caption">{blocked}</p>}
+      {!canManage && (
+        <p className="text-caption text-muted-foreground">
+          Only maintainers and owners can publish incidents on status pages.
+        </p>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={`Publish on ${confirming.title}?`}
+          confirmLabel="Publish"
+          confirmVariant="primary"
+          busy={toggle.isPending}
+          onConfirm={() => toggle.mutate({ page: confirming, publish: true })}
+          onCancel={() => setConfirming(null)}
+        >
+          <p>
+            Anyone who can open this status page
+            {confirming.published ? "" : " once it is published"} sees {PUBLIC_PARTS}. Public
+            updates you post later appear there too.
+          </p>
+          <p>Public title: “{i.publicTitle}”</p>
+        </ConfirmDialog>
+      )}
+    </Panel>
+  );
+}
+
+export function AccessPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i, people, nameOf, fail } = ctx;
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [choice, setChoice] = useState("");
+  const access = useQuery({
+    queryKey: incidentKeys.access(i.id),
+    queryFn: () => listIncidentAccess(i.id),
+  });
+  const done = (message: string) => {
+    void queryClient.invalidateQueries({ queryKey: incidentKeys.access(i.id) });
+    void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
+    toast(message);
+  };
+  const grant = useMutation({
+    mutationFn: (userId: string) => grantIncidentAccess(i.id, userId),
+    onSuccess: (_, userId) => {
+      setChoice("");
+      done(`${nameOf(userId)} can see it`);
+    },
+    onError: (err) => fail(err, "Could not add the person."),
+  });
+  const revoke = useMutation({
+    mutationFn: (userId: string) => revokeIncidentAccess(i.id, userId),
+    onSuccess: (_, userId) => done(`${nameOf(userId)} removed`),
+    onError: (err) => fail(err, "Could not remove the person."),
+  });
+  const listed = access.data?.items.map((a) => a.userId) ?? [];
+  const available = people.filter(
+    (p) => !listed.includes(p.userId) && p.userId !== i.createdBy && p.userId !== i.commanderUserId,
+  );
+  return (
+    <Panel id="access-heading" title="Access list">
+      <p className="text-caption text-muted-foreground">
+        Besides the people listed here, the person who opened it, its commander and the organization
+        owners see this restricted incident.
+      </p>
+      {access.isPending ? (
+        <Loading label="Loading the access list…" />
+      ) : access.isError ? (
+        <ErrorState
+          variant="section"
+          title="Cannot load the access list"
+          detail={incidentErrorMessage(access.error)}
+          onRetry={() => void access.refetch()}
+        />
+      ) : listed.length === 0 ? (
+        <EmptyNote>Nobody else.</EmptyNote>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {listed.map((userId) => (
+            <li key={userId} className="flex items-center justify-between gap-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{nameOf(userId)}</span>
+              <Button
+                variant="ghost-destructive"
+                size="small"
+                aria-label={`Remove ${nameOf(userId)}`}
+                disabled={revoke.isPending}
+                onClick={() => revoke.mutate(userId)}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {available.length > 0 && (
+        <div className="flex items-end gap-2">
+          <Field label="Add a person" className="min-w-0 flex-1">
+            {(c) => (
+              <Select {...c} value={choice} onChange={(e) => setChoice(e.target.value)}>
+                <option value="">Choose a person</option>
+                {available.map((p) => (
+                  <option key={p.userId} value={p.userId}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Button
+            variant="secondary"
+            disabled={!choice}
+            busy={grant.isPending}
+            onClick={() => grant.mutate(choice)}
+          >
+            Add
+          </Button>
+        </div>
+      )}
+    </Panel>
+  );
+}
