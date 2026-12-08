@@ -4,7 +4,7 @@ The MVP release of Proreta. It is the first release with a compatibility promise
 
 Earlier releases and builds (0.x) were test releases. **They cannot be upgraded in place: install X.Y.Z as a new installation.** A pre-release `X.Y.Z-rc.N` carries the same baseline and can be upgraded to X.Y.Z (see [Breaking changes](#breaking-changes-and-what-to-do)).
 
-Install and upgrade: [docs/install.md](../install.md). Images: `ghcr.io/proreta-io/proreta-backend:X.Y.Z` and `ghcr.io/proreta-io/proreta-web:X.Y.Z` (`amd64` and `arm64`). Charts: `oci://ghcr.io/proreta-io/charts/proreta` and `oci://ghcr.io/proreta-io/charts/proreta-specula`, version X.Y.Z.
+Install and upgrade: [docs/install.md](../install.md). Images: `ghcr.io/proreta-io/proreta-backend:X.Y.Z`, `ghcr.io/proreta-io/proreta-web:X.Y.Z` and `ghcr.io/proreta-io/proreta-specula:X.Y.Z` (`amd64` and `arm64`). Charts: `oci://ghcr.io/proreta-io/charts/proreta` and `oci://ghcr.io/proreta-io/charts/proreta-specula`, version X.Y.Z.
 
 ## What is new since the 0.x test releases
 

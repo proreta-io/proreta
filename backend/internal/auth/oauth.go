@@ -182,7 +182,8 @@ func (s *Service) oauthLogin(ctx context.Context, in OAuthLoginInput) (LoginResu
 		return LoginResult{}, err
 	}
 	if existing != nil {
-		// The provider verified this address, so its owner gets the account, nothing removed.
+		// The provider verified this address, so its owner gets the account; the password of an
+		// address that was never verified is removed (linkIdentityByEmail).
 		linkedNow, err := s.linkIdentityByEmail(ctx, in, existing.ID)
 		if err != nil {
 			return LoginResult{}, err

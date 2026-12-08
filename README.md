@@ -13,7 +13,7 @@ Proreta is a multi-tenant uptime-monitoring service you can run yourself.
 
 ## Releases
 
-See the [releases](https://github.com/proreta-io/proreta/releases) and the [release notes](docs/release-notes/) of each version for what changed and what to do when upgrading.
+See the [releases](https://github.com/proreta-io/proreta/releases) for what changed and what to do when upgrading. The [release notes](docs/release-notes/) of each final release are kept in the repository; until the first final release the directory holds only the template. How releases are cut: [docs/releasing.md](docs/releasing.md).
 
 ### Versioning
 

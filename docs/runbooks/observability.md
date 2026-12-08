@@ -1,6 +1,16 @@
 # Observability: metrics, logs and suggested alerts
 
-Every process (`api`, `worker`, `jobs`) serves Prometheus metrics at `GET /metrics` on the admin port (`PRORETA_ADMIN_ADDR`, default `:9090`), next to `/healthz` and `/readyz`. The admin port is never routed through the gateway. The chart can create a `ServiceMonitor` per component (`serviceMonitor.enabled`, needs the Prometheus Operator CRDs); six of the alert rules below ship as a ready-made rules file ([self-monitoring](self-monitoring.md)); the rest are suggestions written as text.
+Every process (`api`, `worker`, `jobs`, and `statuspage` and `speculagw` when enabled) serves Prometheus metrics at `GET /metrics` on the admin port (`PRORETA_ADMIN_ADDR`, default `:9090`), next to `/healthz` and `/readyz`. The admin port is never routed through the gateway. With `serviceMonitor.enabled` (needs the Prometheus Operator CRDs) the chart creates one metrics Service per component plus one `ServiceMonitor` for all of them; see [Without the Prometheus Operator](#without-the-prometheus-operator). Six of the alert rules below ship as a ready-made rules file ([self-monitoring](self-monitoring.md)); the rest are suggestions written as text.
+
+## Health and readiness
+Every process has its own admin port, so the probes never touch the public routes. The chart's probes are liveness `GET /healthz` (10 s period, 3 failures) and readiness `GET /readyz` (5 s period, 3 failures), both on the port named `admin`; the `web` pods use `GET /healthz` on their HTTP port.
+
+| Process | `/healthz` | `/readyz` | A failing `/readyz` means |
+|---|---|---|---|
+| `api`, `worker`, `jobs`, `statuspage`, `speculagw` | always `200 ok` while the process runs | `200` when a ping of the database pool succeeds within 2 s, else `503 not ready` | The database is unreachable or the pool is exhausted; the pod leaves the Service until it recovers. The reason is in the log (`readiness check failed`) |
+| `specula` (executor in the customer's network) | `200` | always `200` | Nothing: ready does not mean connected to Proreta. Look at the Specula page (Online) or `specula_schedule_loaded` |
+
+The api also serves a public `GET /api/v1/health` (operation `getHealth`) with the build info. It does not touch the database, so it is no readiness signal; use it as a cheap liveness check through the gateway.
 
 ## Label policy
 No metric is labelled per organization, monitor, incident, user, channel, URL, host, path, email, IP or token (`channel_type` is the bounded channel type, never a channel): label cardinality would grow with customers and the values would leak identifiers and URLs into the metrics stack. HTTP metrics use the chi route template (`/api/v1/monitors/{monitorId}`), never the raw path. `TestNoHighCardinalityOrSecretLabels` (`internal/platform/metrics`) scans the label names of every registered metric and fails on a forbidden one; `TestMetricsAreDocumented` fails when a `proreta_*` metric is missing from this page.
@@ -23,7 +33,7 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 | `proreta_auth_registrations_total` | counter | `result` (`succeeded`, `invalid`, `invalid_invitation`, `invalid_credentials`, `email_taken`, `rate_limited`) | Self-service registrations and registrations through an invitation link (`invalid_invitation` is an unknown, used, revoked or expired token, `invalid_credentials` a wrong password for an existing account joining through a link); a burst of `succeeded` while registration is open is the signal for the kill switch |
 | `proreta_auth_password_changes_total` | counter | `result` (`succeeded`, `invalid`, `wrong_password`, `rate_limited`) | Password changes by signed-in users (`invalid` breaks the password policy, `wrong_password` is a wrong current password); a burst of `wrong_password` from one session is someone guessing the password of an open session |
 | `proreta_auth_oauth_logins_total` | counter | `provider` (`google`, `github`), `result` (`succeeded`, `linked`, `error`, or the error code of the callback redirect such as `state_invalid`, `not_invited`, `account_exists`, `email_unverified`, `failed`) | OAuth sign-ins and links; many `state_invalid` or `failed` point at forged callbacks or a misconfigured client (redirect URI, secret) |
-| `proreta_heartbeat_pings_total` | counter | `result` (`accepted`, `ignored`, `unknown`, `rate_limited`, `error`) | Pings of the public heartbeat endpoint; `ignored` is a known token of a paused or deleted heartbeat, `unknown` a token nobody has |
+| `proreta_heartbeat_pings_total` | counter | `result` (`accepted`, `ignored`, `unknown`, `rate_limited`, `busy`, `error`) | Pings of the public heartbeat endpoint; `ignored` is a known token of a paused or deleted heartbeat, `unknown` a token nobody has, `busy` a ping answered `429` with `Retry-After: 1` because the api was momentarily handling too many pings |
 | `proreta_admin_actions_total` | counter | `action` (`admin.organization.plan_changed`, `admin.organization.suspended`, `admin.organization.unsuspended`, `admin.organization.deleted`, `admin.user.password_reset`, `admin.user.disabled`, `admin.user.enabled`, `admin.user.sessions_revoked`, `admin.user.platform_admin_granted`, `admin.user.platform_admin_revoked`, `admin.member.added`, `admin.member.role_changed`, `admin.member.removed`, `admin.invitation.created`, `admin.invitation.revoked`, `admin.project.created`, `admin.project.updated`, `admin.project.deleted`, `admin.project_member.added`, `admin.project_member.updated`, `admin.project_member.removed`, `admin.email_settings.updated`, `admin.email_test.sent`, `admin.registration_settings.updated`, `admin.retention_settings.updated`, `admin.plan.created`, `admin.plan.updated`, `admin.plan.deleted`) | Changes made in the platform admin panel; each also has an audit row in the target organization. Any increase outside planned admin work deserves a look at the audit log |
 
 ### worker
@@ -54,8 +64,8 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 | `proreta_jobs_mail_duration_seconds` | histogram | | One SMTP delivery |
 | `proreta_jobs_mail_pending` | gauge | | Mail outbox rows waiting (including retries); refreshed every 15 s |
 | `proreta_jobs_mail_claim_errors_total` | counter | | Failed `claim_mail` calls |
-| `proreta_jobs_purged_rows_total` | counter | `table` (`notification_deliveries`, `result_rollups_hourly`) | Rows deleted by the retention purge tasks (finished deliveries older than the delivery retention, hourly rollups older than the rollup retention; both set under Admin → Retention). A run deletes in batches of 1000, at most 200 batches, and continues at the next run, so a large backlog shows as a steady rate until it is gone. The audit log and incidents are never purged |
-| `proreta_jobs_housekeeping_runs_total` | counter | `task`, `result` (`ok`, `skipped`, `error`) | Housekeeping runs; `task` is `ensure_partitions`, `compute_rollups`, `drop_expired_partitions` (the retention task, implemented by `list_droppable_partitions` / `detach_expired_partition` / `drop_detached_partition`), `purge_expired_sessions`, `purge_mail_outbox` and `purge_notification_deliveries` (hourly), `purge_result_rollups` (every 6 hours), `purge_email_verifications` and `purge_password_resets` (daily), `evaluate_heartbeats` (every 30 s), `enqueue_incident_reminders` (every minute), `check_status_page_domains` (every minute, only does work with `PRORETA_STATUS_PAGE_CUSTOM_DOMAINS` on) or `rebuild_status_pages` (every 30 s) |
+| `proreta_jobs_purged_rows_total` | counter | `table` (`notification_deliveries`, `result_rollups_hourly`, `specula_slot_losses`) | Rows deleted by the retention purge tasks (finished deliveries older than the delivery retention, hourly rollups older than the rollup retention, both set under Admin → Retention; Specula slot loss counts older than a fixed 90 days). A run deletes in batches of 1000, at most 200 batches, and continues at the next run, so a large backlog shows as a steady rate until it is gone. The audit log and incidents are never purged |
+| `proreta_jobs_housekeeping_runs_total` | counter | `task`, `result` (`ok`, `skipped`, `error`) | Housekeeping runs; `task` is `ensure_partitions`, `compute_rollups`, `drop_expired_partitions` (the retention task, implemented by `list_droppable_partitions` / `detach_expired_partition` / `drop_detached_partition`), `purge_expired_sessions`, `purge_mail_outbox` and `purge_notification_deliveries` (hourly), `purge_result_rollups` and `purge_specula_slot_losses` (every 6 hours), `purge_email_verifications` and `purge_password_resets` (daily), `evaluate_heartbeats` (every 30 s), `enqueue_incident_reminders` (every minute), `specula_mark_unreachable` (every minute, opens and resolves the Specula offline incidents), `check_status_page_domains` (every minute, only does work with `PRORETA_STATUS_PAGE_CUSTOM_DOMAINS` on) or `rebuild_status_pages` (every 30 s) |
 | `proreta_jobs_housekeeping_last_success_timestamp_seconds` | gauge | `task` | Unix time of the last successful run of each task |
 | `proreta_jobs_partitions_kept_total` | counter | `reason` (`rollups_incomplete`, `error`) | Expired `check_results` partitions the retention task kept back; each one is also logged at warn level with the partition name |
 | `proreta_jobs_rollup_dirty_hours` | gauge | | Hours that late results (replayed by a Specula) marked for recomputation and the rollup task has not yet recomputed; normally 0 |
@@ -112,9 +122,33 @@ The public renderer also has `proreta_http_requests_total` and `proreta_http_req
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `proreta_statuspage_cache_lookups_total` | counter | `result` (`hit`, `miss`) | Snapshot lookups; a miss calls `status_page_snapshot` (cache 15 s per slug and replica, unknown slugs included) |
-| `proreta_statuspage_rate_limited_total` | counter | `kind` (`view`, `unlock`) | Requests refused with 429: page views per client IP (60 burst, 2/s), password attempts per IP (10 per 15 min) and per page (100 per 15 min) |
+| `proreta_statuspage_rate_limited_total` | counter | `kind` (`view`, `unlock`, `host`) | Requests refused with 429: page views per client IP (60 burst, 2/s), password attempts per IP (10 per 15 min) and per page (100 per 15 min), and lookups of unknown customer hosts (`host`: 2/s per client, burst 20, 50/s in total; only with custom domains on) |
 | `proreta_statuspage_unlock_attempts_total` | counter | `result` (`ok`, `wrong`) | Password attempts on protected pages |
 | `proreta_statuspage_snapshot_errors_total` | counter | | Lookups that failed (database or decoding); the visitor gets the 404 page |
+
+## Without the Prometheus Operator
+The chart creates the metrics Services only inside `serviceMonitor.enabled`, and it sets no `prometheus.io/*` annotations. Without the operator CRDs you have three ways to scrape:
+- Set `serviceMonitor.enabled: false` and scrape the pods yourself: every process listens on its admin port (`config.adminPort`, default 9090, container port name `admin`) and serves `GET /metrics` there. A `PodMonitor`, a Kubernetes service-discovery job in your Prometheus config, or a `VMPodScrape` all work; select the pods by `app.kubernetes.io/instance=<release>` and take the port named `admin`.
+- Write your own Service per component that selects `app.kubernetes.io/component=<component>` and exposes the port `admin`.
+- Use an operator that converts the chart's objects (the VictoriaMetrics operator can read `ServiceMonitor` objects), which still needs the `ServiceMonitor` CRD present at install time.
+
+With `networkPolicy.enabled`, the scraper's namespace must be `networkPolicy.monitoringNamespace` (default `monitoring`); other namespaces cannot reach the admin port. `serviceMonitor.labels` must carry what your Prometheus `serviceMonitorSelector` requires, or it ignores the object.
+
+## Data retention
+What is deleted, when, and where it is configured. Deletion tasks run in `jobs` (see `proreta_jobs_housekeeping_runs_total`).
+
+| Data | Kept for | Task (interval) | Setting |
+|---|---|---|---|
+| Raw check results (`check_results`) | Monthly partitions: a month is dropped once it ended more than 30 days ago, so a result lives 30 to about 60 days. A month with hours that have no rollup yet is kept back (`proreta_jobs_partitions_kept_total`) | `drop_expired_partitions` (daily); `ensure_partitions` (daily) creates the current and next two months | Fixed |
+| Hourly rollups (status page bars, uptime) | 13 months by default, 4 to 60 | `purge_result_rollups` (6 h) | Admin → Retention |
+| Notification deliveries with status `sent` or `failed` | 30 days by default, 7 to 365; pending ones are never deleted | `purge_notification_deliveries` (hourly) | Admin → Retention |
+| Mail outbox rows (already emptied of address and token) | 14 days after they finished | `purge_mail_outbox` (hourly) | Fixed |
+| Sessions | Deleted once expired | `purge_expired_sessions` (hourly) | The lifetime is `sessionTTL` (`PRORETA_SESSION_TTL`, chart default 24h) |
+| Email verification links, password reset links | 1 day after they expired | `purge_email_verifications`, `purge_password_resets` (daily) | Fixed |
+| Specula slot loss counts (hourly) | 90 days | `purge_specula_slot_losses` (6 h) | Fixed |
+| Incidents and the audit log | Never purged by a task | | None |
+
+Purge tasks delete in batches of 1000, at most 200 batches per run, and continue at the next run. `audit_log` has no purge and no read API; query it with SQL when you need it.
 
 ## Logs
 All processes write one JSON object per line to stdout (`log/slog`, level from `PRORETA_LOG_LEVEL`). Every line has `time`, `level`, `msg`, `service` and `version`.

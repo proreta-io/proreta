@@ -22,11 +22,14 @@ From a git checkout; the image tag is required there:
 ```sh
 helm upgrade --install proreta deploy/helm/proreta -n proreta -f my-values.yaml --set image.tag=<tag> --wait --timeout 10m
 ```
-From the OCI registry. Start from that chart's own defaults, not from a checkout's
-`values.example.yaml`, and leave `image.tag` unset: the packaged chart's `appVersion` is the release and is used as the
-image tag (a tag in your values file would override it):
+From the OCI registry. Write a minimal `my-values.yaml` (the keys of step 3 in
+[docs/install.md](../../../docs/install.md#installing-from-the-oci-registry): `config.publicUrl`,
+`database.host` with the bootstrap and its admin Secret, `httpRoute.parentRef`) and leave `image.tag` unset: the
+packaged chart's `appVersion` is the release and is used as the image tag (a tag in your values file would override
+it). Do not dump every default into your file with `helm show values`: it renders only after you fill the required
+keys, and it would freeze today's defaults. Use `helm show values oci://ghcr.io/proreta-io/charts/proreta --version X.Y.Z`
+as a reference only:
 ```sh
-helm show values oci://ghcr.io/proreta-io/charts/proreta --version X.Y.Z > my-values.yaml
 helm upgrade --install proreta oci://ghcr.io/proreta-io/charts/proreta --version X.Y.Z -n proreta -f my-values.yaml --wait --timeout 10m
 ```
 `templates/NOTES.txt` prints the next steps after every install and upgrade.
@@ -116,9 +119,9 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `httpRoute.hostnames` | `[]` | Host names; empty: the host of `config.publicUrl`. |
 | `httpRoute.parentRef.name` | `""` | **Required when `httpRoute.enabled`.** Your Gateway. |
 | `httpRoute.parentRef.namespace`, `.sectionName` | `""`, `""` | Gateway namespace (empty: the release namespace); listener (empty: every listener that admits the route). |
-| `httpRoute.apiPathPrefix`, `.apiRequestTimeout`, `.statusPathPrefix` | `/api`, `60s`, `/status` | Routing rules (`statusPathPrefix` is fixed). |
+| `httpRoute.apiPathPrefix`, `.apiRequestTimeout`, `.statusPathPrefix` | `/api`, `60s`, `/status` | Routing rules (`statusPathPrefix` is fixed). The status page route times out after 15 s, the Specula route (`httpRoute.speculaPathPrefix`, fixed `/specula/v1`, only with `speculagw.enabled`) after 30 s, the web route after 15 s. |
 | `networkPolicy.enabled` | `false` | Ingress NetworkPolicy. |
-| `networkPolicy.gatewayNamespace` | `""` | Namespace of the Gateway's proxy pods; empty: `httpRoute.parentRef.namespace`, else the release namespace. |
+| `networkPolicy.gatewayNamespace` | `""` | Namespace of the Gateway's proxy pods; empty: `httpRoute.parentRef.namespace`, else the release namespace. Only this namespace is admitted to the HTTP ports (api, web, statuspage, Specula gateway). A TLS proxy in another namespace (`tlsAsk.proxy.namespace`) is admitted to the ask port only, so it cannot forward customer traffic to the status page while `networkPolicy.enabled` is on; until a separate value exists, set `gatewayNamespace` to the proxy's namespace (it then also reaches the api and web ports) or leave the policy off. |
 | `networkPolicy.monitoringNamespace` | `monitoring` | Namespace allowed to scrape the admin port. |
 | `serviceMonitor.enabled`, `.interval`, `.path`, `.labels` | `false`, `30s`, `/metrics`, `{}` | Prometheus Operator ServiceMonitor. |
 | `prometheusRule.enabled`, `.labels`, `.interval`, `.jobSelector` | `false`, `{}`, `""`, `""` | Prometheus Operator PrometheusRule with the six base alert rules of `alerts/proreta-rules.yaml`; `jobSelector` is the job label regex for `ProretaTargetDown`, empty: the metrics Services of the release. See [self-monitoring](../../../docs/runbooks/self-monitoring.md). |
@@ -226,7 +229,8 @@ Only the migrate Job reads `owner_url`.
   `jobs.replicas` may only be 0 or 1.
 - No Service is of type `LoadBalancer` or `NodePort`: traffic enters through your Gateway only.
 - Optional and off: `serviceMonitor` and `prometheusRule` (need the Prometheus Operator CRDs), `networkPolicy`. On by default: `pdb` (components with more than one replica) and `topologySpread` (`ScheduleAnyway`).
-- Routing: `/api` goes to the api (60 s request timeout), `/status` to the statuspage, `/` to the web when `web.enabled`.
+- Routing: `/api` goes to the api (60 s request timeout), `/status` to the statuspage (15 s), `/specula/v1` to the Specula gateway when `speculagw.enabled` (30 s), `/` to the web when `web.enabled` (15 s).
+- Database connections: the pools (`PRORETA_DATABASE_MAX_CONNS`: api 10, worker 5, jobs 10, statuspage 5, Specula gateway 10, per replica) must fit the role limits the bootstrap sets (`proreta_api` 20, `proreta_worker` 20 shared by worker, jobs and the gateway, `proreta_statuspage` 10, `proreta_owner` 3) and the server's `max_connections`. Details: [docs/install.md](../../../docs/install.md#sizing).
 
 ## Secrets
 

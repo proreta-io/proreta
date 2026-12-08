@@ -4,7 +4,7 @@ Everything runs on your machine without Kubernetes: a throwaway PostgreSQL in Do
 
 ## Requirements
 - Docker, Go (the version in `backend/go.mod`), Node.js 22 and npm, `openssl`.
-- Free ports: 55432 (PostgreSQL), 8080 (api), 8081 (status page), 5173 (web) and 9090-9093 (admin ports of the four processes).
+- Free ports: 55432 (PostgreSQL), 8080 (api), 8081 (status page), 5173 (web) and 9090-9093 (admin ports of the four processes). For a Specula also 8082 (gateway) and 9094 and 9095 (admin ports of the gateway and the executor).
 
 ## 1. Database
 ```sh
@@ -22,6 +22,8 @@ Each target runs one process in the foreground with the settings of `.dev/env`. 
 ```sh
 make -j5 -O dev-api dev-worker dev-jobs dev-statuspage dev-web
 ```
+After pulling changes that add a migration, run `make dev-migrate` again before restarting the processes.
+
 Open <http://localhost:5173> and sign in with the login and password from `.dev/admin-login`. The admin is the owner of the organization **Default**; add a monitor with a public `https://` URL and the first check runs within about 30 seconds. The worker's SSRF guard refuses private addresses, so a monitor for a service on your own machine is rejected.
 
 Without a browser:
@@ -57,4 +59,4 @@ The CI database service (`services.postgres.image` in `.github/workflows/ci.yml`
 docker buildx imagetools inspect postgres:16
 ```
 
-and put the top-level `Digest:` (the index, not a per-platform manifest) in both files, updating the `# postgres 16 minor` comment. The major version stays 16 until a deliberate upgrade.
+and put the top-level `Digest:` (the index, not a per-platform manifest) in both files, updating the `# postgres 16 minor` comment in `ci.yml`. The major version stays 16 until a deliberate upgrade.

@@ -7,9 +7,22 @@ This page covers how to set up the providers, how to switch to OAuth-only sign-i
 - A user is found by the provider's stable id (Google `sub`, GitHub numeric id) first. If nobody has that identity yet and an account with the same email exists, the provider sign-in **links the identity to that account**: the provider has proven the address, so its owner gets the account. Organization memberships and data stay, and the email counts as verified. What happens to the password depends on whether the address was verified before this sign-in: if it was, the password stays (both ways to sign in work while password sign-in is on); if it was not (the default while email verification is off), the password is **removed**, together with the account's open password reset and verification links, because whoever registered the address with that password never proved it was theirs. That person can no longer sign in with it. Every other session of the account ends at that moment; the session of this sign-in stays. The link is audited as `auth.identity_linked` with `via: sign_in` and `passwordRemoved` (`true` when the password was removed).
 - **What is never linked this way:** an account that already has a provider identity, a disabled account, a platform admin and the break-glass admin. For those Proreta answers "An account with this email already exists" (`/login?error=account_exists`): sign in the usual way and link the provider under **Settings → Account → Sign-in methods** (`/profile`). If that old account is not wanted, the platform admin can delete it ([admin panel](admin-panel.md), "Delete an account"); the address and the provider identity are then free and the next provider sign-in creates a clean new account.
 - **Consequence while email verification is off (the default):** someone who registers an address they do not own with a password is locked out once the real owner signs in with Google or GitHub: the link removes the password (see above), so they are locked out; an owner who registered with a password and a typed own address and never verified it loses the password at the first provider sign-in too and signs in with the provider from then on (a reset or a temporary password from the admin panel gives the account a password again). A provider session does not force a password change; only a later password sign-in is asked for a new password.
-- A new account is created only through an invitation (the invitation page also offers the provider buttons), through a Google Workspace domain claimed by an organization, or when self-registration is open (`PRORETA_REGISTRATION_ENABLED`). Anyone else gets "There is no Proreta account for this sign-in" (`not_invited`).
+- A new account is created only through an invitation (the invitation page also offers the provider buttons), through a Google Workspace domain claimed by an organization, or when self-registration is open (`PRORETA_REGISTRATION_ENABLED`, closed by default; the platform admin can also change it under **Admin → Registration**). Anyone else gets "There is no Proreta account for this sign-in" (`not_invited`).
 - **A link bound to an address** ([invitations](invitations.md#binding-a-link-to-one-address)) is opened only by the provider sign-in whose **verified** email is that address, whatever the case; any other address ends at `/login?error=invitation_email_mismatch` and nothing changes (no membership, the link stays open). This is the hard control: the provider has proven the address. If the address already has an account without a provider identity, the sign-in still links the provider to that account first, as above, and then refuses the join. A link that is not bound accepts any provider address.
-- Error codes in `/login?error=<code>` and `/profile?error=<code>` are listed in the spec of `oauthCallback`. The provider's own error text is never shown.
+- Error codes in `/login?error=<code>` and `/profile?error=<code>` are listed in the spec of `oauthCallback`. The provider's own error text is never shown. The ones people ask about:
+
+  | Code | Cause and what to do |
+  |---|---|
+  | `not_invited` | No account for this identity and no invitation, claimed domain or open registration. Invite the person. |
+  | `account_exists` | The address belongs to an account that is never linked automatically (see above). Sign in the usual way, then link the provider. |
+  | `email_unverified`, `email_unusable` | The provider gave no verified address, or one that cannot be a Proreta login. |
+  | `invitation_invalid` | The invitation was used, revoked or has expired. Send a new link. |
+  | `invitation_email_mismatch` | The link is bound to another address ([invitations](invitations.md#binding-a-link-to-one-address)). |
+  | `already_member` | That account already belongs to the organization. |
+  | `plan_limit` | The organization reached its member limit. Raise the plan or revoke open invitations. |
+  | `suspended` | The account's organization is suspended. |
+  | `identity_in_use` | The provider account is linked to another Proreta user. |
+  | `state_invalid`, `rate_limited`, `failed` | See "Recovery". |
 
 ## Redirect URIs
 Proreta sends exactly this redirect URI. Register it at the provider character for character: https, no trailing slash, the same host as `PRORETA_PUBLIC_URL` (Helm `config.publicUrl`).
@@ -75,7 +88,7 @@ oauth:
     enabled: true
 ```
 
-The api reads the credentials only at startup. After rotating them (edit the Secret, or update the store and force a refresh of the ExternalSecret, whose `refreshInterval` is `"0"`), restart the api pods: `kubectl --context <cluster-context> -n proreta rollout restart deploy/proreta-api`. The api refuses to start if a provider has only one of the two values.
+The chart passes them to the api as `PRORETA_OAUTH_GOOGLE_CLIENT_ID`, `PRORETA_OAUTH_GOOGLE_CLIENT_SECRET`, `PRORETA_OAUTH_GITHUB_CLIENT_ID` and `PRORETA_OAUTH_GITHUB_CLIENT_SECRET`; outside Helm set those variables yourself, together with `PRORETA_OAUTH_ALLOWED_DOMAINS` (comma-separated, see "Sign-in domains" below). The api reads the credentials only at startup. After rotating them (edit the Secret, or update the store and force a refresh of the ExternalSecret, whose `refreshInterval` is `"0"`), restart the api pods: `kubectl --context <cluster-context> -n proreta rollout restart deploy/proreta-api`. The api refuses to start if a provider has only one of the two values.
 
 ## Sign-in domains (Google Workspace auto-join)
 The operator decides which domains may be claimed at all: `PRORETA_OAUTH_ALLOWED_DOMAINS` (Helm `oauth.allowedDomains`, lowercase). It is empty by default, which turns claiming and auto-join off. Example for the company domain:

@@ -43,20 +43,21 @@ The session cookie is `Secure`. Against a remote HTTPS target the proxy rewrites
 
 - `apiFetch` adds `X-CSRF-Token` to POST, PUT, PATCH and DELETE and keeps cookies same-origin. The token comes from login or `GET /auth/me` and is kept in memory only (never in `localStorage` or `sessionStorage`); a reload fetches it again.
 - Any 401 (except a failed login) calls the handler registered by `AuthProvider`, which drops the session and cached data; the route guard then redirects to `/login` and returns to the original path after sign-in.
-- `unwrap` resolves to the response data or throws `ApiError` built from the problem+json body (`status`, `title`, `detail`, `requestId`, `fieldErrors`). An unreachable server is status 0. `errorMessage` turns any error into short UI copy; 501 (operations the backend has not implemented yet) reads "This feature is not available yet."
+- `unwrap` resolves to the response data or throws `ApiError` built from the problem+json body (`status`, `title`, `detail`, `requestId`, `fieldErrors`). An unreachable server is status 0. `errorMessage` turns any error into short UI copy: unreachable server, refused CSRF token, 5xx, a plan limit, else the server's `detail` or `title`.
 - `src/api/endpoints.ts` has one function per operation and the TanStack Query keys.
 
 ## Layout
 
 - `src/main.tsx` providers (error boundary, Query, Router, auth, toasts); `src/App.tsx` routes
 - `src/auth/` session context (`GET /auth/me`), login, registration and logout, `RequireAuth` route guard
+- `src/api/` the client, one function per operation, the generated schema
 - `src/components/ui/` the design system: tokens (`theme.css`), components
-- `src/components/` app shell with the top bar, toasts (polite live region), error boundary, loading and error states, the one-time heartbeat URL panel
-- `src/pages/` one file per page: login, registration (`/register`, linked only when `GET /api/v1/public/config` says `registrationEnabled`), monitors list, add/edit monitor, monitor details, settings
-- `src/lib/` pure helpers with unit tests: `format.ts` (all durations, times and numbers; local time zone), `monitors.ts` (status text, summary, filter), `monitorForm.ts` (validation mirroring the server, server field-error mapping), `registerForm.ts` (the registration policy mirroring the server), `publicConfig.ts`, `ribbon.ts` (Signal Ribbon height, tone, time span and incident lane), `slack.ts`
-- `src/test/utils.tsx` test helpers: `mockApi` routes `fetch` by `METHOD /path` and answers 501 for anything else, like the backend's unimplemented operations
+- `src/components/` app shell (top bar, user menu, organization and project switchers), toasts, error boundary, loading and error states, shared panels and forms
+- `src/pages/` one file per screen (sign-in, registration, password reset, monitors, status pages and their domains, Specula, members and invitations, projects, settings, profile); `src/pages/admin/` the platform admin panel. `/register` is linked only when `GET /api/v1/public/config` says `registrationEnabled`
+- `src/lib/` pure helpers with unit tests: formatting (`format.ts`: all durations, times and numbers, local time zone), form validation that mirrors the server (`monitorForm.ts`, `registerForm.ts`, `passwordForm.ts`), roles and permissions, plan limits, the Signal Ribbon geometry (`ribbon.ts`) and similar
+- `src/test/utils.tsx` test helpers: `mockApi` routes `fetch` by `METHOD /path` and answers 501 for any route a test did not declare, so a test fails visibly on an unexpected call
 
-Data refreshes every 15 s (`POLL_MS`); TanStack Query pauses polling while the tab is hidden. Every page shows its own error state when a request fails, so endpoints that still answer 501 do not break the rest of the page.
+Data refreshes every 15 s (`POLL_MS`); TanStack Query pauses polling while the tab is hidden. Every page shows its own error state when a request fails, so one failing endpoint does not break the rest of the page.
 
 ## Production image
 

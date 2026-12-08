@@ -28,17 +28,31 @@ helm upgrade --install specula oci://ghcr.io/proreta-io/charts/proreta-specula -
 
 | Variable | Meaning |
 |---|---|
-| `PRORETA_URL` | The address of Proreta, for example `https://proreta.example.com` (no trailing slash). |
-| `PRORETA_SPECULA_TOKEN` | The token from the registration. |
+| `PRORETA_URL` | The address of Proreta, for example `https://proreta.example.com`: `https`, no trailing slash, no path (`http` only for `localhost`, `127.0.0.1` and `[::1]`). |
+| `PRORETA_SPECULA_TOKEN` | The token from the registration. It must start with `spc_`, or the executor refuses to start. |
 
-Optional: `PRORETA_SPECULA_STATE_DIR` (a writable directory for the schedule and the buffer; unset means memory only), `PRORETA_SPECULA_CONCURRENCY` (checks in flight; the binary defaults to 50, the chart sets 20 through `specula.concurrency`), `PRORETA_SPECULA_POLL_INTERVAL` (how often it asks for work, default 5s), `PRORETA_ADMIN_ADDR` (metrics, default `:9090`), `PRORETA_LOG_LEVEL`.
+Optional:
+
+| Variable | Meaning |
+|---|---|
+| `PRORETA_SPECULA_STATE_DIR` | A writable directory for the schedule and the buffer; unset means memory only (see [Degraded state](#degraded-state)). |
+| `PRORETA_SPECULA_CONCURRENCY` | Checks in flight, 1 to 500. The binary defaults to 50, the chart sets 20 through `specula.concurrency`. |
+| `PRORETA_SPECULA_BUFFER_MAX_MIB` | Size limit of the buffer on disk, 1 to 100000 MiB, default 256. |
+| `PRORETA_SPECULA_BUFFER_MAX_AGE` | Age limit of a buffered result, 1m to 7d, default 24h. |
+| `PRORETA_SPECULA_POLL_INTERVAL` | How often it asks for work, 1s to 1m, default 5s. Used only against an older gateway that has no schedule endpoint (pull mode); in schedule mode it does nothing. |
+| `PRORETA_ADMIN_ADDR` | The admin address for metrics and the health endpoints, default `:9090`. |
+| `PRORETA_LOG_LEVEL` | Log level. |
 
 It has no database. It keeps a small state directory (`PRORETA_SPECULA_STATE_DIR`, see [The buffer](#the-buffer)); the chart provides one. Run one executor per Specula: a second one with the same token runs every check twice.
+
+**State directory in the Docker image.** The image runs as user and group `65532` and has an empty `/var/lib/specula` owned by them, but it does not set `PRORETA_SPECULA_STATE_DIR`. Without the variable the executor works from memory only and is *degraded*. To keep the buffer, set `PRORETA_SPECULA_STATE_DIR=/var/lib/specula` and mount a volume there that `65532` can write to (a named Docker volume inherits the owner; for a bind mount, change the owner of the directory to `65532`).
 
 The executor stops with an error when Proreta rejects its token: the token is wrong or the Specula was revoked.
 
 ## Enable the gateway
 Operators: the gateway is a separate Deployment of the Proreta chart, off by default. Turn it on with `speculagw.enabled: true`. It is routed at `/specula/v1` on the same host as the app (the app's own Specula page is `/specula`), uses the worker's database role and the request keys (`secrets.request`) to hand decrypted monitor requests to an executor, and makes no outbound calls. Check that executors can reach `config.publicUrl` over HTTPS from their networks. See the [chart README](../../deploy/helm/proreta/README.md).
+
+The chart routes the Specula API only through the Gateway API `HTTPRoute` (with a request timeout of 30 seconds); it creates no Ingress. If you use an Ingress or your own proxy, route `/specula/v1` to the `<fullname>-speculagw` Service yourself, keep `config.trustedProxyHops` right (see [Behind a gateway or proxy](#behind-a-gateway-or-proxy)) and let responses of up to 32 MiB through, the most the executor reads for a schedule. The gateway runs two replicas by default and its rate limits are per replica.
 
 ## How the schedule works
 An executor of the current version does not ask for each check. It fetches the **schedule** of its Specula once (`GET /specula/v1/schedule`) and runs every check on its own clock:
@@ -76,7 +90,7 @@ The buffer and the cached schedule live in the state directory as plain files (a
 
 Shorter intervals count proportionally. These numbers are estimates, not guarantees.
 
-In the chart the state directory is an `emptyDir` (`state.sizeLimit`, 512Mi). It survives a restart of the container but **not the replacement of the pod** (an upgrade, an eviction or a node drain). When the pod is replaced the executor first sends what it holds, for up to 20 seconds. That is enough when the buffer is small. It is not enough when a replay is still running (a replay is paced, about 100 results every 200 ms): the tail that was not sent in time is lost with the pod. When the pod is replaced while Proreta cannot be reached, the buffer and the cached schedule are lost, and the executor checks nothing until it reaches Proreta again. To keep them, put the state on a volume that outlives the pod: see [Persistent state](#persistent-state).
+In the chart the state directory is an `emptyDir` (`state.sizeLimit`, 512Mi). It survives a restart of the container but **not the replacement of the pod** (an upgrade, an eviction or a node drain). When the pod is replaced the executor first lets the running checks finish (up to 15 seconds) and then sends what it holds (one call of up to 20 seconds), within the chart's 45 second grace period. That is enough when the buffer is small. It is not enough when a replay is still running (a replay is paced, about 100 results every 200 ms): the tail that was not sent in time is lost with the pod. When the pod is replaced while Proreta cannot be reached, the buffer and the cached schedule are lost, and the executor checks nothing until it reaches Proreta again. To keep them, put the state on a volume that outlives the pod: see [Persistent state](#persistent-state).
 
 What a failure costs:
 
@@ -128,7 +142,7 @@ If the state directory is unusable (full, read-only, removed, or not configured)
 You can choose this mode on purpose with `state.enabled: false` in the chart if you do not want monitor settings on disk. Otherwise treat a degraded executor as a fault to fix (check the logs for the reason and the disk space of the node).
 
 ## Metrics, logs and alerts
-The executor serves Prometheus metrics on `PRORETA_ADMIN_ADDR` (default `:9090`, `/metrics`). With the chart, `serviceMonitor.enabled=true` creates a Service for that port and a Prometheus Operator `ServiceMonitor` (add the label your Prometheus selects on under `serviceMonitor.labels`); without the Operator, scrape the pod's port 9090 yourself. The list is in the `specula (executor)` section of the [observability runbook](observability.md). The page of the Specula in Proreta shows the same state as last reported by the executor's hello every minute (schedule age, results waiting, oldest waiting result, degraded buffer).
+The executor serves Prometheus metrics on `PRORETA_ADMIN_ADDR` (default `:9090`, `/metrics`) and `/healthz` and `/readyz`. Both probes only say that the process runs: `/readyz` does not check the link to Proreta, so a *Ready* pod can still be *Waiting* or *Unreachable* in Proreta. Look at the Specula page, or alert on `specula_schedule_loaded == 0` (below). With the chart, `serviceMonitor.enabled=true` creates a Service for that port and a Prometheus Operator `ServiceMonitor` (add the label your Prometheus selects on under `serviceMonitor.labels`); without the Operator, scrape the pod's port 9090 yourself. The list is in the `specula (executor)` section of the [observability runbook](observability.md). The page of the Specula in Proreta shows the same state as last reported by the executor's hello every minute (schedule age, results waiting, oldest waiting result, degraded buffer).
 
 At start the executor logs one line, `executor state at start`, with its instance id, whether a state directory is used, the results waiting in the buffer, whether the buffer is degraded, the clock offset, and the issue and expiry time and monitor count of the cached schedule (or `schedule=none`). It never logs the token or monitor settings.
 
@@ -164,14 +178,14 @@ The numbers describe the Specula in that hour, not one monitor, and say nothing 
 | not checked | `busy` | The previous check of the same monitor was still running when the slot came. | Raise `specula.concurrency` (chart default 20), lengthen the monitor's interval, or shorten its timeout. |
 | not checked | `late` | The process was stalled for a whole interval (a frozen host, CPU starvation). | Look at the CPU and memory limits and at the node. |
 | not checked | `scheduleExpired` | The Specula could not reach Proreta for longer than the schedule is valid (24 hours unless your gateway is configured otherwise), so it stopped checking. | Fix the network or the gateway. Checks resume as soon as it fetches a schedule. |
-| checked, then dropped | `bufferSize` | The buffer reached its size limit while Proreta was unreachable (also: the in-memory buffer of a degraded executor was full). | Fix the link; give the executor a persistent volume and a larger buffer if outages are long. |
+| checked, then dropped | `bufferSize` | The buffer reached its size limit while Proreta was unreachable (also: the in-memory buffer of a degraded executor was full). | Fix the link; give the executor a persistent volume and a larger buffer if outages are long (`PRORETA_SPECULA_BUFFER_MAX_MIB`, default 256; with the chart set it through `env`, and raise `state.sizeLimit` too, or the pod is evicted when the volume fills). |
 | checked, then dropped | `bufferAge` | A result waited longer than the buffer keeps it (24 hours by default). | Fix the link to Proreta. |
 | checked, then dropped | `rejected` | Proreta refused the result for good (malformed, or one the executor could not send). | Check the clock of the host and the executor's logs. |
 | checked, then dropped | `superseded` | The monitor was edited, paused, moved or deleted while its results were waiting. | Normal after a change made during an outage. |
 | checked, then dropped | `tooOld` | The result was older than the backlog Proreta accepts. | Check the clock of the host and how long the outage lasted. |
 | checked, then dropped | `unreadable` | Part of the buffer on disk could not be read. | Check the state directory and the disk of the node; see [Degraded state](#degraded-state). |
 
-Upgrade order: upgrade the gateway first. A new executor against an older gateway announces both `schedule/1` and `schedule/2`, is offered `schedule/1` only, never sends the counters and keeps checking in schedule mode. A gateway rolled back while an executor is sending the counters answers `400`; the executor then stops sending them until it restarts, resends a plain `hello` and stays in schedule mode.
+Upgrade order, in full: the database migration, then the Proreta release (api, worker, jobs and the gateway), then the executors, and only then TCP monitors that send or expect bytes (they need `tcp/probe`). A new executor against an older gateway announces both `schedule/1` and `schedule/2`, is offered `schedule/1` only, never sends the counters and keeps checking in schedule mode. A gateway rolled back while an executor is sending the counters answers `400`; the executor then stops sending them until it restarts, resends a plain `hello` and stays in schedule mode.
 
 ## Warnings on the Specula page
 - **Clock skew** appears when the executor's clock differs from Proreta's by more than 30 seconds (the executor measures it at every `hello`; the API field is `clockOffsetMs`). Results more than 30 seconds in the future are rejected, and results from a clock that is behind arrive late. Fix the time on the executor's host (NTP).
@@ -198,8 +212,10 @@ Operators, for the [Specula gateway](#enable-the-gateway) on the Proreta side:
 ## Use it in a monitor
 When a project may use at least one Specula, the monitor form has a **Run from** field: *Proreta cloud* or one of them.
 
-- A TCP monitor ([TCP monitors](../tcp-monitors.md)) may run at a Specula too: its host may be any name or address your network resolves, on any port. Upgrade the executor before you place TCP monitors on it. A TCP monitor that sends bytes and expects a reply runs only on an executor of the release that added it (capability `tcp/probe`); until you upgrade, the monitor shows *unknown*. Upgrade the server first, then the executors.
+- A TCP monitor ([TCP monitors](../tcp-monitors.md)) may run at a Specula too: its host may be any name or address your network resolves, on any port (written in ASCII, with an internationalised name in its `xn--` form, and an IPv4 address as `a.b.c.d`). Upgrade the executor before you place TCP monitors on it. A TCP monitor that sends bytes and expects a reply runs only on an executor of the release that added it (capability `tcp/probe`); until you upgrade, the monitor shows *unknown*. Upgrade the server first, then the executors.
 - An HTTP monitor that runs at a Specula may use `http` or `https`, any port, and internal host names or addresses such as `http://orders.shop.svc:8080/health`. The executor reaches whatever your network lets it reach; Proreta's blocking of private addresses does not apply there because the targets are yours.
+
+  **Security.** The executor has no address guard: it connects to any address it can reach, including loopback (its own admin port), link-local and cloud metadata addresses such as `169.254.169.254`. Anyone who can create monitors in a project the Specula is shared with can aim it there, and sees the status, the latency and the certificate expiry; a TCP monitor with an expect rule also tells them whether a reply matched. Share a Specula only with projects you trust, and restrict what the executor's namespace or host may reach with egress rules (a Kubernetes NetworkPolicy or a firewall).
 - Moving a monitor between *Proreta cloud* and a Specula ends an open incident and starts its status over. A target that only works inside your network is refused when you move it back to *Proreta cloud*.
 - Method, headers and body work as in [Monitor requests](../monitor-requests.md). The executor receives the decrypted headers and body over TLS, so install it only where you trust the host.
 
@@ -212,7 +228,7 @@ When a project may use at least one Specula, the monitor form has a **Run from**
 | Revoked | The token no longer works. Its monitors show *unknown* at once. |
 
 ## Change who can use it, rename, revoke
-Owners and maintainers can **Edit** a Specula (name, who can use it) and **Revoke** it. Revoking works at once: the executor is refused from its next call and the location hands out no more checks. A revoked Specula cannot be restored. Monitors that ran there stop being checked and show *unknown* until you move them to another location.
+Owners and maintainers can **Edit** a Specula (name, who can use it) and **Revoke** it. Revoking takes effect within about 5 seconds (the gateway trusts a verified token for that long): the executor is then refused and the location hands out no more checks. A revoked Specula cannot be restored. Monitors that ran there stop being checked and show *unknown* until you move them to another location.
 
 Removing a project from the list stops the Specula from handing out that project's monitors; move them first.
 
@@ -226,6 +242,9 @@ Owners and maintainers register, edit and revoke Specula and see all of them. Me
 Under **Settings → Notification channels** a Slack or webhook channel can subscribe to **Specula unreachable** and **Specula back online**; new channels do not receive them until you add them. A channel of a single project only receives events of a Specula that is shared with that project; an organization-wide channel receives all of them. In a webhook template the events are `agent_offline` and `agent_online`, `status` is `offline` or `online`, `specula.id` and `specula.name` are filled, `monitor.*` is empty and `link` opens the Specula page. Metrics (jobs): `proreta_jobs_specula_agents{status}` (pending, online, offline, revoked) and `proreta_jobs_specula_incidents_total{event}` (offline, online).
 
 ## Limits
+- A Specula's schedule holds at most 5000 monitors. With more, the gateway answers `413` (`schedule-too-large`) and the executor logs the error and does not load the schedule: a Specula that never had one checks nothing, and one that had one keeps the old schedule until it expires. Spread monitors over several Specula.
+- A monitor whose sealed request (headers, body or send bytes) cannot be decrypted, for example after the `secrets.request` key was lost or replaced, is left out of the schedule without any message to the user: it just has no new results. The gateway logs `cannot open the sealed request of a monitor, left out of the schedule` and counts it in `proreta_specula_schedule_unreadable_monitors_total`. Restore the key, or open the monitor and enter the values again.
+- A Specula's name is at most 80 characters and unique among the Specula that are not revoked.
 - Going offline opens an incident and notifies; revoking does not (it is deliberate): the incident of a revoked Specula ends and no *back online* message follows. The silence threshold is fixed at 3 minutes and the check runs every minute, so the message comes 3 to 4 minutes after the last call. The incident is not reminded while it stays open.
 - HTTP, HTTPS and TCP checks only.
 - Proreta shows no coverage percentage yet: a partly covered day is computed over the results that exist.
