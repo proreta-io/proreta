@@ -33,7 +33,7 @@ A customer proves control of a host name in DNS and serves a status page at the 
 
 ### Alerts
 - Webhook channels with a message template of your own, with a live preview and JSON escaping ([runbook](../runbooks/alerts-webhook.md)); available since 0.4.0, extended with the late placeholders above.
-- A `429` from a Slack or webhook endpoint no longer uses up one of the five delivery attempts: it is retried after `Retry-After` (at least 1 s, at most 10 min, with jitter), and a delivery still throttled after one hour is marked failed.
+- A `429` from a Slack or webhook endpoint no longer uses up one of the five delivery attempts: it is retried after `Retry-After` (at least 1 s, at most 10 min, with jitter), and a delivery that is still throttled when it is more than one hour old is marked failed.
 - Reminders and the resolved message follow the alert that was opened; unsuspending a monitor restarts heartbeat waits.
 
 ### Monitors, lists and the web app
@@ -70,7 +70,7 @@ HTTPS monitors with expected status codes, request method, headers and body ([do
 | `PRORETA_SPECULA_CONCURRENCY` (binary default) | `20` | `50`; the `proreta-specula` chart keeps `specula.concurrency: 20` |
 | Specula gateway | any `checkedAt` | a check time more than one minute from now is refused |
 
-New, all optional: `PRORETA_STATUS_PAGE_CUSTOM_DOMAINS`, `PRORETA_STATUSPAGE_CNAME_TARGET`, `PRORETA_STATUSPAGE_INSTALLATION_HOSTS`, `PRORETA_ABUSE_URL`, `PRORETA_STATUSPAGE_TLS_ASK_ADDR`, `PRORETA_STATUSPAGE_TLS_ASK_TOKEN`, `PRORETA_SPECULA_LATE_ALERT_AFTER`, `PRORETA_SPECULA_STATE_DIR`, `PRORETA_SPECULA_BUFFER_MAX_MIB`, `PRORETA_SPECULA_BUFFER_MAX_AGE`; the chart values for them are documented in `helm show values`.
+New, all optional: `PRORETA_STATUS_PAGE_CUSTOM_DOMAINS`, `PRORETA_STATUSPAGE_CNAME_TARGET`, `PRORETA_STATUSPAGE_INSTALLATION_HOSTS`, `PRORETA_ABUSE_URL`, `PRORETA_STATUSPAGE_TLS_ASK_ADDR` and `PRORETA_STATUSPAGE_TLS_ASK_TOKEN` (the token is required once the address is set), `PRORETA_SPECULA_LATE_ALERT_AFTER`, `PRORETA_SPECULA_STATE_DIR`, `PRORETA_SPECULA_BUFFER_MAX_MIB`, `PRORETA_SPECULA_BUFFER_MAX_AGE`; the chart values for them are documented in `helm show values`.
 
 **If you ran an early 0.x release** (also covered by the reinstall): the role `admin` is now called `maintainer`.
 
