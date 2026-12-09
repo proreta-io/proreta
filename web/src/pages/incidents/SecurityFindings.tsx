@@ -327,8 +327,9 @@ function FindingForm({
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
   const incidents = useQuery({
-    queryKey: incidentKeys.list(values.project, { source: "security" }),
-    queryFn: () => listManagedIncidents(values.project, {}),
+    // Not the list page's key: that cache holds pages of an infinite query.
+    queryKey: [...incidentKeys.list(values.project, { source: "security" }), "picker"],
+    queryFn: () => listManagedIncidents(values.project, { source: "security" }),
     enabled: !!values.project,
     select: (d) => d.items.filter((i) => i.number !== null),
   });

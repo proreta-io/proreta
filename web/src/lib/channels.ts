@@ -23,13 +23,6 @@ export const channelEvents: { value: ChannelEvent; label: string }[] = [
   { value: "incident_resolved", label: "Incident resolved" },
 ];
 
-/** The events about manual and security incidents, which only a project's channels get. */
-export const INCIDENT_EVENTS: ChannelEvent[] = [
-  "incident_opened",
-  "incident_updated",
-  "incident_resolved",
-];
-
 /** Mirrors the server rule: @here, @channel, a user group or a user. */
 export const MENTION_PATTERN =
   /^(@here|@channel|<!subteam\^[A-Z0-9]{2,20}>|<@[UW][A-Z0-9]{2,20}>)$/;

@@ -75,6 +75,20 @@ describe("auth guard", () => {
     ).toHaveAttribute("title", "admin");
   });
 
+  it("routes the incident pages when the plan has incident management", async () => {
+    mockApi({
+      "GET /api/v1/auth/me": () => json({ ...session, features: ["incident_management"] }),
+      "GET /api/v1/incidents/i1": () => problem(404, "Not found"),
+      "GET /api/v1/security-findings": () => json({ items: [], nextCursor: null }),
+    });
+    const { unmount } = renderApp("/incidents/i1/postmortem");
+    expect(await screen.findByRole("heading", { name: "Incident not found" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Incidents" }).length).toBeGreaterThan(0);
+    unmount();
+    renderApp("/security-findings");
+    expect(await screen.findByRole("heading", { name: "Security findings" })).toBeInTheDocument();
+  });
+
   it("goes back to login when any request answers 401", async () => {
     mockApi({
       ...signedIn,

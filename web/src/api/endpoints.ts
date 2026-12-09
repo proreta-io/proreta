@@ -986,7 +986,6 @@ export type PostmortemUpdate = Schemas["PostmortemUpdate"];
 export type IncidentDeadline = Schemas["IncidentDeadline"];
 export type IncidentDeadlinePreset = Schemas["IncidentDeadlinePreset"];
 export type IncidentDeadlineCreate = Schemas["IncidentDeadlineCreate"];
-export type IncidentAccessEntry = Schemas["IncidentAccessEntry"];
 export type IncidentStats = Schemas["IncidentStats"];
 export type SecurityFinding = Schemas["SecurityFinding"];
 export type SecurityFindingList = Schemas["SecurityFindingList"];

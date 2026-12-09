@@ -150,7 +150,12 @@ function FollowupRow({
           {href && (
             <>
               {" · "}
-              <a href={href} rel="noopener noreferrer" className="underline">
+              <a
+                href={href}
+                rel="noopener noreferrer"
+                aria-label={`Ticket of ${f.title}`}
+                className="underline"
+              >
                 Ticket
               </a>
             </>

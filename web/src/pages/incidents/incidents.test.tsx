@@ -1,0 +1,247 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {
+  base,
+  incident,
+  incidentProblem,
+  meAs,
+  projectOf,
+  sent,
+  stats,
+} from "../../test/incidents";
+import { json, mockApi, problem, renderApp } from "../../test/utils";
+
+const page = (items: unknown[], nextCursor: string | null = null) => json({ items, nextCursor });
+
+const listRoutes = (role = "owner") => ({
+  ...base(role),
+  "GET /api/v1/incident-stats": () => json(stats()),
+});
+
+describe("incidents navigation", () => {
+  it("shows Incidents in the navigation only when the plan has the feature", async () => {
+    mockApi({ ...listRoutes(), ...meAs("owner", []), "GET /api/v1/incidents": () => page([]) });
+    const { unmount } = renderApp("/incidents");
+    expect(
+      await screen.findByRole("heading", { name: "Incident management is not available" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Incidents" })).not.toBeInTheDocument();
+    unmount();
+
+    mockApi({ ...listRoutes(), "GET /api/v1/incidents": () => page([]) });
+    renderApp("/incidents");
+    expect(await screen.findByText("No incidents yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Incidents" })[0]).toHaveAttribute(
+      "href",
+      "/incidents",
+    );
+  });
+
+  it("explains it when the server says the plan has no incident management", async () => {
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => incidentProblem(403, "feature-unavailable"),
+    });
+    renderApp("/incidents");
+    expect(
+      await screen.findByRole("heading", { name: "Incident management is not available" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("incidents list", () => {
+  it("lists incidents with the period's figures and loads more", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": (req) =>
+        new URL(req.url).searchParams.get("cursor") === "c2"
+          ? page([incident({ id: "i2", number: 11, title: "Older incident", status: "resolved" })])
+          : page(
+              [
+                incident(),
+                incident({ id: "i3", source: "monitor", number: null, title: "Checkout API down" }),
+              ],
+              "c2",
+            ),
+    });
+    renderApp("/incidents");
+
+    const figures = await screen.findByRole("region", { name: "The last 30 days" });
+    expect(within(figures).getByText("Open now")).toBeInTheDocument();
+    expect(figures).toHaveTextContent("4 in 30 days");
+    expect(figures).toHaveTextContent("SEV1 1 · SEV2 3 · SEV3 0 · SEV4 0");
+
+    const row = await screen.findByRole("row", { name: /Card payments slow in Europe/ });
+    expect(row).toHaveTextContent("INC-12");
+    expect(row).toHaveTextContent("SEV2 major");
+    expect(row).toHaveTextContent("Investigating");
+    expect(screen.getByRole("link", { name: "Card payments slow in Europe" })).toHaveAttribute(
+      "href",
+      "/incidents/i1",
+    );
+    expect(screen.getByRole("row", { name: /Checkout API down/ })).toHaveTextContent("Monitor");
+
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("row", { name: /Older incident/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+    const calls = await sent(mock, "GET", "/api/v1/incidents");
+    expect(calls.at(-1)!.url.searchParams.get("cursor")).toBe("c2");
+  });
+
+  it("filters, says when nothing matches and clears the filters", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": (req) => (new URL(req.url).search ? page([]) : page([incident()])),
+    });
+    renderApp("/incidents");
+    await screen.findByRole("row", { name: /Card payments/ });
+
+    await userEvent.selectOptions(screen.getByLabelText("Status"), "resolved");
+    await userEvent.selectOptions(screen.getByLabelText("Severity"), "sev1");
+    await userEvent.selectOptions(screen.getByLabelText("Source"), "security");
+    await userEvent.click(screen.getByLabelText("Mine"));
+    expect(await screen.findByText("No incidents match these filters.")).toBeInTheDocument();
+    const last = (await sent(mock, "GET", "/api/v1/incidents")).at(-1)!.url.searchParams;
+    expect(Object.fromEntries(last)).toEqual({
+      status: "resolved",
+      severity: "sev1",
+      source: "security",
+      mine: "true",
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByRole("row", { name: /Card payments/ })).toBeInTheDocument();
+  });
+
+  it("shows an error with a retry and a failing figures strip on its own", async () => {
+    let fail = true;
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incident-stats": () => problem(500, "Internal error"),
+      "GET /api/v1/incidents": () => (fail ? problem(500, "Internal error") : page([incident()])),
+    });
+    renderApp("/incidents");
+    expect(await screen.findByText("Cannot load incidents")).toBeInTheDocument();
+    expect(await screen.findByText("Cannot load the incident figures")).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getAllByRole("button", { name: "Retry" }).at(-1)!);
+    expect(await screen.findByRole("row", { name: /Card payments/ })).toBeInTheDocument();
+  });
+
+  it("shows one project's list and a missing project", async () => {
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/projects/p1/incidents": () => page([incident()]),
+      "GET /api/v1/projects/gone/incidents": () => problem(404, "Not found"),
+    });
+    const { unmount } = renderApp("/projects/p1/incidents");
+    expect(await screen.findByText("Project Payments")).toBeInTheDocument();
+    expect(await screen.findByRole("row", { name: /Card payments/ })).toBeInTheDocument();
+    unmount();
+
+    renderApp("/projects/gone/incidents");
+    expect(await screen.findByText("Project not found")).toBeInTheDocument();
+  });
+
+  it("hides opening incidents and the findings register from viewers", async () => {
+    mockApi({ ...listRoutes("viewer"), "GET /api/v1/incidents": () => page([incident()]) });
+    renderApp("/incidents");
+    expect(
+      await screen.findByText(/Viewers can read incidents. Ask a maintainer/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open incident" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Security findings" })).not.toBeInTheDocument();
+  });
+
+  it("keeps people without incident.read out of the page", async () => {
+    mockApi({
+      ...meAs("owner"),
+      "GET /api/v1/projects": () => json({ items: [projectOf(null)] }),
+      "GET /api/v1/permissions": () =>
+        json({ organizationRole: null, organization: ["account.use"], projects: [] }),
+    });
+    renderApp("/incidents");
+    expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
+  });
+});
+
+describe("open incident dialog", () => {
+  it("checks the form, maps the server's field errors and opens the incident", async () => {
+    let answer = () => problem(422, "Invalid");
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([]),
+      "POST /api/v1/projects/p1/incidents": () => answer(),
+      "GET /api/v1/incidents/i9": () =>
+        json(incident({ id: "i9", number: 13, title: "Login loop" })),
+      "GET /api/v1/incidents/i9/events": () => page([]),
+      "GET /api/v1/incidents/i9/followups": () => json({ items: [] }),
+    });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    expect(within(dialog).getByLabelText("Title")).toHaveFocus();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+    expect(within(dialog).getByLabelText("Title")).toHaveAccessibleDescription(/Enter a title./);
+    expect(await sent(mock, "POST", "/api/v1/projects/p1/incidents")).toHaveLength(0);
+
+    answer = () =>
+      problem(422, "Invalid", {
+        fieldErrors: [{ field: "publicTitle", message: "must not contain control characters" }],
+      });
+    await userEvent.type(within(dialog).getByLabelText("Title"), "Login loop");
+    await userEvent.type(within(dialog).getByLabelText("Public title (optional)"), "Sign-in");
+    await userEvent.click(await within(dialog).findByLabelText("Checkout API"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+    expect(
+      await within(dialog).findByText("must not contain control characters"),
+    ).toBeInTheDocument();
+
+    answer = () => json(incident({ id: "i9", number: 13, title: "Login loop" }), 201);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+    expect(await screen.findByRole("heading", { name: "Login loop" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("INC-13 opened");
+    expect((await sent(mock, "POST", "/api/v1/projects/p1/incidents")).at(-1)!.body).toEqual({
+      source: "manual",
+      title: "Login loop",
+      severity: "sev3",
+      publicTitle: "Sign-in",
+      monitorIds: ["m1"],
+    });
+  });
+
+  it("opens a security incident with the time of awareness", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([]),
+      "POST /api/v1/projects/p1/incidents": () =>
+        json(incident({ id: "i9", source: "security", visibility: "restricted" }), 201),
+      "GET /api/v1/incidents/i9": () =>
+        json(incident({ id: "i9", source: "security", visibility: "restricted" })),
+      "GET /api/v1/incidents/i9/events": () => page([]),
+      "GET /api/v1/incidents/i9/followups": () => json({ items: [] }),
+      "GET /api/v1/incidents/i9/access": () => json({ items: [] }),
+    });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    await userEvent.click(within(dialog).getByLabelText("Security incident"));
+    expect(dialog).toHaveTextContent(/Restricted: only you, its commander/);
+    await userEvent.type(within(dialog).getByLabelText("Title"), "Token leaked");
+    const aware = within(dialog).getByLabelText("Aware since");
+    await userEvent.clear(aware);
+    await userEvent.type(aware, "2026-12-04T09:30");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+
+    await waitFor(async () =>
+      expect(await sent(mock, "POST", "/api/v1/projects/p1/incidents")).toHaveLength(1),
+    );
+    expect((await sent(mock, "POST", "/api/v1/projects/p1/incidents"))[0]!.body).toEqual({
+      source: "security",
+      title: "Token leaked",
+      severity: "sev3",
+      awareAt: "2026-12-04T09:30:00.000Z",
+    });
+  });
+});
