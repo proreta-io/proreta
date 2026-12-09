@@ -17,6 +17,9 @@ ALTER TABLE incidents
     -- monitor's current one (a stored copy would drift when the monitor moves).
     ADD COLUMN project_id uuid,
     ADD COLUMN number integer,
+    -- The counter the number comes from: restricted incidents count apart, so the numbers a
+    -- person sees have no gaps that reveal hidden incidents.
+    ADD COLUMN number_kind text DEFAULT 'incident' NOT NULL,
     ADD COLUMN title text,
     ADD COLUMN public_title text,
     ADD COLUMN severity text,
@@ -45,6 +48,7 @@ ALTER TABLE incidents
     ADD CONSTRAINT incidents_status_resolved_check CHECK ((status = 'resolved') = (resolved_at IS NOT NULL)),
     ADD CONSTRAINT incidents_manual_check CHECK ((source = ANY (ARRAY['manual', 'security'])) = (project_id IS NOT NULL AND number IS NOT NULL AND title IS NOT NULL)),
     ADD CONSTRAINT incidents_number_check CHECK (number >= 1),
+    ADD CONSTRAINT incidents_number_kind_check CHECK (number_kind = ANY (ARRAY['incident', 'restricted'])),
     ADD CONSTRAINT incidents_title_check CHECK (char_length(title) BETWEEN 1 AND 200),
     ADD CONSTRAINT incidents_public_title_check CHECK (char_length(public_title) BETWEEN 1 AND 200),
     ADD CONSTRAINT incidents_summary_check CHECK (char_length(summary) <= 10000),
@@ -54,7 +58,7 @@ ALTER TABLE incidents
     ADD CONSTRAINT incidents_commander_fkey FOREIGN KEY (commander_user_id) REFERENCES users(id),
     ADD CONSTRAINT incidents_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id);
 
-CREATE UNIQUE INDEX incidents_project_number_idx ON incidents USING btree (tenant_id, project_id, number) WHERE (number IS NOT NULL);
+CREATE UNIQUE INDEX incidents_project_number_idx ON incidents USING btree (tenant_id, project_id, number_kind, number) WHERE (number IS NOT NULL);
 CREATE INDEX incidents_project_started_idx ON incidents USING btree (tenant_id, project_id, started_at DESC) WHERE (project_id IS NOT NULL);
 
 -- +goose StatementBegin
@@ -85,7 +89,7 @@ CREATE TRIGGER incidents_sync BEFORE INSERT OR UPDATE ON incidents FOR EACH ROW 
 
 -- The api opens manual and security incidents only: it may not write monitor_id or specula_id,
 -- so an automatic incident is still opened by the worker alone.
-GRANT INSERT (id, tenant_id, started_at, source, status, project_id, number, title, public_title, severity, summary,
+GRANT INSERT (id, tenant_id, started_at, source, status, project_id, number, number_kind, title, public_title, severity, summary,
     commander_user_id, created_by, detected_at, acknowledged_at, mitigated_at, aware_at, visibility) ON incidents TO proreta_api;
 GRANT INSERT, DELETE ON incident_monitors TO proreta_api;
 
@@ -98,7 +102,7 @@ CREATE TABLE incident_counters (
     project_id uuid NOT NULL,
     kind text NOT NULL,
     last_number integer NOT NULL,
-    CONSTRAINT incident_counters_kind_check CHECK (kind = ANY (ARRAY['incident', 'finding'])),
+    CONSTRAINT incident_counters_kind_check CHECK (kind = ANY (ARRAY['incident', 'restricted', 'finding'])),
     CONSTRAINT incident_counters_last_number_check CHECK (last_number >= 1),
     CONSTRAINT incident_counters_pkey PRIMARY KEY (tenant_id, project_id, kind),
     CONSTRAINT incident_counters_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)

@@ -306,7 +306,7 @@ func (q *Queries) GetFollowup(ctx context.Context, arg GetFollowupParams) (GetFo
 const getIncident = `-- name: GetIncident :one
 
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
-       i.number, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
+       i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
        i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version,
        EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $1::uuid)::boolean AS has_access
@@ -328,6 +328,7 @@ type GetIncidentRow struct {
 	ProjectID       uuid.UUID
 	NoProject       bool
 	Number          *int32
+	NumberKind      string
 	Title           *string
 	PublicTitle     *string
 	Severity        *string
@@ -366,6 +367,7 @@ func (q *Queries) GetIncident(ctx context.Context, arg GetIncidentParams) (GetIn
 		&i.ProjectID,
 		&i.NoProject,
 		&i.Number,
+		&i.NumberKind,
 		&i.Title,
 		&i.PublicTitle,
 		&i.Severity,
@@ -526,7 +528,7 @@ func (q *Queries) IncidentRecurrence(ctx context.Context, arg IncidentRecurrence
 const incidentStats = `-- name: IncidentStats :one
 
 WITH v AS (
-    SELECT i.id, i.tenant_id, i.started_at, i.resolved_at, i.resolve_reason, i.reason, i.created_at, i.monitor_id, i.specula_id, i.opened_late, i.resolved_late, i.source, i.status, i.project_id, i.number, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by, i.detected_at, i.acknowledged_at, i.mitigated_at, i.aware_at, i.visibility, i.updated_at, i.version, COALESCE(i.detected_at, i.started_at) AS t0
+    SELECT i.id, i.tenant_id, i.started_at, i.resolved_at, i.resolve_reason, i.reason, i.created_at, i.monitor_id, i.specula_id, i.opened_late, i.resolved_late, i.source, i.status, i.project_id, i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by, i.detected_at, i.acknowledged_at, i.mitigated_at, i.aware_at, i.visibility, i.updated_at, i.version, COALESCE(i.detected_at, i.started_at) AS t0
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
@@ -769,10 +771,10 @@ func (q *Queries) InsertFollowup(ctx context.Context, arg InsertFollowupParams) 
 }
 
 const insertManualIncident = `-- name: InsertManualIncident :exec
-INSERT INTO incidents (id, tenant_id, source, status, project_id, number, title, public_title, severity, summary,
+INSERT INTO incidents (id, tenant_id, source, status, project_id, number, number_kind, title, public_title, severity, summary,
                        commander_user_id, created_by, started_at, detected_at, acknowledged_at, mitigated_at, aware_at, visibility)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16, $17, $18)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+        $12, $13, $14, $15, $16, $17, $18, $19)
 `
 
 type InsertManualIncidentParams struct {
@@ -782,6 +784,7 @@ type InsertManualIncidentParams struct {
 	Status          string
 	ProjectID       *uuid.UUID
 	Number          *int32
+	NumberKind      string
 	Title           *string
 	PublicTitle     *string
 	Severity        *string
@@ -804,6 +807,7 @@ func (q *Queries) InsertManualIncident(ctx context.Context, arg InsertManualInci
 		arg.Status,
 		arg.ProjectID,
 		arg.Number,
+		arg.NumberKind,
 		arg.Title,
 		arg.PublicTitle,
 		arg.Severity,
@@ -1262,7 +1266,7 @@ func (q *Queries) ListIncidentPages(ctx context.Context, arg ListIncidentPagesPa
 
 const listIncidents = `-- name: ListIncidents :many
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
-       i.number, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
+       i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
        i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version
 FROM incidents AS i
@@ -1304,6 +1308,7 @@ type ListIncidentsRow struct {
 	ProjectID       uuid.UUID
 	NoProject       bool
 	Number          *int32
+	NumberKind      string
 	Title           *string
 	PublicTitle     *string
 	Severity        *string
@@ -1356,6 +1361,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.ProjectID,
 			&i.NoProject,
 			&i.Number,
+			&i.NumberKind,
 			&i.Title,
 			&i.PublicTitle,
 			&i.Severity,
@@ -1892,6 +1898,32 @@ type UserSeesProjectParams struct {
 // direct project role is needed.
 func (q *Queries) UserSeesProject(ctx context.Context, arg UserSeesProjectParams) (bool, error) {
 	row := q.db.QueryRow(ctx, userSeesProject, arg.TenantID, arg.UserID, arg.ProjectID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const userSeesRestricted = `-- name: UserSeesRestricted :one
+SELECT EXISTS (
+    SELECT 1 FROM incidents AS i WHERE i.tenant_id = $1 AND i.id = $2
+        AND (i.created_by = $3::uuid OR i.commander_user_id = $3::uuid)
+    UNION ALL
+    SELECT 1 FROM incident_access AS a WHERE a.tenant_id = $1 AND a.incident_id = $2 AND a.user_id = $3::uuid
+    UNION ALL
+    SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = $1 AND ms.user_id = $3::uuid AND ms.role = 'owner'
+)::boolean
+`
+
+type UserSeesRestrictedParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+	UserID     uuid.UUID
+}
+
+// Whether a person passes the restricted rule of an incident: its creator, its commander, on its
+// access list or an organization owner.
+func (q *Queries) UserSeesRestricted(ctx context.Context, arg UserSeesRestrictedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userSeesRestricted, arg.TenantID, arg.IncidentID, arg.UserID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

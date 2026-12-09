@@ -66,6 +66,8 @@ BEGIN
     JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
     WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
       AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL
+      -- a restricted incident never reaches a page, even one published before it became restricted
+      AND i.visibility = 'tenant'
       AND (i.resolved_at IS NULL OR i.resolved_at >= p_since)
     ORDER BY i.started_at DESC, i.id
     LIMIT 200;
@@ -99,7 +101,7 @@ BEGIN
         JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
         JOIN incident_events AS e ON e.tenant_id = i.tenant_id AND e.incident_id = i.id
         WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
-          AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL
+          AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL AND i.visibility = 'tenant'
           AND (i.resolved_at IS NULL OR i.resolved_at >= p_since)
           AND e.audience = 'public' AND e.redacted_at IS NULL AND e.body <> ''
           AND e.kind = ANY (ARRAY['update_posted', 'status_changed'])
@@ -112,3 +114,40 @@ $$;
 ALTER FUNCTION status_page_incident_updates(uuid, timestamptz) OWNER TO proreta_owner;
 REVOKE ALL ON FUNCTION status_page_incident_updates(uuid, timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION status_page_incident_updates(uuid, timestamptz) TO proreta_api, proreta_worker;
+
+-- ---------------------------------------------------------------------------------------------
+-- Retention: deliveries of manual and security incidents age out while the incident is open
+-- ---------------------------------------------------------------------------------------------
+
+-- Only an automatic incident needs its opened delivery while it runs (it routes the reminders and
+-- the recovered message); a long-open manual incident would otherwise keep every message.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION purge_notification_deliveries(p_days integer) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_n integer;
+BEGIN
+    IF p_days IS NULL OR p_days < 7 THEN
+        RAISE EXCEPTION 'purge: delivery retention below the minimum' USING ERRCODE = '22023';
+    END IF;
+    WITH gone AS (
+        DELETE FROM notification_deliveries AS d
+        WHERE d.id IN (
+            SELECT e.id FROM notification_deliveries AS e
+            WHERE e.status IN ('sent', 'failed') AND e.created_at < now() - make_interval(days => p_days)
+              -- the opened row of a running automatic incident routes its reminders and its recovered message
+              AND NOT EXISTS (SELECT 1 FROM incidents AS i WHERE i.tenant_id = e.tenant_id AND i.id = e.incident_id AND i.resolved_at IS NULL
+                              AND i.source = ANY (ARRAY['monitor', 'specula']))
+            ORDER BY e.created_at
+            LIMIT 1000
+            FOR UPDATE SKIP LOCKED
+        )
+        RETURNING 1
+    )
+    SELECT count(*)::integer INTO v_n FROM gone;
+    RETURN v_n;
+END
+$$;
+-- +goose StatementEnd

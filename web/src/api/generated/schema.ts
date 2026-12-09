@@ -3165,7 +3165,10 @@ export interface paths {
      *     organization role that manages organization pages; any other page is 404): the public title (required, 422 on `publicTitle` without one), the
      *     status, the times, the public updates and, once published, the postmortem's public text.
      *     Internal titles, summaries, notes and everything else stay in Proreta. The page is rebuilt
-     *     at once.
+     *     at once. A restricted incident is never shown on a status page (409
+     *     `urn:proreta:problem:incident-restricted`); one that becomes restricted after it was
+     *     published leaves its pages and can still be unpublished. For a public statement about a
+     *     security incident, open a separate incident visible to the project and publish that one.
      */
     put: operations["publishIncident"];
     post?: never;
@@ -3281,8 +3284,9 @@ export interface paths {
      *     409 `urn:proreta:problem:incident-conflict` when it changed since) with `postmortem.write`.
      *     Editing is allowed in `draft` and `in_review`; an `approved` or `published` postmortem is
      *     taken back to `draft` first (409 `urn:proreta:problem:postmortem-rule`). Both texts are
-     *     Markdown of at most 200 KB; raw HTML and links other than `http`, `https` and `mailto` are
-     *     refused (422). `publicBodyMd` is what a status page shows once published; it is written on
+     *     Markdown of at most 200 KB; a link with a scheme other than `http`, `https` and `mailto` is
+     *     refused (422). Raw HTML is accepted as text: the web and the status page never render it,
+     *     they show it escaped. `publicBodyMd` is what a status page shows once published; it is written on
      *     purpose and never derived from `bodyMd`.
      */
     put: operations["putPostmortem"];
@@ -5424,8 +5428,18 @@ export interface components {
        * @description Null for a Specula incident, which belongs to the organization
        */
       projectId: string | null;
-      /** @description The number in the project (`#12`); null for automatic incidents */
+      /**
+       * @description The number in the project; null for automatic incidents. Restricted incidents (security
+       *     source or restricted visibility when opened) are numbered by their own counter, so the
+       *     pair (`numberKind`, `number`) is unique in the project and the numbers of tenant-wide
+       *     incidents have no gaps. The web shows `INC-12` and `SEC-3`.
+       */
       number: number | null;
+      /**
+       * @description The counter of `number`; null when `number` is null. It does not change when the visibility does
+       * @enum {string|null}
+       */
+      numberKind: "incident" | "restricted" | null;
       /** @description Internal title; empty for an automatic incident nobody named */
       title: string;
       /** @description The title a status page shows; null when none was given */
@@ -5900,6 +5914,7 @@ export interface components {
      *     | `urn:proreta:problem:incident-resolved` | 409 | The incident is resolved and does not reopen |
      *     | `urn:proreta:problem:invalid-transition` | 409 | The status change or step is not allowed from the current state |
      *     | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
+     *     | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
      *     | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
      *     | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
      *     | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |

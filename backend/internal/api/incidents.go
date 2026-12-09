@@ -649,6 +649,10 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 		CreatedBy: in.CreatedBy, StartedAt: in.StartedAt, DetectedAt: in.DetectedAt, AcknowledgedAt: in.AcknowledgedAt, MitigatedAt: in.MitigatedAt,
 		ResolvedAt: in.ResolvedAt, ResolveReason: nonEmpty(in.ResolveReason), AwareAt: in.AwareAt, Visibility: gen.IncidentVisibility(in.Visibility),
 		Reason: nonEmpty(in.Reason), MonitorId: in.MonitorID, SpeculaId: in.SpeculaID, CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt, Version: in.Version}
+	if in.Number != nil {
+		kind := gen.ManagedIncidentNumberKind(in.NumberKind)
+		out.NumberKind = &kind
+	}
 	if in.Severity != "" {
 		sev := gen.IncidentSeverity(in.Severity)
 		out.Severity = &sev

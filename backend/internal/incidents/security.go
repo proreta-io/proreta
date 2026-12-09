@@ -268,7 +268,7 @@ func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (
 			"projectId": in.ProjectID.String(), "number": n, "severity": in.Severity}); err != nil {
 			return err
 		}
-		out, err = getFinding(ctx, q, a.TenantID, id)
+		out, err = m.findingFor(ctx, q, a, id)
 		return err
 	})
 	return out, err
@@ -298,7 +298,14 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 		if in.Version != cur.Version {
 			return ErrConflict
 		}
-		if err := m.checkFindingIncident(ctx, q, a, cur.ProjectID, in.IncidentID); err != nil {
+		stored, err := getFinding(ctx, q, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		// A link the actor cannot see was not shown to them (findingFor), so leaving it out keeps it.
+		if in.IncidentID == nil && cur.IncidentID == nil && stored.IncidentID != nil {
+			in.IncidentID = stored.IncidentID
+		} else if err := m.checkFindingIncident(ctx, q, a, cur.ProjectID, in.IncidentID); err != nil {
 			return err
 		}
 		if err := q.UpdateFinding(ctx, incidentsdb.UpdateFindingParams{Title: in.Title, Description: in.Description, Severity: in.Severity,
@@ -310,7 +317,7 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 			"status": in.Status, "severity": in.Severity}); err != nil {
 			return err
 		}
-		out, err = getFinding(ctx, q, a.TenantID, id)
+		out, err = m.findingFor(ctx, q, a, id)
 		return err
 	})
 	return out, err
@@ -328,7 +335,8 @@ func (m *Manager) GetFinding(ctx context.Context, a Actor, id uuid.UUID) (Findin
 }
 
 // findingFor loads a finding the actor may read: security.read in its project, its creator, or
-// someone who may see its linked incident.
+// someone who may see its linked incident. The link is left out for an actor who may not see the
+// incident.
 func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID) (Finding, error) {
 	f, err := getFinding(ctx, q, a.TenantID, id)
 	if err != nil {
@@ -337,17 +345,37 @@ func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Acto
 	if !a.Access.Sees(f.ProjectID) {
 		return Finding{}, ErrNotFound
 	}
-	if a.Access.CanIn(f.ProjectID, "security.read") || isUser(f.CreatedBy, a.UserID) {
+	sees, err := m.hideLink(ctx, q, a, &f, nil)
+	if err != nil {
+		return Finding{}, err
+	}
+	if sees || a.Access.CanIn(f.ProjectID, "security.read") || isUser(f.CreatedBy, a.UserID) {
 		return f, nil
 	}
-	if f.IncidentID != nil {
-		if _, err := m.load(ctx, q, a, *f.IncidentID, false); err == nil {
-			return f, nil
-		} else if !errors.Is(err, ErrNotFound) {
-			return Finding{}, err
+	return Finding{}, ErrNotFound
+}
+
+// hideLink clears the finding's incident link unless the actor may see that incident, and reports
+// whether they may. seen caches the answers of one list.
+func (m *Manager) hideLink(ctx context.Context, q *incidentsdb.Queries, a Actor, f *Finding, seen map[uuid.UUID]bool) (bool, error) {
+	if f.IncidentID == nil {
+		return false, nil
+	}
+	ok, cached := seen[*f.IncidentID]
+	if !cached {
+		_, err := m.load(ctx, q, a, *f.IncidentID, false)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return false, err
+		}
+		ok = err == nil
+		if seen != nil {
+			seen[*f.IncidentID] = ok
 		}
 	}
-	return Finding{}, ErrNotFound
+	if !ok {
+		f.IncidentID = nil
+	}
+	return ok, nil
 }
 
 // checkFindingIncident requires a linked incident to be one the actor may see, in the same project.
@@ -388,8 +416,13 @@ func (m *Manager) ListFindings(ctx context.Context, a Actor, f FindingFilter) ([
 			return fmt.Errorf("incidents: findings: %w", err)
 		}
 		out = make([]Finding, 0, len(rows))
+		seen := map[uuid.UUID]bool{}
 		for _, r := range rows {
-			out = append(out, findingFrom(incidentsdb.GetFindingRow(r)))
+			f := findingFrom(incidentsdb.GetFindingRow(r))
+			if _, err := m.hideLink(ctx, q, a, &f, seen); err != nil {
+				return err
+			}
+			out = append(out, f)
 		}
 		return nil
 	})

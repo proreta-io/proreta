@@ -126,6 +126,17 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *user, "userId"); err != nil {
 				return err
 			}
+			// A commander reads a restricted incident, so naming one widens it like the access
+			// list: incident.manage is needed unless the person already sees it.
+			if cur.Visibility == VisibilityRestricted && !a.can(cur.ProjectID, "incident.manage") {
+				sees, err := q.UserSeesRestricted(ctx, incidentsdb.UserSeesRestrictedParams{TenantID: a.TenantID, IncidentID: id, UserID: *user})
+				if err != nil {
+					return fmt.Errorf("incidents: commander: %w", err)
+				}
+				if !sees {
+					return authz.ErrProjectForbidden
+				}
+			}
 		}
 		if err := q.SetCommander(ctx, incidentsdb.SetCommanderParams{CommanderUserID: user, TenantID: a.TenantID, ID: id}); err != nil {
 			return fmt.Errorf("incidents: commander: %w", err)

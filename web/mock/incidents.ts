@@ -45,6 +45,12 @@ function incident(over: Partial<Incident> & Pick<Incident, "id" | "title">): Inc
     status: "investigating",
     projectId: "p-pay",
     number: null,
+    numberKind:
+      over.number == null
+        ? null
+        : over.source === "security" || over.visibility === "restricted"
+          ? "restricted"
+          : "incident",
     publicTitle: null,
     severity: "sev3",
     summary: "",
@@ -75,7 +81,7 @@ const incidents: Incident[] = [
   incident({
     id: "inc-sec",
     source: "security",
-    number: 4,
+    number: 1,
     title: "API token of the billing integration found in a public repository",
     severity: "sev1",
     status: "identified",
@@ -380,10 +386,12 @@ const pageOf = <T>(all: T[], query: URLSearchParams) => {
 
 const bare = ({ monitorIds: _m, statusPageIds: _s, tags: _t, ...rest }: Incident) => rest;
 
+// Restricted incidents count apart from the others, as on the server.
 const counter = new Map<string, number>([
-  ["p-pay", 4],
-  ["p-int", 2],
-  ["p-def", 1],
+  ["p-pay:incident", 3],
+  ["p-pay:restricted", 1],
+  ["p-int:incident", 2],
+  ["p-def:incident", 1],
 ]);
 
 export function incidentRoutes(ctx: IncidentMockContext): Route[] {
@@ -437,9 +445,14 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         const title = String(body.title ?? "").trim();
         if (!title) return invalid("title", "is required");
         const projectId = params.id!;
-        const number = (counter.get(projectId) ?? 0) + 1;
-        counter.set(projectId, number);
         const source = body.source === "security" ? "security" : "manual";
+        const visibility =
+          (body.visibility as S["IncidentVisibility"] | undefined) ??
+          (source === "security" ? "restricted" : "tenant");
+        const restricted = source === "security" || visibility === "restricted";
+        const key = `${projectId}:${restricted ? "restricted" : "incident"}`;
+        const number = (counter.get(key) ?? 0) + 1;
+        counter.set(key, number);
         const i = incident({
           id: nextId("inc"),
           projectId,
@@ -450,9 +463,7 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
           severity: body.severity as S["IncidentSeverity"],
           summary: String(body.summary ?? ""),
           status: (body.status as S["IncidentStatus"] | undefined) ?? "investigating",
-          visibility:
-            (body.visibility as S["IncidentVisibility"] | undefined) ??
-            (source === "security" ? "restricted" : "tenant"),
+          visibility,
           awareAt: source === "security" ? String(body.awareAt ?? new Date().toISOString()) : null,
           createdBy: me(),
           startedAt: new Date().toISOString(),
@@ -637,6 +648,8 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
       ({ params }) => {
         const i = find(params.id!);
         if (!i) return notFound();
+        if (i.visibility === "restricted")
+          return problem(409, "incident-restricted", "Restricted incidents are never public");
         if (!i.publicTitle) return invalid("publicTitle", "is required to publish");
         if (!i.statusPageIds.includes(params.pageId!)) i.statusPageIds.push(params.pageId!);
         log(i, "page_published", { data: { statusPageId: params.pageId } });

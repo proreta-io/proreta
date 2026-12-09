@@ -45,15 +45,25 @@ const (
 	VisibilityRestricted = "restricted"
 )
 
+// Counters of incident numbers: restricted incidents (security source or restricted visibility
+// when opened) count apart from the tenant-wide ones, so the visible numbers have no gaps.
+const (
+	NumberIncident   = "incident"
+	NumberRestricted = "restricted"
+)
+
 // ReasonManual ends a manual or security incident resolved by a person.
 const ReasonManual = "manual"
 
 // Caps of one incident and of a list page.
 const (
-	MaxTitle         = 200
-	MaxSummary       = 10000
-	MaxEventBody     = 20000
+	MaxTitle     = 200
+	MaxSummary   = 10000
+	MaxEventBody = 20000
+	// MaxEvents caps the notes, updates and evidence of an incident; lifecycle entries go on
+	// to MaxTimeline, and resolving, unpublishing and redacting are never refused.
 	MaxEvents        = 1000
+	MaxTimeline      = 2000
 	MaxFollowups     = 100
 	MaxDeadlines     = 50
 	MaxTags          = 20
@@ -76,6 +86,9 @@ var (
 	ErrInvalidTransition = errors.New("incidents: status change not allowed")
 	// ErrLimit means a per-incident cap is reached.
 	ErrLimit = errors.New("incidents: limit reached")
+	// ErrRestricted means the operation would make a restricted incident public: it is never
+	// shown on a status page.
+	ErrRestricted = errors.New("incidents: a restricted incident is never public")
 	// ErrPostmortemRule means a postmortem rule refuses the change (see postmortems.go).
 	ErrPostmortemRule = errors.New("incidents: postmortem rule")
 )
@@ -116,8 +129,10 @@ type Incident struct {
 	Status string
 	// ProjectID is stored for manual and security incidents and is the monitor's current project
 	// for a monitor incident; nil for a Specula incident (organization scope).
-	ProjectID       *uuid.UUID
-	Number          *int
+	ProjectID *uuid.UUID
+	Number    *int
+	// NumberKind is the counter the number comes from (NumberIncident or NumberRestricted).
+	NumberKind      string
 	Title           string
 	PublicTitle     string
 	Severity        string
@@ -165,7 +180,7 @@ func fromRow(r incidentRow) Incident {
 	}
 	if r.Number != nil {
 		n := int(*r.Number)
-		in.Number = &n
+		in.Number, in.NumberKind = &n, r.NumberKind
 	}
 	return in
 }
@@ -303,7 +318,11 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 				return err
 			}
 		}
-		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: "incident"})
+		numberKind := NumberIncident
+		if in.Source == SourceSecurity || in.Visibility == VisibilityRestricted {
+			numberKind = NumberRestricted
+		}
+		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: numberKind})
 		if err != nil {
 			return fmt.Errorf("incidents: number: %w", err)
 		}
@@ -311,7 +330,7 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 		ack, mitigated := statusTimes(in.Status, nil, nil, now)
 		user := a.UserID
 		if err := q.InsertManualIncident(ctx, incidentsdb.InsertManualIncidentParams{
-			ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: &in.ProjectID, Number: &n,
+			ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: &in.ProjectID, Number: &n, NumberKind: numberKind,
 			Title: &in.Title, PublicTitle: nonEmpty(in.PublicTitle), Severity: nonEmpty(in.Severity), Summary: nonEmpty(in.Summary),
 			CommanderUserID: in.CommanderUserID, CreatedBy: &user, StartedAt: started, DetectedAt: in.DetectedAt,
 			AcknowledgedAt: ack, MitigatedAt: mitigated, AwareAt: in.AwareAt, Visibility: in.Visibility,
@@ -420,7 +439,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 		out = make([]Incident, 0, len(rows))
 		for _, r := range rows {
 			out = append(out, fromRow(incidentRow{
-				ID: r.ID, Source: r.Source, Status: r.Status, ProjectID: r.ProjectID, NoProject: r.NoProject, Number: r.Number, Title: r.Title,
+				ID: r.ID, Source: r.Source, Status: r.Status, ProjectID: r.ProjectID, NoProject: r.NoProject, Number: r.Number, NumberKind: r.NumberKind, Title: r.Title,
 				PublicTitle: r.PublicTitle, Severity: r.Severity, Summary: r.Summary, CommanderUserID: r.CommanderUserID, CreatedBy: r.CreatedBy,
 				StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
 				ResolvedAt: r.ResolvedAt, ResolveReason: r.ResolveReason, AwareAt: r.AwareAt, Visibility: r.Visibility, Reason: r.Reason,

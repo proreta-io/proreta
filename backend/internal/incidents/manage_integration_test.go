@@ -454,9 +454,9 @@ func TestIntegrationIncidentManagementRLS(t *testing.T) {
 	if _, err := f.m.Update(f.ctx, f.actor(f.owner), in.ID, incidents.UpdateInput{Version: cur.Version, PublicTitle: &pub}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.owner), in.ID, f.page); err != nil {
-		t.Fatal(err)
-	}
+	// A restricted incident is never published by the service; the row is written directly so the
+	// table's isolation is checked too.
+	f.exec(`INSERT INTO incident_status_pages (tenant_id, incident_id, status_page_id) VALUES ($1, $2, $3)`, tenantA, in.ID, f.page)
 	fu, err := f.m.AddFollowup(f.ctx, f.actor(f.member), in.ID, incidents.FollowupInput{Title: ptr("Fix")})
 	if err != nil {
 		t.Fatal(err)
@@ -654,7 +654,7 @@ func TestIntegrationIncidentConcurrency(t *testing.T) {
 	f := newMgr(t, "incconcurrency")
 	const n = 20
 	var wg sync.WaitGroup
-	nums := make(chan int, n)
+	nums := make(chan string, n)
 	errs := make(chan error, n)
 	for i := range n {
 		wg.Add(1)
@@ -669,7 +669,7 @@ func TestIntegrationIncidentConcurrency(t *testing.T) {
 				errs <- err
 				return
 			}
-			nums <- *in.Number
+			nums <- fmt.Sprint(in.NumberKind, *in.Number)
 		}()
 	}
 	wg.Wait()
@@ -678,12 +678,20 @@ func TestIntegrationIncidentConcurrency(t *testing.T) {
 	for err := range errs {
 		t.Fatal(err)
 	}
-	seen := map[int]bool{}
+	// Security incidents count apart from manual ones: 1..n/2 in each counter.
+	seen := map[string]bool{}
 	for x := range nums {
-		if seen[x] || x < 1 || x > n {
-			t.Fatalf("number %d repeated or out of range", x)
+		if seen[x] {
+			t.Fatalf("number %s repeated", x)
 		}
 		seen[x] = true
+	}
+	for i := 1; i <= n/2; i++ {
+		for _, kind := range []string{incidents.NumberIncident, incidents.NumberRestricted} {
+			if !seen[fmt.Sprint(kind, i)] {
+				t.Fatalf("number %s%d missing: %v", kind, i, seen)
+			}
+		}
 	}
 	if len(seen) != n {
 		t.Fatalf("%d numbers", len(seen))

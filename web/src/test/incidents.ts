@@ -64,6 +64,7 @@ export const incident = (over: Partial<ManagedIncident> = {}): ManagedIncident =
   status: "investigating",
   projectId: "p1",
   number: 12,
+  numberKind: "incident",
   title: "Card payments slow in Europe",
   publicTitle: null,
   severity: "sev2",

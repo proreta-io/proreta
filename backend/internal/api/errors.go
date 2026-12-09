@@ -85,6 +85,7 @@ const (
 	problemIncidentResolved        = "urn:proreta:problem:incident-resolved"
 	problemInvalidTransition       = "urn:proreta:problem:invalid-transition"
 	problemIncidentLimit           = "urn:proreta:problem:incident-limit"
+	problemIncidentRestricted      = "urn:proreta:problem:incident-restricted"
 	problemPostmortemRule          = "urn:proreta:problem:postmortem-rule"
 )
 
@@ -301,6 +302,9 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status, p.Detail = problemInvalidTransition, "Not allowed in the current state", http.StatusConflict, ruleDetail(err)
 	case errors.Is(err, incidents.ErrLimit):
 		p.Type, p.Title, p.Status, p.Detail = problemIncidentLimit, "Limit reached", http.StatusConflict, ruleDetail(err)
+	case errors.Is(err, incidents.ErrRestricted):
+		p.Type, p.Title, p.Status = problemIncidentRestricted, "Restricted incidents are never public", http.StatusConflict
+		p.Detail = "Open a separate incident visible to the project for a public statement."
 	case errors.Is(err, incidents.ErrPostmortemRule):
 		p.Type, p.Title, p.Status, p.Detail = problemPostmortemRule, "Postmortem rule", http.StatusConflict, ruleDetail(err)
 	case errors.Is(err, monitors.ErrNotHeartbeat):

@@ -35,7 +35,7 @@ func TestIntegrationIncidentOperations(t *testing.T) {
 		`{"title":"Checkout fails","severity":"sev2","monitorIds":["`+w.mAlpha+`"],"tags":["db"]}`, w.hdr("aMember"))
 	want(t, "aMember creates", r, http.StatusCreated, "")
 	id := r.body["id"].(string)
-	if r.body["number"] != float64(1) || r.body["status"] != "investigating" || r.body["source"] != "manual" || r.body["visibility"] != "tenant" ||
+	if r.body["number"] != float64(1) || r.body["numberKind"] != "incident" || r.body["status"] != "investigating" || r.body["source"] != "manual" || r.body["visibility"] != "tenant" ||
 		fmt.Sprint(r.body["monitorIds"]) != "["+w.mAlpha+"]" || fmt.Sprint(r.body["tags"]) != "[db]" {
 		t.Fatalf("created: %s", r.raw)
 	}
@@ -187,9 +187,9 @@ func TestIntegrationIncidentOperations(t *testing.T) {
 func TestIntegrationRestrictedIncident(t *testing.T) {
 	w := newProjectWorld(t, "apiincrestricted")
 	c := w.c
-	r := c.do(http.MethodPost, "/api/v1/projects/"+w.alpha+"/incidents", `{"title":"Leaked token","severity":"sev1","source":"security"}`, w.hdr("aMaint"))
+	r := c.do(http.MethodPost, "/api/v1/projects/"+w.alpha+"/incidents", `{"title":"Leaked token","publicTitle":"Security notice","severity":"sev1","source":"security"}`, w.hdr("aMaint"))
 	want(t, "create", r, http.StatusCreated, "")
-	if r.body["visibility"] != "restricted" {
+	if r.body["visibility"] != "restricted" || r.body["number"] != float64(1) || r.body["numberKind"] != "restricted" {
 		t.Fatalf("visibility: %s", r.raw)
 	}
 	inc := "/api/v1/incidents/" + r.body["id"].(string)
@@ -210,6 +210,8 @@ func TestIntegrationRestrictedIncident(t *testing.T) {
 	want(t, "member reads after grant", c.do(http.MethodGet, inc, "", w.hdr("aMember")), http.StatusOK, "")
 	want(t, "revoke", c.do(http.MethodDelete, inc+"/access/"+w.people["aMember"].id, "", w.hdr("aMaint")), http.StatusNoContent, "")
 	want(t, "member reads after revoke", c.do(http.MethodGet, inc, "", w.hdr("aMember")), http.StatusNotFound, "")
+	pages := w.addStatusPages(t)
+	want(t, "publish restricted", c.do(http.MethodPut, inc+"/status-pages/"+pages.byProject["alpha"], "", w.hdr("aMaint")), http.StatusConflict, "incident-restricted")
 }
 
 // TestIntegrationSecurityFindings covers the findings register: create, read, merge-update, clear.

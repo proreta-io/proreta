@@ -40,7 +40,7 @@ func (m *Manager) notifyChange(ctx context.Context, q *incidentsdb.Queries, a Ac
 		return fmt.Errorf("incidents: names: %w", err)
 	}
 	id, started := in.ID, in.StartedAt
-	raw, err := json.Marshal(notify.Payload{IncidentID: &id, StartedAt: &started, ResolvedAt: in.ResolvedAt, IncidentNumber: *in.Number,
+	raw, err := json.Marshal(notify.Payload{IncidentID: &id, StartedAt: &started, ResolvedAt: in.ResolvedAt, IncidentNumber: *in.Number, IncidentNumberKind: in.NumberKind,
 		Title: in.Title, Severity: in.Severity, Status: in.Status, Body: truncateRunes(body, notify.MaxUpdateBody),
 		ProjectName: names.ProjectName, OrganizationName: names.OrganizationName})
 	if err != nil {

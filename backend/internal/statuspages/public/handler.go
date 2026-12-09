@@ -778,6 +778,10 @@ func (h *handler) serveBadge(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(buf.Bytes())
 }
 
+// plainText neutralises the HTML characters of text people wrote: feed readers render an item's
+// description as HTML once the XML is decoded, so XML escaping alone would let markup through.
+func plainText(s string) string { return template.HTMLEscapeString(s) }
+
 type rss struct {
 	XMLName xml.Name   `xml:"rss"`
 	Version string     `xml:"version,attr"`
@@ -822,8 +826,7 @@ func (h *handler) serveRSS(w http.ResponseWriter, r *http.Request) {
 			Title: inc.Title, Link: link + "#incident-" + inc.ID, PubDate: inc.StartedAt.UTC().Format(time.RFC1123Z),
 			Description: "Started " + formatTime(inc.StartedAt) + ".", GUID: rssGUID{Value: inc.ID + "-opened"},
 		})
-		// Public updates of a published incident; the text goes out as plain text (the encoder
-		// escapes it).
+		// Public updates of a published incident, as plain text (see plainText).
 		for _, u := range inc.Updates {
 			title := "Update: " + inc.Title
 			if u.Status != "" {
@@ -831,7 +834,7 @@ func (h *handler) serveRSS(w http.ResponseWriter, r *http.Request) {
 			}
 			feed.Channel.Items = append(feed.Channel.Items, rssItem{
 				Title: title, Link: link + "#incident-" + inc.ID, PubDate: u.At.UTC().Format(time.RFC1123Z),
-				Description: u.Body, GUID: rssGUID{Value: inc.ID + "-update-" + strconv.FormatInt(u.At.Unix(), 10)},
+				Description: plainText(u.Body), GUID: rssGUID{Value: inc.ID + "-update-" + strconv.FormatInt(u.At.Unix(), 10)},
 			})
 		}
 		if inc.ResolvedAt != nil {
@@ -844,7 +847,7 @@ func (h *handler) serveRSS(w http.ResponseWriter, r *http.Request) {
 		if inc.Postmortem != nil && inc.ResolvedAt != nil {
 			feed.Channel.Items = append(feed.Channel.Items, rssItem{
 				Title: "Postmortem: " + inc.Title, Link: link + "#incident-" + inc.ID, PubDate: inc.ResolvedAt.UTC().Format(time.RFC1123Z),
-				Description: *inc.Postmortem, GUID: rssGUID{Value: inc.ID + "-postmortem"},
+				Description: plainText(*inc.Postmortem), GUID: rssGUID{Value: inc.ID + "-postmortem"},
 			})
 		}
 	}

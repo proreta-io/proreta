@@ -22,6 +22,7 @@ export const INCIDENT_PROBLEMS = {
   resolved: `${PROBLEM}incident-resolved`,
   invalidTransition: `${PROBLEM}invalid-transition`,
   limit: `${PROBLEM}incident-limit`,
+  restricted: `${PROBLEM}incident-restricted`,
   postmortemRule: `${PROBLEM}postmortem-rule`,
   featureUnavailable: `${PROBLEM}feature-unavailable`,
 } as const;
@@ -53,9 +54,13 @@ export const SOURCE_LABELS: Record<IncidentSource, string> = {
 export const isAutomatic = (i: Pick<ManagedIncident, "source">) =>
   i.source === "monitor" || i.source === "specula";
 
-/** "INC-12" for manual and security incidents; automatic ones have no number. */
-export function incidentRef(i: Pick<ManagedIncident, "number">): string | null {
-  return i.number === null ? null : `INC-${i.number}`;
+/**
+ * "INC-12" for manual incidents, "SEC-3" for restricted ones (they are numbered apart, so hidden
+ * incidents leave no gaps); automatic incidents have no number.
+ */
+export function incidentRef(i: Pick<ManagedIncident, "number" | "numberKind">): string | null {
+  if (i.number === null) return null;
+  return `${i.numberKind === "restricted" ? "SEC" : "INC"}-${i.number}`;
 }
 
 /** The internal title, or a stand-in for an automatic incident nobody named. */
@@ -114,6 +119,8 @@ export function incidentErrorMessage(err: unknown): string {
       return err.detail ?? "That change is not possible in the current state.";
     case INCIDENT_PROBLEMS.limit:
       return err.detail ?? "This incident has reached a limit (entries, follow-ups or deadlines).";
+    case INCIDENT_PROBLEMS.restricted:
+      return "Restricted incidents are never shown on status pages. For a public statement, open a separate incident visible to the project and publish that one.";
     case INCIDENT_PROBLEMS.postmortemRule:
       return err.detail ?? "The postmortem cannot move to that status now.";
     case INCIDENT_PROBLEMS.featureUnavailable:

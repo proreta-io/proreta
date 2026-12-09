@@ -61,13 +61,15 @@ type Payload struct {
 	MonitorCount int        `json:"monitorCount,omitempty"`
 	// The incident_* kinds: the incident's number, title, severity and status, the text of the
 	// update (public text only) and the names of its project and organization.
-	IncidentNumber   int    `json:"incidentNumber,omitempty"`
-	Title            string `json:"title,omitempty"`
-	Severity         string `json:"severity,omitempty"`
-	Status           string `json:"status,omitempty"`
-	Body             string `json:"body,omitempty"`
-	ProjectName      string `json:"projectName,omitempty"`
-	OrganizationName string `json:"organizationName,omitempty"`
+	IncidentNumber int `json:"incidentNumber,omitempty"`
+	// IncidentNumberKind is "restricted" for a number of the restricted counter (named SEC-n).
+	IncidentNumberKind string `json:"incidentNumberKind,omitempty"`
+	Title              string `json:"title,omitempty"`
+	Severity           string `json:"severity,omitempty"`
+	Status             string `json:"status,omitempty"`
+	Body               string `json:"body,omitempty"`
+	ProjectName        string `json:"projectName,omitempty"`
+	OrganizationName   string `json:"organizationName,omitempty"`
 }
 
 // ErrBadPayload means an outbox row cannot be turned into a message; retrying will not help.
@@ -151,8 +153,11 @@ func IncidentURL(publicURL string, id uuid.UUID) string {
 	return trimSlash(publicURL) + "/incidents/" + id.String()
 }
 
-// incidentName is "#12 Title".
+// incidentName is "#12 Title", or "SEC-3 Title" for a restricted incident's number.
 func incidentName(p Payload) string {
+	if p.IncidentNumberKind == "restricted" {
+		return fmt.Sprintf("SEC-%d %s", p.IncidentNumber, p.Title)
+	}
 	return fmt.Sprintf("#%d %s", p.IncidentNumber, p.Title)
 }
 

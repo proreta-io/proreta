@@ -33,6 +33,10 @@ func TestFormatIncidentMessages(t *testing.T) {
 	if got, _ := Message(DeliveryIncidentResolved, raw, publicURL, nil); !strings.HasPrefix(got, ":large_green_circle: Incident *#7") {
 		t.Fatalf("resolved: %q", got)
 	}
+	sec := []byte(`{"incidentId":"01920000-0000-7000-8000-0000000000cc","incidentNumber":3,"incidentNumberKind":"restricted","title":"Leak"}`)
+	if got, _ := Message(DeliveryIncidentOpened, sec, publicURL, nil); !strings.HasPrefix(got, ":rotating_light: Incident *SEC-3 Leak*") {
+		t.Fatalf("restricted number: %q", got)
+	}
 	if _, err := Message(DeliveryIncidentOpened, []byte(`{"incidentNumber":1}`), publicURL, nil); !errors.Is(err, ErrBadPayload) {
 		t.Fatalf("payload without incident: %v", err)
 	}

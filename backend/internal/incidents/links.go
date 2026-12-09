@@ -116,6 +116,9 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 		}
 		kind, action := "page_published", "incident.page_published"
 		if publish {
+			if cur.Visibility == VisibilityRestricted {
+				return ErrRestricted
+			}
 			if cur.PublicTitle == "" {
 				verr := &validation.Error{}
 				verr.Add("publicTitle", "is required before the incident is published")

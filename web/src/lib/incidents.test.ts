@@ -59,8 +59,9 @@ describe("mayResolve", () => {
 
 describe("incident names", () => {
   it("numbers manual incidents and names automatic ones", () => {
-    expect(incidentRef({ number: 12 })).toBe("INC-12");
-    expect(incidentRef({ number: null })).toBeNull();
+    expect(incidentRef({ number: 12, numberKind: "incident" })).toBe("INC-12");
+    expect(incidentRef({ number: 3, numberKind: "restricted" })).toBe("SEC-3");
+    expect(incidentRef({ number: null, numberKind: null })).toBeNull();
     expect(incidentTitle({ title: "DB down", source: "manual", reason: null })).toBe("DB down");
     expect(incidentTitle({ title: "", source: "monitor", reason: "http_status" })).toBe(
       "Monitor failing (http status)",
@@ -86,6 +87,9 @@ describe("incidentErrorMessage", () => {
       ),
     ).toBe("needs a public text");
     expect(incidentErrorMessage(problem(409, INCIDENT_PROBLEMS.limit))).toMatch(/limit/);
+    expect(incidentErrorMessage(problem(409, INCIDENT_PROBLEMS.restricted))).toMatch(
+      /separate incident/,
+    );
     expect(incidentErrorMessage(problem(409, INCIDENT_PROBLEMS.invalidTransition))).toMatch(
       /not possible/,
     );

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/proreta-io/proreta/backend/internal/safehttp"
 )
@@ -142,7 +143,7 @@ func incidentValues(kind string, p Payload, publicURL string) (map[string]string
 		"event": kind, "status": p.Status, "late": "false",
 		"project.name": p.ProjectName, "organization.name": p.OrganizationName,
 		"incident.id": p.IncidentID.String(), "incident.title": p.Title, "incident.severity": p.Severity,
-		"incident.status": p.Status, "incident.url": u, "update.body": p.Body, "link": u,
+		"incident.status": p.Status, "incident.url": u, "update.body": fitEscaped(p.Body, maxWebhookUpdateBody), "link": u,
 	}
 	if p.StartedAt != nil {
 		v["incident.startedAt"] = p.StartedAt.UTC().Format(time.RFC3339)
@@ -154,6 +155,32 @@ func incidentValues(kind string, p Payload, publicURL string) (map[string]string
 		}
 	}
 	return v, nil
+}
+
+// maxWebhookUpdateBody is how many bytes the text of an update may take once escaped for JSON
+// (up to six bytes per character): with a template of MaxTemplateBytes and the other values the
+// body stays under MaxRenderedBytes.
+const maxWebhookUpdateBody = 4 << 10
+
+// fitEscaped cuts s at a character boundary, with an ellipsis, so that its JSON-escaped form takes
+// at most n bytes; text bodies are never longer than that.
+func fitEscaped(s string, n int) string {
+	if len(jsonEscape(s)) <= n {
+		return s
+	}
+	const ellipsis = "…"
+	size := len(ellipsis)
+	for i, r := range s {
+		w := len(jsonEscape(string(r)))
+		if r == utf8.RuneError {
+			w = len(`\ufffd`)
+		}
+		if size+w > n {
+			return s[:i] + ellipsis
+		}
+		size += w
+	}
+	return s
 }
 
 func trimSlash(s string) string {

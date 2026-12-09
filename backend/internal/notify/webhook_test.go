@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -168,5 +169,34 @@ func TestTargetWebhookBody(t *testing.T) {
 	tg.BodyTemplate = `{{bogus}}`
 	if _, err := tg.WebhookBody(DeliveryOpened, raw, "https://p.example"); !errors.Is(err, ErrBadTemplate) {
 		t.Errorf("unknown placeholder: %v", err)
+	}
+}
+
+// An update body full of characters that JSON escapes to six bytes (control characters, U+2028,
+// U+2029) still fits a webhook body with a template of the maximum size.
+func TestIncidentWebhookBodyFitsAfterEscaping(t *testing.T) {
+	id := uuid.New()
+	body := strings.Repeat("\x01  \x1f", MaxUpdateBody/4)
+	raw, err := json.Marshal(Payload{IncidentID: &id, Title: strings.Repeat("\x02", 200), Status: "investigating", Body: body,
+		ProjectName: strings.Repeat(" ", 100), OrganizationName: strings.Repeat(" ", 100)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := `{"text":"{{update.body}}","title":"{{incident.title}}","p":"{{project.name}}","o":"{{organization.name}}","pad":"`
+	tpl := head + strings.Repeat("x", MaxTemplateBytes-len(head)-2) + `"}`
+	if len(tpl) != MaxTemplateBytes {
+		t.Fatalf("template is %d bytes", len(tpl))
+	}
+	tg := Target{ContentType: ContentJSON, BodyTemplate: tpl}
+	out, err := tg.WebhookBody(DeliveryIncidentUpdated, raw, "https://p.example")
+	if err != nil {
+		t.Fatalf("webhook body: %v", err)
+	}
+	var doc struct{ Text string }
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || len(out) > MaxRenderedBytes {
+		t.Fatalf("body of %d bytes: %v", len(out), err)
+	}
+	if !strings.HasPrefix(body, strings.TrimSuffix(doc.Text, "…")) || !strings.HasSuffix(doc.Text, "…") {
+		t.Fatalf("update body not cut at a character boundary with an ellipsis: %d runes", len([]rune(doc.Text)))
 	}
 }

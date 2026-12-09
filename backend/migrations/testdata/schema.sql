@@ -189,19 +189,20 @@ incidents.12 source text not null default 'monitor'::text acl=proreta_api=a/pror
 incidents.13 status text not null default 'open'::text acl=proreta_api=a/proreta_owner
 incidents.14 project_id uuid acl=proreta_api=a/proreta_owner
 incidents.15 number integer acl=proreta_api=a/proreta_owner
-incidents.16 title text acl=proreta_api=a/proreta_owner
-incidents.17 public_title text acl=proreta_api=a/proreta_owner
-incidents.18 severity text acl=proreta_api=a/proreta_owner
-incidents.19 summary text acl=proreta_api=a/proreta_owner
-incidents.20 commander_user_id uuid acl=proreta_api=a/proreta_owner
-incidents.21 created_by uuid acl=proreta_api=a/proreta_owner
-incidents.22 detected_at timestamp with time zone acl=proreta_api=a/proreta_owner
-incidents.23 acknowledged_at timestamp with time zone acl=proreta_api=a/proreta_owner
-incidents.24 mitigated_at timestamp with time zone acl=proreta_api=a/proreta_owner
-incidents.25 aware_at timestamp with time zone acl=proreta_api=a/proreta_owner
-incidents.26 visibility text not null default 'tenant'::text acl=proreta_api=a/proreta_owner
-incidents.27 updated_at timestamp with time zone not null default now()
-incidents.28 version integer not null default 1
+incidents.16 number_kind text not null default 'incident'::text acl=proreta_api=a/proreta_owner
+incidents.17 title text acl=proreta_api=a/proreta_owner
+incidents.18 public_title text acl=proreta_api=a/proreta_owner
+incidents.19 severity text acl=proreta_api=a/proreta_owner
+incidents.20 summary text acl=proreta_api=a/proreta_owner
+incidents.21 commander_user_id uuid acl=proreta_api=a/proreta_owner
+incidents.22 created_by uuid acl=proreta_api=a/proreta_owner
+incidents.23 detected_at timestamp with time zone acl=proreta_api=a/proreta_owner
+incidents.24 acknowledged_at timestamp with time zone acl=proreta_api=a/proreta_owner
+incidents.25 mitigated_at timestamp with time zone acl=proreta_api=a/proreta_owner
+incidents.26 aware_at timestamp with time zone acl=proreta_api=a/proreta_owner
+incidents.27 visibility text not null default 'tenant'::text acl=proreta_api=a/proreta_owner
+incidents.28 updated_at timestamp with time zone not null default now()
+incidents.29 version integer not null default 1
 invitations.1 id uuid not null
 invitations.2 tenant_id uuid not null
 invitations.3 role text not null
@@ -574,7 +575,7 @@ incident_access incident_access_granted_by_fkey FOREIGN KEY (granted_by) REFEREN
 incident_access incident_access_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_access incident_access_pkey PRIMARY KEY (tenant_id, incident_id, user_id)
 incident_access incident_access_user_fkey FOREIGN KEY (user_id) REFERENCES users(id)
-incident_counters incident_counters_kind_check CHECK ((kind = ANY (ARRAY['incident'::text, 'finding'::text])))
+incident_counters incident_counters_kind_check CHECK ((kind = ANY (ARRAY['incident'::text, 'restricted'::text, 'finding'::text])))
 incident_counters incident_counters_last_number_check CHECK ((last_number >= 1))
 incident_counters incident_counters_pkey PRIMARY KEY (tenant_id, project_id, kind)
 incident_counters incident_counters_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
@@ -622,6 +623,7 @@ incidents incidents_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id
 incidents incidents_manual_check CHECK (((source = ANY (ARRAY['manual'::text, 'security'::text])) = ((project_id IS NOT NULL) AND (number IS NOT NULL) AND (title IS NOT NULL))))
 incidents incidents_monitor_fkey FOREIGN KEY (tenant_id, monitor_id) REFERENCES monitors(tenant_id, id)
 incidents incidents_number_check CHECK ((number >= 1))
+incidents incidents_number_kind_check CHECK ((number_kind = ANY (ARRAY['incident'::text, 'restricted'::text])))
 incidents incidents_one_owner_check CHECK (((monitor_id IS NULL) OR (specula_id IS NULL)))
 incidents incidents_pkey PRIMARY KEY (id)
 incidents incidents_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
@@ -944,7 +946,7 @@ CREATE INDEX incidents_monitor_started_idx ON public.incidents USING btree (tena
 CREATE UNIQUE INDEX incidents_one_open_per_monitor_idx ON public.incidents USING btree (monitor_id) WHERE ((resolved_at IS NULL) AND (monitor_id IS NOT NULL))
 CREATE UNIQUE INDEX incidents_one_open_per_specula_idx ON public.incidents USING btree (specula_id) WHERE ((resolved_at IS NULL) AND (specula_id IS NOT NULL))
 CREATE UNIQUE INDEX incidents_pkey ON public.incidents USING btree (id)
-CREATE UNIQUE INDEX incidents_project_number_idx ON public.incidents USING btree (tenant_id, project_id, number) WHERE (number IS NOT NULL)
+CREATE UNIQUE INDEX incidents_project_number_idx ON public.incidents USING btree (tenant_id, project_id, number_kind, number) WHERE (number IS NOT NULL)
 CREATE INDEX incidents_project_started_idx ON public.incidents USING btree (tenant_id, project_id, started_at DESC) WHERE (project_id IS NOT NULL)
 CREATE UNIQUE INDEX incidents_tenant_id_id_key ON public.incidents USING btree (tenant_id, id)
 CREATE INDEX incidents_tenant_started_idx ON public.incidents USING btree (tenant_id, started_at DESC)
@@ -3476,8 +3478,9 @@ BEGIN
         WHERE d.id IN (
             SELECT e.id FROM notification_deliveries AS e
             WHERE e.status IN ('sent', 'failed') AND e.created_at < now() - make_interval(days => p_days)
-              -- the opened row of a running incident routes its reminders and its recovered message
-              AND NOT EXISTS (SELECT 1 FROM incidents AS i WHERE i.tenant_id = e.tenant_id AND i.id = e.incident_id AND i.resolved_at IS NULL)
+              -- the opened row of a running automatic incident routes its reminders and its recovered message
+              AND NOT EXISTS (SELECT 1 FROM incidents AS i WHERE i.tenant_id = e.tenant_id AND i.id = e.incident_id AND i.resolved_at IS NULL
+                              AND i.source = ANY (ARRAY['monitor', 'specula']))
             ORDER BY e.created_at
             LIMIT 1000
             FOR UPDATE SKIP LOCKED
@@ -4247,7 +4250,7 @@ BEGIN
         JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
         JOIN incident_events AS e ON e.tenant_id = i.tenant_id AND e.incident_id = i.id
         WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
-          AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL
+          AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL AND i.visibility = 'tenant'
           AND (i.resolved_at IS NULL OR i.resolved_at >= p_since)
           AND e.audience = 'public' AND e.redacted_at IS NULL AND e.body <> ''
           AND e.kind = ANY (ARRAY['update_posted', 'status_changed'])
@@ -4278,6 +4281,8 @@ BEGIN
     JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
     WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
       AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL
+      -- a restricted incident never reaches a page, even one published before it became restricted
+      AND i.visibility = 'tenant'
       AND (i.resolved_at IS NULL OR i.resolved_at >= p_since)
     ORDER BY i.started_at DESC, i.id
     LIMIT 200;

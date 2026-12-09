@@ -114,6 +114,25 @@ func TestIntegrationRetention(t *testing.T) {
 		}
 	})
 
+	t.Run("open manual incident", func(t *testing.T) {
+		// A manual or security incident has no reminders to route: its deliveries age out even
+		// while it stays open, so a long-open incident does not keep every message forever.
+		manual := uuid.NewString()
+		pgtest.MustExec(t, admin, `INSERT INTO incidents (id, tenant_id, started_at, source, project_id, number, title)
+			SELECT '`+manual+`', '`+tenantA+`', now() - interval '50 days', 'manual', id, 1, 'Checkout fails' FROM projects WHERE tenant_id = '`+tenantA+`' AND is_default`)
+		for _, age := range []string{"45 days", "1 day"} {
+			pgtest.MustExec(t, admin, `INSERT INTO notification_deliveries (id, tenant_id, kind, incident_id, channel_id, payload, status, created_at, sent_at)
+				VALUES (gen_random_uuid(), '`+tenantA+`', 'incident_updated', '`+manual+`', '`+channel+`', '{}', 'sent', now() - interval '`+age+`', now())`)
+		}
+		var n int
+		if err := worker.QueryRow(ctx, `SELECT purge_notification_deliveries(30)`).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("purged %d, err %v; want the old delivery of the open manual incident", n, err)
+		}
+		if got := count(`SELECT count(*) FROM notification_deliveries WHERE incident_id = '` + manual + `'`); got != 1 {
+			t.Fatalf("deliveries left = %d, want the recent one", got)
+		}
+	})
+
 	t.Run("rollups", func(t *testing.T) {
 		for _, age := range []string{"14 months", "13 months 2 days", "12 months", "5 months", "1 hour"} {
 			pgtest.MustExec(t, admin, `INSERT INTO result_rollups_hourly (tenant_id, monitor_id, location_id, hour, total, ok_count, latency_sum_ms, latency_histogram)

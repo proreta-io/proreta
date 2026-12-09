@@ -6,7 +6,7 @@
 
 -- name: GetIncident :one
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
-       i.number, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
+       i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
        i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version,
        EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid)::boolean AS has_access
@@ -21,7 +21,7 @@ SELECT i.version FROM incidents AS i WHERE i.tenant_id = @tenant_id AND i.id = @
 
 -- name: ListIncidents :many
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
-       i.number, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
+       i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
        i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version
 FROM incidents AS i
@@ -47,9 +47,9 @@ ON CONFLICT (tenant_id, project_id, kind) DO UPDATE SET last_number = incident_c
 RETURNING last_number;
 
 -- name: InsertManualIncident :exec
-INSERT INTO incidents (id, tenant_id, source, status, project_id, number, title, public_title, severity, summary,
+INSERT INTO incidents (id, tenant_id, source, status, project_id, number, number_kind, title, public_title, severity, summary,
                        commander_user_id, created_by, started_at, detected_at, acknowledged_at, mitigated_at, aware_at, visibility)
-VALUES (@id, @tenant_id, @source, @status, @project_id, @number, @title, @public_title, @severity, @summary,
+VALUES (@id, @tenant_id, @source, @status, @project_id, @number, @number_kind, @title, @public_title, @severity, @summary,
         @commander_user_id, @created_by, @started_at, @detected_at, @acknowledged_at, @mitigated_at, @aware_at, @visibility);
 
 -- name: UpdateIncidentDetails :exec
@@ -82,6 +82,18 @@ SELECT EXISTS (
     SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = @tenant_id AND ms.user_id = @user_id::uuid AND ms.role IS NOT NULL
     UNION ALL
     SELECT 1 FROM project_members AS pm WHERE pm.tenant_id = @tenant_id AND pm.user_id = @user_id::uuid AND pm.project_id = @project_id
+)::boolean;
+
+-- name: UserSeesRestricted :one
+-- Whether a person passes the restricted rule of an incident: its creator, its commander, on its
+-- access list or an organization owner.
+SELECT EXISTS (
+    SELECT 1 FROM incidents AS i WHERE i.tenant_id = @tenant_id AND i.id = @incident_id
+        AND (i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid)
+    UNION ALL
+    SELECT 1 FROM incident_access AS a WHERE a.tenant_id = @tenant_id AND a.incident_id = @incident_id AND a.user_id = @user_id::uuid
+    UNION ALL
+    SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = @tenant_id AND ms.user_id = @user_id::uuid AND ms.role = 'owner'
 )::boolean;
 
 -- name: LiveProject :one

@@ -49,15 +49,22 @@ type eventInput struct {
 	Data                 map[string]any
 }
 
-// appendEvent writes a timeline entry by the actor, within the per-incident cap. The caller holds
-// the incident's row lock, so the count is exact.
+// appendEvent writes a timeline entry by the actor, within the per-incident caps: notes, updates
+// and evidence stop at MaxEvents entries, other entries at MaxTimeline, and the entries that close
+// an incident or take it off a page always go in, so a full timeline never blocks them. The caller
+// holds the incident's row lock, so the count is exact.
 func (m *Manager) appendEvent(ctx context.Context, q *incidentsdb.Queries, a Actor, incidentID uuid.UUID, in eventInput) (Event, error) {
-	n, err := q.CountEvents(ctx, incidentsdb.CountEventsParams{TenantID: a.TenantID, IncidentID: incidentID})
-	if err != nil {
-		return Event{}, fmt.Errorf("incidents: count events: %w", err)
-	}
-	if n >= MaxEvents {
-		return Event{}, fmt.Errorf("%w: at most %d timeline entries per incident", ErrLimit, MaxEvents)
+	if !closing(in) {
+		n, err := q.CountEvents(ctx, incidentsdb.CountEventsParams{TenantID: a.TenantID, IncidentID: incidentID})
+		if err != nil {
+			return Event{}, fmt.Errorf("incidents: count events: %w", err)
+		}
+		switch {
+		case annotation(in.Kind) && n >= MaxEvents:
+			return Event{}, fmt.Errorf("%w: at most %d timeline entries per incident", ErrLimit, MaxEvents)
+		case n >= MaxTimeline:
+			return Event{}, fmt.Errorf("%w: at most %d timeline entries per incident, including changes", ErrLimit, MaxTimeline)
+		}
 	}
 	label, err := q.UserLabel(ctx, a.UserID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -65,6 +72,17 @@ func (m *Manager) appendEvent(ctx context.Context, q *incidentsdb.Queries, a Act
 	}
 	user := a.UserID
 	return insertEvent(ctx, q, a.TenantID, incidentID, m.now(), &user, label, in)
+}
+
+// annotation reports whether an entry is free text people add (capped at MaxEvents).
+func annotation(kind string) bool {
+	return kind == "note_added" || kind == "update_posted" || kind == "evidence_added"
+}
+
+// closing reports whether an entry resolves the incident or takes it off a status page: each can
+// happen at most once per resolve or publication, so they need no cap of their own.
+func closing(in eventInput) bool {
+	return in.Kind == "page_unpublished" || (in.Kind == "status_changed" && in.Data["to"] == StatusResolved)
 }
 
 func insertEvent(ctx context.Context, q *incidentsdb.Queries, tenantID, incidentID uuid.UUID, at time.Time, actor *uuid.UUID, label string, in eventInput) (Event, error) {
