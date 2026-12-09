@@ -26,6 +26,7 @@ Operator and contributor documentation for Proreta.
 | [Specula executors](runbooks/specula.md) | Checking services inside your own network: registering, running the executor, sharing with projects, revoking |
 | [Public status page](runbooks/status-page.md) | Enabling the renderer, caching, protected pages, abuse |
 | [Custom status page domains](runbooks/custom-domains.md) | Status pages on a customer's own host: turning it on, TLS in front, DNS records and states, the TLS permission endpoint, `proretactl status-domains list`, the admin switch, troubleshooting |
+| [Incident management](runbooks/incidents.md) | Manual and security incidents, timeline, follow-ups, postmortems, publishing on status pages, notifications, restricted visibility, findings register and reporting deadlines, metrics, limits, troubleshooting |
 | [Heartbeats with Alertmanager](runbooks/heartbeat-alertmanager.md) | Watchdog heartbeats for Prometheus Alertmanager |
 | [Observability](runbooks/observability.md) | Metrics, logs and suggested alert rules |
 | [Self-monitoring](runbooks/self-monitoring.md) | The six shipped alert rules for Prometheus or vmalert, using them from your own alerts repository, the optional chart template, watching Proreta and Alertmanager both ways |

@@ -1,0 +1,243 @@
+# Runbook: incident management
+
+Besides the incidents that failing checks open and close by themselves, Proreta lets people open and run incidents: a title, a severity, a commander, a timeline with public and internal updates, follow-ups, a postmortem, publication on status pages, notifications to Slack and webhook channels, and a restricted kind for security incidents with a findings register and reporting deadlines.
+
+The API operations of this feature (tag `incidents`) are experimental: they may change in any release (see [API compatibility](../api.md)). The web app is the supported way in; the API is described in [api/openapi.yaml](../../api/openapi.yaml).
+
+## Kinds of incident
+| Source | Opened by | Status | Notified through |
+|---|---|---|---|
+| `monitor` | A monitor that keeps failing (see the alert rules of the monitor) | `open`, then `resolved` by recovery | The monitor's channels: `down` and `recovered` |
+| `specula` | A Specula executor that went silent | `open`, then `resolved` when it is back | `agent_offline` and `agent_online` |
+| `manual` | A person, for anything that checks do not see | `open`, `investigating`, `identified`, `mitigated`, `resolved`, moved by people | The channels of the incident's project that subscribe to `incident_opened`, `incident_updated` and `incident_resolved` |
+| `security` | A person; restricted by default | Same as manual | Same as manual, only to channels marked `allowRestricted` while the incident is restricted |
+
+An **automatic** incident (`monitor` or `specula`) keeps its behaviour: its status follows the checks and a person cannot change or resolve it. People can still acknowledge it, set its title, severity and summary, name a commander, add public updates and internal notes, evidence, follow-ups, tags, deadlines and a postmortem. Linking monitors and publishing on a status page are for manual and security incidents only (409 `incident-automatic`). A public update on an automatic incident stays in Proreta: it is not sent to channels and not shown on a status page. Automatic incidents get no number; manual and security incidents get `#1`, `#2`, ... per project.
+
+## Lifecycle of a manual or security incident
+Statuses: `open`, `investigating`, `identified`, `mitigated`, `resolved`.
+
+- An incident is created `investigating` unless the request says `open`, `identified` or `mitigated` (never `resolved`), and is acknowledged at once (`acknowledgedAt` is set).
+- Any move between the unresolved statuses is allowed, in both directions (an outage can get worse again). Moving to the status it already has is refused (409 `invalid-transition`).
+- Leaving `open` records `acknowledgedAt` the first time; reaching `mitigated`, or resolving without a mitigation, records `mitigatedAt` the first time. Recorded times are kept.
+- **Resolved is final.** A recurrence is a new incident (409 `incident-resolved` on any further status change). Nothing is ever deleted: incidents resolve, follow-ups end as `not_doing`, findings close.
+- Resolving needs the creator of the incident, its commander or `incident.manage`. `resolveReason` is `manual`.
+- `detectedAt` (when it was noticed) and `awareAt` (when the organization became aware, the start of reporting deadlines) can be set; `startedAt` defaults to now. For a security incident `awareAt` defaults to `startedAt`.
+- Changes use optimistic concurrency: send the `version` you read; if the incident changed since, nothing is stored and the answer is 409 `incident-conflict`. Read it again and retry.
+
+## Who can do what
+Permissions of the project level, held through the role on the project or the organization. The full list is generated in [Roles and permissions](../roles.md).
+
+| Action | Permission | Roles |
+|---|---|---|
+| Read incidents, timelines, follow-ups, deadlines, stats | `incident.read` | owner, maintainer, member, viewer |
+| Open manual and security incidents | `incident.create` | owner, maintainer, member |
+| Update details, post updates and notes, change status, set commander, link monitors, tags, follow-ups, deadlines, acknowledge | `incident.update` | owner, maintainer, member |
+| Publish on status pages, manage the access list, redact timeline entries, change visibility, resolve any incident | `incident.manage` | owner, maintainer |
+| Read postmortems | `postmortem.read` | owner, maintainer, member, viewer |
+| Write postmortems and send them to review | `postmortem.write` | owner, maintainer, member |
+| Approve and publish postmortems | `postmortem.publish` | owner, maintainer |
+| Read the security findings register | `security.read` | owner, maintainer |
+| Add and change security findings | `security.manage` | owner, maintainer |
+
+Publishing also needs the right to manage the status page: `statuspage.manage` in the incident's project for a page of that project, or `organization.statuspages.manage` for an organization-level page. A page of another project is answered 404. A Specula incident belongs to no project, so its permissions come from the organization role.
+
+Every operation first checks the plan feature (see [Plan feature](#plan-feature-limits-and-caps)). A person who holds `incident.read` in no project gets 403; a person who may not see an incident, or its project, gets 404, so that a restricted incident does not reveal itself.
+
+## Creating and updating an incident
+In the web app: **Incidents** in the navigation (all projects, or one project at `/projects/<id>/incidents`), then **Create incident**. The list can be filtered by status, severity and source, and by "mine" (created or commanded by you).
+
+Through the API: `POST /api/v1/projects/{projectId}/incidents` with `title` (at most 200 characters) and `severity` (`sev1` to `sev4`) required; optional `source` (`manual` by default, or `security`), `summary` (at most 10 000), `publicTitle` (at most 200), `status`, `startedAt`, `detectedAt`, `awareAt`, `commanderUserId` (a person who sees the project), `visibility` (`tenant` or `restricted`), `monitorIds` (monitors of the same project) and `tags`.
+
+- `PATCH /api/v1/incidents/{incidentId}` changes title, public title, severity, summary, `detectedAt`, `awareAt` and `visibility` (`version` required; changing `visibility` needs `incident.manage`).
+- `POST .../status` changes the status; an optional `body` is written to the timeline with `audience` `internal` (default) or `public`.
+- `POST .../acknowledge` records that a person took the incident (also for automatic ones); `PUT .../commander` names or, with a null `userId`, clears the commander.
+- `PUT`/`DELETE .../monitors/{monitorId}` link or unlink a monitor of the incident's project. Linking lets the monitors' public component names appear with a published incident.
+- `PUT .../tags` replaces the tags: at most 20, each 1 to 40 lower-case letters, digits and hyphens, starting with a letter or digit.
+
+## The timeline
+Every incident has a timeline, oldest first. Entries have an **audience**:
+
+- `public`: an update. It is what status pages show and what channels receive.
+- `internal` (the default): a note seen only inside Proreta.
+
+Status changes, severity and detail changes, acknowledgement, commander, linked monitors, tags, follow-ups, deadlines, access changes, publication and postmortem steps are recorded automatically as internal entries. Automatic monitor incidents also get entries for opening and resolving; Specula incidents get none.
+
+- **Updates and notes:** `POST /api/v1/incidents/{incidentId}/events` with `body` (at most 20 000 characters) and `audience`.
+- **Evidence:** the same call with `sha256` (64 hexadecimal characters) records a piece of evidence by its hash, internal only. Proreta stores no file.
+- **Append-only:** entries are never changed or deleted. The database refuses an update or delete, whoever asks.
+- **Redaction:** a maintainer or owner (`incident.manage`) can redact a status message, update, note or evidence entry that should not have been written (`POST .../events/{eventId}/redact` with a `reason` of 1 to 500 characters). The text and data are replaced for good and the original is kept nowhere; the entry stays in place with an empty body and `redactedAt`, and a new internal `redacted` entry records who did it and why. Status pages are rebuilt. Redacting an entry twice, or an entry without text, is 409 `invalid-transition`.
+- **Erasure of a deleted user:** when a user account is deleted, the name stored with their timeline entries is removed and the link to the account cleared, in every organization. The text of their entries stays: it belongs to the incident record. If an entry contains personal data, redact it.
+- At most 1 000 entries per incident (409 `incident-limit`); redaction still works on a full timeline.
+
+## Follow-ups
+Action items of an incident (`/api/v1/incidents/{incidentId}/followups`): `title` (at most 200 characters), an owner who sees the project, a due day, an https `externalUrl` such as a ticket (at most 2 000 characters) and notes (at most 4 000). Status is `outstanding`, `completed` or `not_doing`. A follow-up is never deleted: one that will not be done is set to `not_doing`. At most 100 per incident. `PATCH` changes only the fields sent; `clear` (`ownerUserId`, `dueOn`) removes a value.
+
+## Postmortems
+One postmortem per incident, for any source and any status of the incident. `GET /api/v1/postmortem-template` returns the built-in blameless template (version 1): Summary, Impact, Timeline, Detection, Root cause and contributing factors, What went well, What went badly, Where we got lucky, Action items. The template names systems and decisions, not people.
+
+A postmortem has two Markdown texts, each at most 200 KB:
+
+- `bodyMd` is **internal**.
+- `publicBodyMd` is **public**. It is written on purpose and is never a filtered copy of the internal text.
+
+Links in them may use only `http`, `https` or `mailto` (422 otherwise).
+
+Statuses and who may move them:
+
+| From | To | Permission |
+|---|---|---|
+| `draft` | `in_review` | `postmortem.write` |
+| `in_review` | `draft` | `postmortem.write` |
+| `in_review` | `approved` | `postmortem.publish` |
+| `approved` | `published` | `postmortem.publish` |
+| `approved` or `published` | `draft` | `postmortem.publish` |
+
+Rules (all 409 `postmortem-rule`): the texts can be edited only in `draft` and `in_review`, so take an approved or published one back to `draft` first; approving and publishing need the incident to be `resolved`; publishing needs a non-empty public text **and** the incident published on at least one status page, because published means public. Any other move is refused the same way. `PUT /api/v1/incidents/{incidentId}/postmortem` creates it (`version` 0 or omitted) or replaces the texts (`version` as read); `POST .../postmortem/status` moves it.
+
+**What publishing does:** the public text appears with the incident on every status page the incident is published on, as text (the Markdown source is shown, not rendered into HTML). Taking the postmortem back to `draft`, or unpublishing the incident from a page, removes it from that page. The internal text never leaves Proreta.
+
+## Publishing on a status page
+A maintainer or owner publishes a manual or security incident on a status page with `PUT /api/v1/incidents/{incidentId}/status-pages/{statusPageId}` (and removes it with `DELETE`). The incident needs a **public title** (422 without one). The page is rebuilt in the same step.
+
+**What becomes public**, and only this:
+
+- the public title;
+- the status (`investigating`, `identified`, `mitigated`, `resolved`), the start and resolve times and the duration;
+- the names the page gives to the components of the monitors linked to the incident;
+- the public updates: entries with audience `public` and a text that are not redacted, newest first, at most 50 per incident, each with its time and the status it moved the incident to, if any. A status change without text changes the shown status but adds no update;
+- the public text of the postmortem, once it is published.
+
+The internal title, summary, severity, notes, evidence, follow-ups, deadlines, tags, people's names, commander and access list stay in Proreta. The page reads incidents only through database functions that return those fields. Incidents appear while open and for as long as the page shows its history after they resolve (at most the newest 100 resolved incidents of the page). The RSS feed carries the same public updates and, once the incident is resolved, the published postmortem.
+
+The web app does not offer publishing for a restricted incident ("Restricted incidents are never shown on status pages. Make it visible to everyone in the project first."). The API does not stop a maintainer who publishes a restricted incident on purpose, and it shows only the public fields above; do not publish a security incident before you want it public.
+
+Automatic incidents keep appearing on pages with their generated titles, as described in the [status page runbook](status-page.md).
+
+## Notifications
+Channels subscribe to three more events besides `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online`:
+
+| Event | Sent when |
+|---|---|
+| `incident_opened` | A manual or security incident is created |
+| `incident_updated` | A **public** update is posted, or the status changes to something other than `resolved` |
+| `incident_resolved` | The incident is resolved |
+
+Rules:
+
+- Only manual and security incidents notify. Automatic incidents notify through their monitor's channels as before.
+- Only the **public** text is ever sent. Internal notes and evidence never notify. A status change with an internal message is sent without the message.
+- Only channels of the incident's project are used; organization-wide channels are not. Channels created before this feature subscribe to nothing new: add the events to a channel to receive them (**Settings → Notification channels**, or `events` through the API).
+- The text is cut at 3 000 characters; the message links to `/incidents/<id>` on the public URL of the installation.
+- There are no reminders for manual incidents.
+- Delivery uses the same queue, retries and failure handling as the other alerts, with the state change and the queued message written in one transaction (see the [webhook runbook](alerts-webhook.md#delivery-retries-and-failures)). Before sending, the jobs process checks that the channel still belongs to the incident's project.
+- A Slack channel's mention list is used for `incident_opened` only.
+
+**The `allowRestricted` flag.** A channel has a flag `allowRestricted`, off by default. A restricted incident (a security incident by default) is sent only to channels where it is on; every other channel receives nothing at all, not even a redacted message, so it does not learn the incident exists. Turn it on only for a channel whose audience may read security incidents. Set it in the channel form or with `allowRestricted` on create or update (`channel.manage`).
+
+Slack message for `incident_opened`:
+
+```
+:rotating_light: Incident *#12 Checkout errors for some customers* opened
+Severity: sev2 · Status: investigating
+<https://proreta.example.org/incidents/0190a8d0-0000-7000-8000-000000000002|Open in Proreta>
+```
+
+`incident_updated` reads `:memo: Incident *#12 ...* updated` and `incident_resolved` reads `:large_green_circle: Incident *#12 ...* resolved`; both add the text of the public update when there is one.
+
+A webhook channel gets the same events through its template. The placeholders for incident events are `event` (`incident_opened`, `incident_updated` or `incident_resolved`), `status` (the incident status), `incident.id`, `incident.title`, `incident.severity`, `incident.status`, `incident.url`, `update.body`, `incident.startedAt`, `incident.resolvedAt`, `incident.duration` (resolved only), `project.name`, `organization.name` and `link` (the incident); `monitor.*` is empty. Example JSON template:
+
+```json
+{
+  "event": "{{event}}",
+  "incident": {
+    "title": "{{incident.title}}",
+    "severity": "{{incident.severity}}",
+    "status": "{{incident.status}}",
+    "url": "{{incident.url}}"
+  },
+  "update": "{{update.body}}",
+  "project": "{{project.name}}"
+}
+```
+
+Put placeholders inside string quotes: values that an event leaves empty would otherwise break the JSON, and the template is refused when it is saved. See the [webhook runbook](alerts-webhook.md) for escaping and limits.
+
+## Security incidents
+A `security` incident is **restricted** by default. A restricted incident is visible only to its creator, its commander, the people on its access list and the organization owners, and only if they hold `incident.read` in its project. To everybody else it does not exist (404), in the list, the details, the timeline, the stats, the findings linked to it and the notifications. The incidents module applies this rule to every query; the dashboard's monitor incident list and the status pages read automatic incidents and published public fields only.
+
+- **Access list:** `incident.manage` adds (`PUT /api/v1/incidents/{incidentId}/access/{userId}`), lists and removes (`DELETE`) people; each must see the incident's project; at most 100 per incident. Changes are recorded in the timeline.
+- **Visibility:** a maintainer or owner can set `visibility` to `tenant` (everybody who sees the project) or `restricted` on any manual or security incident.
+- **Evidence:** an internal note with a SHA-256; no file storage.
+
+**Security findings register** (`/api/v1/security-findings`): per project, numbered `#1`, `#2`, ... A finding has `title`, `description`, `severity` (`critical`, `high`, `medium`, `low`, `info`), `status` (`open`, `triaged`, `in_progress`, `fixed`, `accepted`, `false_positive`), an optional `cvssVector` (for example `CVSS:3.1/AV:N/...`) and `cvssScore` (0.0 to 10.0, one decimal), `component`, a linked incident of the same project that you may see, a `dueOn` day and `reportedBy`. The CVSS values are reference data you copy from an advisory; Proreta validates their form and never computes or interprets them. Adding and changing findings needs `security.manage` (maintainer and up); reading needs `security.read`, or being the person who created the finding, or being allowed to see its linked incident.
+
+**Reporting deadlines** (`/api/v1/incidents/{incidentId}/deadlines`, `incident.update`): a deadline has a label, a due time and a done time. Presets compute the due time:
+
+| Preset | Due |
+|---|---|
+| `gdpr_72h` | 72 hours after `awareAt` |
+| `nis2_early_24h` | 24 hours after `awareAt` |
+| `nis2_notification_72h` | 72 hours after `awareAt` |
+| `nis2_final_1m` | one month after `awareAt` |
+| `cra_early_24h` | 24 hours after `awareAt` |
+| `cra_final_14d` | 14 days after `mitigatedAt` (the fix); refused (422) until the incident is `mitigated` |
+| `custom` | the `dueAt` and `label` you give |
+
+A preset needs `awareAt` (422 otherwise). At most 50 per incident. Marking one done records who and when; the incident page shows what is due and what is overdue.
+
+> **Proreta records and reminds. It does not decide what is reportable, it files nothing with any authority, and it gives no legal advice.** The presets are a recording aid: whether a duty such as GDPR, NIS2 or the CRA applies to an incident, what it requires, when the clock really starts and what a report must say is for you and your advisers to decide. Check every deadline before relying on it.
+
+## Metrics
+`GET /api/v1/incident-stats?from=...&to=...` (optionally `projectId`) summarises the incidents that **started** in `[from, to)`, at most 366 days (422 otherwise), among those the caller may see (restricted incidents count only for people who may see them). The web app shows the last 30 days on the incident list.
+
+- `total` and `open` (not resolved).
+- Counts by severity (`sev1` to `sev4`, and `none` for incidents without one) and by source.
+- Median (`p50`) and 90th percentile (`p90`) of the time to **acknowledge**, to **mitigate** and to **resolve**, each measured from `detectedAt` or, when it is not set, from `startedAt`. A figure is absent when no incident of the period reached that milestone.
+- **Recurrence:** the ten monitors with the most incidents in the period.
+
+## Limits and caps
+| What | Cap |
+|---|---|
+| Title, public title | 200 characters |
+| Summary | 10 000 characters |
+| Timeline entry text | 20 000 characters; 1 000 entries per incident |
+| Redaction reason | 500 characters |
+| Follow-ups | 100 per incident |
+| Deadlines | 50 per incident |
+| Tags | 20 per incident |
+| Access list | 100 people per incident |
+| Postmortem texts | 200 KB each |
+| Page size of lists | 100 |
+| Stats period | 366 days |
+| Notification text | 3 000 characters |
+
+A reached cap is 409 `incident-limit`.
+
+## Plan feature, limits and caps
+Incident management is the plan feature `incident_management`. Every plan has it, and so does every plan created later, until an operator removes it from `plans.features` (paid features are not edited in the admin panel, see the [admin panel runbook](admin-panel.md)). For an organization on a plan without it, every operation of the `incidents` tag answers 403 `feature-unavailable`.
+
+**Self-hosted:** the single plan `internal` has every feature, so nothing needs to be turned on. No outgoing email is needed: people are told through Slack and webhook channels and the dashboard. Sign-in with Google or a password works the same as elsewhere.
+
+**Hosted:** the plan of the organization decides; the feature is part of the default plans.
+
+## Upgrade note
+This feature ships two new migrations, `20261204120000_incident_management.sql` and `20261204130000_incident_notifications.sql`. They add columns and tables to the incident and channel schema and backfill the status and source of existing incident rows once; the baseline migration is not changed, and the previous application version keeps working on the new schema during a rollout. As the [migrations runbook](migrations.md) says, take a backup or snapshot of the database before the rollout that applies them: the schema is forward-only and the backup is the only way back.
+
+## Troubleshooting
+| Symptom | Cause and what to do |
+|---|---|
+| 403 `feature-unavailable` | The organization's plan lacks `incident_management` |
+| 403 on an operation | The caller lacks the permission in any project; see the table above |
+| 404 on an incident that exists | The incident is restricted and the caller is not its creator, commander, on the access list or an organization owner; or the caller does not see its project. Ask a maintainer to add the person to the access list |
+| 409 `incident-conflict` | The incident, postmortem or finding changed since it was read. Read it again and resend with the new `version` |
+| 409 `incident-automatic` | A status change, monitor link or publication on an incident opened by checks. It closes by recovery, pause, deletion or move of its monitor |
+| 409 `incident-resolved` | A status change on a resolved incident. Open a new incident |
+| 409 `invalid-transition` | Same status as now; redacting an entry that is redacted or has no text; completing a deadline that is done |
+| 409 `incident-limit` | A cap above is reached. Resolve and start a new incident, or add a follow-up instead of a note |
+| 409 `postmortem-rule` | Editing an approved or published postmortem (take it back to draft first); approving or publishing before the incident is resolved; publishing with an empty public text or with the incident on no status page; a move not in the table |
+| 422 on `publicTitle` | Publishing needs a public title: set it first |
+| 422 on a deadline preset | The incident has no `awareAt`, or for `cra_final_14d` no `mitigatedAt` yet |
+| 422 on `monitorId`, `userId`, `commanderUserId` | The monitor is not in the incident's project, or the person does not see the project |
+| A channel gets no incident messages | It does not subscribe to the incident events, it belongs to another project, the incident is restricted and the channel is not `allowRestricted`, or the update was internal |
+| A status page does not show an incident | It is not published on that page, has no public title, or is restricted in the web app (see above) |

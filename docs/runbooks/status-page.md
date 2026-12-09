@@ -49,7 +49,7 @@ A deleted page's address, and the old address after a rename, stay reserved for 
 - A page of a project the caller cannot see answers `404`, like other project data.
 
 ## Abuse
-- A page shows only what its maintainers published: public names, groups, states, daily bars and generated incident titles. Ask a maintainer of the organization to rename or remove a component, or unpublish the page. As a last resort the platform admin suspends the organization (its page then answers 404).
+- A page shows only what its maintainers published: public names, groups, states, daily bars, generated incident titles and the manual or security incidents a maintainer published with their public title, public updates and public postmortem ([incident management](incidents.md#publishing-on-a-status-page)). Ask a maintainer of the organization to rename or remove a component, or unpublish the page. As a last resort the platform admin suspends the organization (its page then answers 404).
 - Request floods are limited per client IP and per replica; more replicas multiply the effective limits.
 
 ## Custom domains
@@ -77,4 +77,4 @@ With host mode on:
 Not done yet: `<link rel="canonical">` on `/status/<slug>` pointing at the page's own domain (the renderer role cannot read a page's domain; a customer-domain page already names itself as canonical).
 
 ## Not available yet
-Manual incident updates and maintenance windows, subscriptions other than RSS, translations and custom styling. For custom domains: see the end of [custom status page domains](custom-domains.md).
+Maintenance windows, subscriptions other than RSS, translations and custom styling. For custom domains: see the end of [custom status page domains](custom-domains.md).

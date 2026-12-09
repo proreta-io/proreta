@@ -3,7 +3,7 @@
 Proreta is a multi-tenant uptime-monitoring service you can run yourself.
 
 - **Uptime checks:** external HTTPS checks with expected status codes, request method, headers and body, and TCP port checks, with response times and history, run through an SSRF-hardened client. A **Specula** executor checks services inside your own network ([docs](docs/runbooks/specula.md)).
-- **Incidents:** a monitor that keeps failing opens an incident; recovery resolves it. Every state change and its notification are written in one transaction.
+- **Incidents:** a monitor that keeps failing opens an incident; recovery resolves it. Every state change and its notification are written in one transaction. People can also open manual and security incidents with a timeline, follow-ups, postmortems, status page publication and restricted visibility ([docs](docs/runbooks/incidents.md)).
 - **Alerts:** Slack and generic webhook notification channels (a message template of your own) per project or per organization, with reminders while an incident stays open.
 - **Watchdog heartbeats:** a dead man's switch URL, for example for the always-firing `Watchdog` alert of Prometheus Alertmanager. When the pings stop, Proreta raises an incident.
 - **Status pages:** public, optionally password-protected pages per organization, with an RSS feed, optionally on the customer's own domain ([docs](docs/runbooks/custom-domains.md)).
@@ -17,7 +17,7 @@ See the [releases](https://github.com/proreta-io/proreta/releases) and the [rele
 
 ### Versioning
 
-Proreta follows semantic versioning. The API contract ([api/openapi.yaml](api/openapi.yaml)) is version 1.0 and changes only in compatible ways, except for operations marked `x-experimental` (the platform admin API and the status page domain operations). Database migrations are forward-only: take a backup before every upgrade ([install guide](docs/install.md#upgrade)). The Helm chart version always equals the application version.
+Proreta follows semantic versioning. The API contract ([api/openapi.yaml](api/openapi.yaml)) is version 1.0 and changes only in compatible ways, except for operations marked `x-experimental` (the platform admin API, the status page domain operations and the incident management operations). Database migrations are forward-only: take a backup before every upgrade ([install guide](docs/install.md#upgrade)). The Helm chart version always equals the application version.
 
 ## Layout
 
