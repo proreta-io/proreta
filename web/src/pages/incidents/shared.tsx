@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
-  listMembersPage,
+  listIncidentPeople,
   listProjectMembers,
   queryKeys,
   type IncidentSeverity,
@@ -71,34 +71,24 @@ export function VisibilityBadge({ incident }: { incident: Pick<ManagedIncident, 
 export interface Person {
   userId: string;
   name: string;
-  /** Set for the organization's own people: who may work on organization incidents and security. */
-  worksIncidents?: boolean;
-  worksSecurity?: boolean;
 }
 
 /**
  * The people who may be named on an incident (commander, follow-up owner, access list): the
  * project's members, or the organization's for a Specula incident, which has no project.
  */
-export function usePeople(projectId: string | null) {
+export function usePeople(projectId: string | null, kind: "manual" | "security" = "manual") {
   const query = useQuery({
-    queryKey: projectId ? queryKeys.projectMembers(projectId) : [...queryKeys.members, "first"],
+    queryKey: projectId
+      ? queryKeys.projectMembers(projectId)
+      : [...queryKeys.members, "incident", kind],
     queryFn: async (): Promise<Person[]> =>
       projectId
         ? (await listProjectMembers(projectId)).items.map((m) => ({
             userId: m.userId,
             name: m.displayName || m.login || "Unnamed",
           }))
-        : (await listMembersPage()).items.map((m) => {
-            const manager = m.role === "owner" || m.role === "maintainer";
-            return {
-              userId: m.userId,
-              name: m.displayName || m.login || "Unnamed",
-              // Who may work on organization incidents and on organization security (mirrors the server).
-              worksIncidents: manager || m.role === "member" || m.incidentAccess === "work",
-              worksSecurity: manager || m.securityAccess === "work",
-            };
-          }),
+        : (await listIncidentPeople(kind)).items.map((p) => ({ userId: p.userId, name: p.name })),
     staleTime: 60_000,
   });
   return useMemo(() => {

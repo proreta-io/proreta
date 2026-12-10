@@ -108,7 +108,10 @@ function Details({ section }: { section: Section }) {
     queryFn: () => getManagedIncident(id),
     refetchInterval: POLL_MS,
   });
-  const people = usePeople(incident.data?.projectId ?? null);
+  const people = usePeople(
+    incident.data?.projectId ?? null,
+    incident.data?.source === "security" ? "security" : "manual",
+  );
 
   if (incident.isPending) {
     return (
@@ -155,10 +158,7 @@ function Details({ section }: { section: Section }) {
     canUpdate: has("incident.update"),
     canManage: has("incident.manage"),
     nameOf: people.nameOf,
-    // An organization incident can name only people who work on it (the server refuses others).
-    people: isOrganizationIncident(i)
-      ? people.people.filter((p) => (i.source === "security" ? p.worksSecurity : p.worksIncidents))
-      : people.people,
+    people: people.people,
     fail: (err, what) => {
       if (isConflict(err)) setConflict(true);
       else toast(`${what} ${incidentErrorMessage(err)}`, "error");

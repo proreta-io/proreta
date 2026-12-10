@@ -96,8 +96,13 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
     },
     onError: (err) => fail(err, "Could not unlink it."),
   });
+  const seen = (id: string) => monitors.data?.items.some((m) => m.id === id) ?? false;
+  // A reader without a role in the monitor's project is still told its name, and its project.
+  const ref = (id: string) => i.references?.monitors.find((m) => m.id === id);
   const nameOf = (id: string) =>
-    monitors.data?.items.find((m) => m.id === id)?.name ?? "A monitor you cannot see";
+    monitors.data?.items.find((m) => m.id === id)?.name ??
+    ref(id)?.name ??
+    "A monitor you cannot see";
   const linked = i.monitorIds ?? [];
   const automatic = isAutomatic(i);
   const available = (monitors.data?.items ?? []).filter((m) => !linked.includes(m.id));
@@ -118,9 +123,19 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
         <ul className="flex flex-col gap-1">
           {linked.map((id) => (
             <li key={id} className="flex items-center justify-between gap-2">
-              <Link to={`/monitors/${id}`} className="min-w-0 [overflow-wrap:anywhere] underline">
-                {nameOf(id)}
-              </Link>
+              {seen(id) || !ref(id) ? (
+                <Link to={`/monitors/${id}`} className="min-w-0 [overflow-wrap:anywhere] underline">
+                  {nameOf(id)}
+                </Link>
+              ) : (
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {nameOf(id)}
+                  <span className="text-caption text-muted-foreground">
+                    {" "}
+                    · {ref(id)!.projectName}
+                  </span>
+                </span>
+              )}
               {canUpdate && !automatic && (
                 <Button
                   variant="ghost"
@@ -173,7 +188,9 @@ export function ProjectsPanel({ ctx }: { ctx: IncidentContext }) {
   const [choice, setChoice] = useState("");
   const linked = i.affectedProjectIds ?? [];
   const nameOf = (id: string) =>
-    can.projects.find((p) => p.projectId === id)?.name ?? "A project you cannot see";
+    can.projects.find((p) => p.projectId === id)?.name ??
+    i.references?.projects.find((p) => p.id === id)?.name ??
+    "A project you cannot see";
   const available = can.projects.filter((p) => !linked.includes(p.projectId));
   const link = useMutation({
     mutationFn: (projectId: string) => linkIncidentProject(i.id, projectId),
@@ -382,7 +399,12 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
       affected.includes(p.projectId) ||
       published.includes(p.id),
   );
-  const unseen = published.filter((id) => !known.some((p) => p.id === id)).length;
+  const unseenIds = published.filter((id) => !known.some((p) => p.id === id));
+  const unseen = unseenIds.length;
+  // Public pages are named even for a reader who cannot list the status pages.
+  const unseenNames = unseenIds.flatMap(
+    (id) => i.references?.statusPages.find((p) => p.id === id)?.name ?? [],
+  );
   const manages = (p: StatusPage) => canManage && canManageStatusPageOf(can, p.projectId);
   const blocked = !i.publicTitle
     ? "Add a public title (Edit details) before publishing it."
@@ -399,7 +421,10 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
       {unseen > 0 && (
         <p className="text-caption">
           {candidates.some((c) => published.includes(c.id)) ? "Also published" : "Published"} on{" "}
-          {unseen} status {unseen === 1 ? "page" : "pages"} you cannot see.
+          {unseenNames.length > 0
+            ? unseenNames.join(", ")
+            : `${unseen} status ${unseen === 1 ? "page" : "pages"} you cannot see`}
+          .
         </p>
       )}
       {pages.isPending ? (

@@ -82,7 +82,7 @@ function Register() {
   const [status, setStatus] = useState<SecurityFindingStatus | "">("");
   const [editing, setEditing] = useState<SecurityFinding | "new" | null>(null);
   const projectId = scope.projectId;
-  const people = usePeople(projectId ?? null);
+  const people = usePeople(projectId ?? null, "security");
   const now = useNow(60_000);
   const findings = useInfiniteQuery({
     queryKey: incidentKeys.findings(projectId, status),
@@ -377,9 +377,7 @@ export function FindingForm({
     setValues((v) => ({ ...v, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
-  const people = usePeople(values.project || null);
-  // An organization finding can be assigned only to people who work on organization security.
-  const assignable = values.project ? people.people : people.people.filter((p) => p.worksSecurity);
+  const people = usePeople(values.project || null, "security");
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
     queryKey: [...incidentKeys.list(values.project, {}), "picker"],
@@ -587,12 +585,12 @@ export function FindingForm({
               >
                 <option value="">Nobody</option>
                 {values.assigneeUserId &&
-                  !assignable.some((p) => p.userId === values.assigneeUserId) && (
+                  !people.people.some((p) => p.userId === values.assigneeUserId) && (
                     <option value={values.assigneeUserId}>
                       {people.nameOf(values.assigneeUserId)}
                     </option>
                   )}
-                {assignable.map((p) => (
+                {people.people.map((p) => (
                   <option key={p.userId} value={p.userId}>
                     {p.name}
                   </option>

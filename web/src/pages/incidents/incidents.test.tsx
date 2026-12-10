@@ -53,11 +53,7 @@ describe("responsible column", () => {
   it("shows the commander of each incident", async () => {
     mockApi({
       ...listRoutes(),
-      "GET /api/v1/members": () =>
-        json({
-          items: [{ userId: "u2", login: "bob@example.com", displayName: "Bob" }],
-          nextCursor: null,
-        }),
+      "GET /api/v1/incident-people": () => json({ items: [{ userId: "u2", name: "Bob" }] }),
       "GET /api/v1/incidents": () =>
         page([
           incident({ commanderUserId: "u2" }),

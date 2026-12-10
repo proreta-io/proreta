@@ -441,3 +441,55 @@ func TestIntegrationCommanderNeedsWorkRights(t *testing.T) {
 		t.Fatal("a viewer owns a follow-up")
 	}
 }
+
+// A person who reads an organization incident is told what it is about by name, whatever projects
+// they are in, and can see who may be named on it.
+func TestIntegrationOrganizationReferences(t *testing.T) {
+	f := newMgr(t, "increfs")
+	maint := f.actor(f.maintainer)
+	inc, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Cascade", Severity: "sev1", ProjectIDs: []uuid.UUID{f.project}, MonitorIDs: []uuid.UUID{f.monitor}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE incidents SET public_title = 'Outage' WHERE id = $1`, inc.ID)
+	f.exec(`UPDATE status_pages SET published = true WHERE id = $1`, f.page)
+	if _, err := f.m.PublishOnPage(f.ctx, maint, inc.ID, f.page, ""); err != nil {
+		t.Fatal(err)
+	}
+	qa := f.qa("read")
+	got, err := f.m.Get(f.ctx, qa, inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Refs.Monitors) != 1 || got.Refs.Monitors[0].Name == "" || got.Refs.Monitors[0].ProjectName == "" ||
+		len(got.Refs.Projects) != 1 || got.Refs.Projects[0].Name == "" || len(got.Refs.StatusPages) != 1 || got.Refs.StatusPages[0].Name == "" {
+		t.Fatalf("refs = %+v", got.Refs)
+	}
+	// The people who may be named: members and up, and the access work; a reader of the kind only.
+	people, err := f.m.ListOrgPeople(f.ctx, qa, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(id uuid.UUID) bool {
+		for _, p := range people {
+			if p.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	work := f.qa("work")
+	people, _ = f.m.ListOrgPeople(f.ctx, qa, false)
+	if !has(f.owner) || !has(f.member) || has(f.viewer) || has(qa.UserID) || !has(work.UserID) {
+		t.Fatalf("people = %+v", people)
+	}
+	if none, err := f.m.ListOrgPeople(f.ctx, f.qa(""), false); err != nil || len(none) != 0 {
+		t.Fatalf("a person without access listed the people: %v %v", none, err)
+	}
+	if none, err := f.m.ListOrgPeople(f.ctx, qa, true); err != nil || len(none) != 0 {
+		t.Fatalf("incident access listed the security people: %v %v", none, err)
+	}
+	if _, err := f.m.ListOrgPeople(f.ctx, f.secure("read"), true); err != nil {
+		t.Fatalf("security read: %v", err)
+	}
+}

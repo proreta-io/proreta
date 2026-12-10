@@ -1388,6 +1388,54 @@ func (q *Queries) ListFollowups(ctx context.Context, arg ListFollowupsParams) ([
 	return items, nil
 }
 
+const listIncidentMonitorRefs = `-- name: ListIncidentMonitorRefs :many
+SELECT m.id, m.name, m.project_id, p.name AS project_name
+FROM incident_monitors AS im
+JOIN monitors AS m ON m.tenant_id = im.tenant_id AND m.id = im.monitor_id
+JOIN projects AS p ON p.tenant_id = m.tenant_id AND p.id = m.project_id
+WHERE im.tenant_id = $1 AND im.incident_id = $2
+ORDER BY m.name, m.id
+`
+
+type ListIncidentMonitorRefsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+type ListIncidentMonitorRefsRow struct {
+	ID          uuid.UUID
+	Name        string
+	ProjectID   uuid.UUID
+	ProjectName string
+}
+
+// The linked monitors by name, with their project, whatever the reader may see: a person who reads
+// an organization incident is shown what it is about.
+func (q *Queries) ListIncidentMonitorRefs(ctx context.Context, arg ListIncidentMonitorRefsParams) ([]ListIncidentMonitorRefsRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentMonitorRefs, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentMonitorRefsRow
+	for rows.Next() {
+		var i ListIncidentMonitorRefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ProjectID,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidentMonitors = `-- name: ListIncidentMonitors :many
 SELECT monitor_id FROM incident_monitors WHERE tenant_id = $1 AND incident_id = $2 ORDER BY monitor_id
 `
@@ -1451,6 +1499,45 @@ func (q *Queries) ListIncidentPageImpacts(ctx context.Context, arg ListIncidentP
 	return items, nil
 }
 
+const listIncidentPageRefs = `-- name: ListIncidentPageRefs :many
+SELECT sp.id, sp.title
+FROM incident_status_pages AS s
+JOIN status_pages AS sp ON sp.tenant_id = s.tenant_id AND sp.id = s.status_page_id AND sp.deleted_at IS NULL AND sp.published
+WHERE s.tenant_id = $1 AND s.incident_id = $2
+ORDER BY sp.title, sp.id
+`
+
+type ListIncidentPageRefsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+type ListIncidentPageRefsRow struct {
+	ID    uuid.UUID
+	Title string
+}
+
+// The published status pages the incident is on, by title.
+func (q *Queries) ListIncidentPageRefs(ctx context.Context, arg ListIncidentPageRefsParams) ([]ListIncidentPageRefsRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentPageRefs, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentPageRefsRow
+	for rows.Next() {
+		var i ListIncidentPageRefsRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidentPages = `-- name: ListIncidentPages :many
 SELECT status_page_id FROM incident_status_pages WHERE tenant_id = $1 AND incident_id = $2 ORDER BY status_page_id
 `
@@ -1473,6 +1560,44 @@ func (q *Queries) ListIncidentPages(ctx context.Context, arg ListIncidentPagesPa
 			return nil, err
 		}
 		items = append(items, status_page_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentProjectRefs = `-- name: ListIncidentProjectRefs :many
+SELECT p.id, p.name
+FROM incident_projects AS ip
+JOIN projects AS p ON p.tenant_id = ip.tenant_id AND p.id = ip.project_id
+WHERE ip.tenant_id = $1 AND ip.incident_id = $2
+ORDER BY p.name, p.id
+`
+
+type ListIncidentProjectRefsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+type ListIncidentProjectRefsRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) ListIncidentProjectRefs(ctx context.Context, arg ListIncidentProjectRefsParams) ([]ListIncidentProjectRefsRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentProjectRefs, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentProjectRefsRow
+	for rows.Next() {
+		var i ListIncidentProjectRefsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1645,6 +1770,49 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.Version,
 			&i.ArchivedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrgWorkers = `-- name: ListOrgWorkers :many
+SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.email)::text AS name
+FROM memberships AS ms
+JOIN users AS u ON u.id = ms.user_id
+WHERE ms.tenant_id = $1 AND u.status = 'active'
+  AND CASE WHEN $2::boolean THEN ms.role IN ('owner', 'maintainer') OR ms.security_access = 'work'
+           ELSE ms.role IN ('owner', 'maintainer', 'member') OR ms.incident_access = 'work' END
+ORDER BY name, u.id
+LIMIT 200
+`
+
+type ListOrgWorkersParams struct {
+	TenantID uuid.UUID
+	Security bool
+}
+
+type ListOrgWorkersRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The people who may work on organization incidents (or, with security, on organization security):
+// who can be named commander, owner or assignee there.
+func (q *Queries) ListOrgWorkers(ctx context.Context, arg ListOrgWorkersParams) ([]ListOrgWorkersRow, error) {
+	rows, err := q.db.Query(ctx, listOrgWorkers, arg.TenantID, arg.Security)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrgWorkersRow
+	for rows.Next() {
+		var i ListOrgWorkersRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -37,7 +37,7 @@ function Details() {
     queryFn: () => getSecurityFinding(findingId),
   });
   const f = finding.data;
-  const people = usePeople(f?.projectId ?? null);
+  const people = usePeople(f?.projectId ?? null, "security");
   const linked = useQuery({
     queryKey: incidentKeys.one(f?.incidentId ?? ""),
     queryFn: () => getManagedIncident(f!.incidentId!),

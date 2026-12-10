@@ -326,6 +326,22 @@ func (s *server) LinkIncidentMonitor(ctx context.Context, req gen.LinkIncidentMo
 	return gen.LinkIncidentMonitor200JSONResponse(toManagedIncident(out, true)), nil
 }
 
+func (s *server) ListIncidentPeople(ctx context.Context, req gen.ListIncidentPeopleRequestObject) (gen.ListIncidentPeopleResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	people, err := s.incidents.ListOrgPeople(ctx, a, req.Params.Source != nil && *req.Params.Source == gen.ListIncidentPeopleParamsSourceSecurity)
+	if err != nil {
+		return nil, err
+	}
+	out := gen.IncidentPersonList{Items: make([]gen.IncidentPerson, len(people))}
+	for i, p := range people {
+		out.Items[i] = gen.IncidentPerson{UserId: p.ID, Name: p.Name}
+	}
+	return gen.ListIncidentPeople200JSONResponse(out), nil
+}
+
 func (s *server) LinkIncidentProject(ctx context.Context, req gen.LinkIncidentProjectRequestObject) (gen.LinkIncidentProjectResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
@@ -763,6 +779,17 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 	if detail {
 		monitorIDs, pageIDs, tags, projectIDs := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags), orEmpty(in.AffectedProjectIDs)
 		out.MonitorIds, out.StatusPageIds, out.Tags, out.AffectedProjectIds = &monitorIDs, &pageIDs, &tags, &projectIDs
+		refs := gen.IncidentReferences{Monitors: []gen.IncidentMonitorReference{}, Projects: []gen.IncidentReference{}, StatusPages: []gen.IncidentReference{}}
+		for _, m := range in.Refs.Monitors {
+			refs.Monitors = append(refs.Monitors, gen.IncidentMonitorReference{Id: m.ID, Name: m.Name, ProjectId: m.ProjectID, ProjectName: m.ProjectName})
+		}
+		for _, p := range in.Refs.Projects {
+			refs.Projects = append(refs.Projects, gen.IncidentReference{Id: p.ID, Name: p.Name})
+		}
+		for _, p := range in.Refs.StatusPages {
+			refs.StatusPages = append(refs.StatusPages, gen.IncidentReference{Id: p.ID, Name: p.Name})
+		}
+		out.References = &refs
 		impacts := make(map[string]gen.StatusPageImpact, len(in.PageImpacts))
 		for id, v := range in.PageImpacts {
 			impacts[id.String()] = gen.StatusPageImpact(v)

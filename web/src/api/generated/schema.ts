@@ -3610,6 +3610,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incident-people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The people who may be named on organization incidents
+     * @description The people who work on organization incidents (organization member and up, or incident access
+     *     `work`), or with `source` `security` on organization security (maintainer and up, or security
+     *     access `work`): who can be commander, follow-up owner or finding assignee there. Readable
+     *     by anybody who reads incidents, so it also names the commander for a person who cannot list the
+     *     members; the list is empty for a caller who reads no organization incident outright.
+     */
+    get: operations["listIncidentPeople"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incident-stats": {
     parameters: {
       query?: never;
@@ -5612,6 +5636,37 @@ export interface components {
       enabled?: boolean;
     };
     /**
+     * @description What the incident is about, by name, whatever the reader may see: its linked monitors with their
+     *     project, its affected projects and the published status pages it is on. A person who reads an
+     *     organization incident without a role in those projects is shown the names, nothing else.
+     */
+    IncidentReferences: {
+      monitors: components["schemas"]["IncidentMonitorReference"][];
+      projects: components["schemas"]["IncidentReference"][];
+      statusPages: components["schemas"]["IncidentReference"][];
+    };
+    IncidentMonitorReference: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** Format: uuid */
+      projectId: string;
+      projectName: string;
+    };
+    IncidentReference: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    IncidentPersonList: {
+      items: components["schemas"]["IncidentPerson"][];
+    };
+    IncidentPerson: {
+      /** Format: uuid */
+      userId: string;
+      name: string;
+    };
+    /**
      * @description `monitor` and `specula`: opened and resolved by checks (automatic); `manual`: opened by a person; `security`: a security incident, restricted by default
      * @enum {string}
      */
@@ -5718,6 +5773,7 @@ export interface components {
       /** @description Changes with every edit; send it back to `updateIncident` and `setIncidentStatus` */
       version: number;
       monitorIds?: string[];
+      references?: components["schemas"]["IncidentReferences"];
       /** @description The projects an organization incident was linked to by hand (see `linkIncidentProject`) */
       affectedProjectIds?: string[];
       statusPageIds?: string[];
@@ -11990,6 +12046,32 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listIncidentPeople: {
+    parameters: {
+      query?: {
+        /** @description `security` for organization security; otherwise organization incidents */
+        source?: "manual" | "security";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The people */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentPersonList"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
       default: components["responses"]["Error"];
     };
   };

@@ -21,6 +21,32 @@ const routes = (inc: Partial<ManagedIncident> = {}, role = "owner") => ({
 });
 
 describe("postmortem", () => {
+  it("names the monitors, projects and public status pages of an organization incident to a reader outside those projects", async () => {
+    mockApi({
+      ...routes(
+        {
+          projectId: null,
+          number: 1,
+          monitorIds: ["m9"],
+          affectedProjectIds: ["p9"],
+          statusPageIds: ["sp9"],
+          references: {
+            monitors: [{ id: "m9", name: "Billing API", projectId: "p9", projectName: "Billing" }],
+            projects: [{ id: "p9", name: "Billing" }],
+            statusPages: [{ id: "sp9", name: "Billing status" }],
+          },
+        },
+        "viewer",
+      ),
+      "GET /api/v1/status-pages": () => json({ items: [] }),
+      "GET /api/v1/monitors": () => json({ items: [] }),
+    });
+    renderApp("/incidents/i1");
+    expect(await screen.findByText("Billing API")).toBeInTheDocument();
+    expect(screen.getAllByText("Billing").length).toBeGreaterThan(0);
+    expect(await screen.findByText(/Published on Billing status/)).toBeInTheDocument();
+  });
+
   it("lets a person with the incident access work write the postmortem of an organization incident", async () => {
     mockApi({
       ...routes({ projectId: null, number: 1 }),
@@ -522,11 +548,7 @@ describe("security findings register", () => {
 
   it("names the responsible person of a finding and lets it be changed or cleared", async () => {
     const members = {
-      "GET /api/v1/members": () =>
-        json({
-          items: [{ userId: "u2", login: "bob@example.com", displayName: "Bob" }],
-          nextCursor: null,
-        }),
+      "GET /api/v1/incident-people": () => json({ items: [{ userId: "u2", name: "Bob" }] }),
       "GET /api/v1/projects/p1/members": () =>
         json({ items: [{ userId: "u2", login: "bob@example.com", displayName: "Bob" }] }),
     };

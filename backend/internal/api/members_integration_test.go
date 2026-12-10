@@ -187,6 +187,7 @@ var roleCalls = map[string]struct {
 	"listIncidentAccess":         {authz.Maintainer, http.MethodGet, "/api/v1/incidents/{id}/access", ""},
 	"grantIncidentAccess":        {authz.Maintainer, http.MethodPut, "/api/v1/incidents/{id}/access/{domainId}", ""},
 	"revokeIncidentAccess":       {authz.Maintainer, http.MethodDelete, "/api/v1/incidents/{id}/access/{domainId}", ""},
+	"listIncidentPeople":         {authz.Viewer, http.MethodGet, "/api/v1/incident-people", ""},
 	"getIncidentStats":           {authz.Viewer, http.MethodGet, "/api/v1/incident-stats?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z", ""},
 	"listSecurityFindings":       {authz.Viewer, http.MethodGet, "/api/v1/security-findings", ""},
 	"getSecurityFindingStats":    {authz.Viewer, http.MethodGet, "/api/v1/security-finding-stats", ""},

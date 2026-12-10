@@ -86,6 +86,10 @@ Besides monitors, an organization incident can list the projects it affects by h
 
 Monitors of any project the person sees can be linked; the incident list shows an organization incident under a project too while one of its monitors is in that project. The commander needs an organization role of `member` or higher, or `work`. Notifications go to the organization-wide channels subscribed to the event (a project channel is never used). A security finding may link to an organization incident.
 
+### What a reader without a project sees
+
+An incident carries `references`: the names of its linked monitors (with their project), its affected projects and the **published** status pages it is on. A person who reads an organization incident through an organization role or access, with no role in those projects, therefore sees what it is about by name (not the monitors, projects or pages themselves). `GET /api/v1/incident-people` (`source=security` for organization security) lists the people who work on organization incidents, so the commander's name is shown and a person with `work` access can name a commander without being allowed to list the members.
+
 ### Incident access for people without a project
 
 A person who is a manager or QA and has no project can still follow the organization's incidents. An organization `maintainer` or `owner` sets **Organization incidents** for a person without an organization role in Settings, Members (`PUT /api/v1/members/{userId}/incident-access`, audited as `member.incident_access_changed`): `read` reads every organization incident, `work` also opens and changes them. The access never reaches projects, monitors, security findings or other incidents; a monitor linked to an organization incident shows only its name and status inside the incident. A person with an organization role needs no such setting, and a viewer role reads everything in every project, so use the access instead when only the incidents are meant to be visible.

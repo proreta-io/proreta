@@ -568,6 +568,10 @@ export const listMembersPage = (cursor?: string) =>
 const memberPath = (userId: string) => ({ params: { path: { userId } } });
 
 /** Gives a member another organization role; null leaves them with their projects only. */
+/** The people who may be named on organization incidents, or with source security on organization security. */
+export const listIncidentPeople = (source: "manual" | "security") =>
+  unwrap(client.GET("/api/v1/incident-people", { params: { query: { source } } }));
+
 /** Gives or takes away the organization-wide access to security findings and incidents of a member. */
 export const setMemberSecurityAccess = (
   userId: string,

@@ -6488,6 +6488,39 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incident-people:
+    get:
+      operationId: listIncidentPeople
+      x-experimental: true
+      summary: The people who may be named on organization incidents
+      description: |
+        The people who work on organization incidents (organization member and up, or incident access
+        `work`), or with `source` `security` on organization security (maintainer and up, or security
+        access `work`): who can be commander, follow-up owner or finding assignee there. Readable
+        by anybody who reads incidents, so it also names the commander for a person who cannot list the
+        members; the list is empty for a caller who reads no organization incident outright.
+      tags: [incidents]
+      parameters:
+        - name: source
+          in: query
+          required: false
+          description: "`security` for organization security; otherwise organization incidents"
+          schema:
+            type: string
+            enum: [manual, security]
+      responses:
+        "200":
+          description: The people
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentPersonList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incident-stats:
     get:
       operationId: getIncidentStats
@@ -10257,6 +10290,71 @@ components:
           $ref: "#/components/schemas/AuthDomainRole"
         enabled:
           type: boolean
+    IncidentReferences:
+      type: object
+      additionalProperties: false
+      description: |
+        What the incident is about, by name, whatever the reader may see: its linked monitors with their
+        project, its affected projects and the published status pages it is on. A person who reads an
+        organization incident without a role in those projects is shown the names, nothing else.
+      required: [monitors, projects, statusPages]
+      properties:
+        monitors:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentMonitorReference"
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentReference"
+        statusPages:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentReference"
+    IncidentMonitorReference:
+      type: object
+      additionalProperties: false
+      required: [id, name, projectId, projectName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        projectId:
+          type: string
+          format: uuid
+        projectName:
+          type: string
+    IncidentReference:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    IncidentPersonList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentPerson"
+    IncidentPerson:
+      type: object
+      additionalProperties: false
+      required: [userId, name]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
     IncidentSource:
       type: string
       description: "`monitor` and `specula`: opened and resolved by checks (automatic); `manual`: opened by a person; `security`: a security incident, restricted by default"
@@ -10397,6 +10495,8 @@ components:
           items:
             type: string
             format: uuid
+        references:
+          $ref: "#/components/schemas/IncidentReferences"
         affectedProjectIds:
           type: array
           description: The projects an organization incident was linked to by hand (see `linkIncidentProject`)

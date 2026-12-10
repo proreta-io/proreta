@@ -208,6 +208,43 @@ DELETE FROM incident_projects WHERE tenant_id = @tenant_id AND incident_id = @in
 -- name: ListIncidentProjects :many
 SELECT project_id FROM incident_projects WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY project_id;
 
+-- name: ListIncidentMonitorRefs :many
+-- The linked monitors by name, with their project, whatever the reader may see: a person who reads
+-- an organization incident is shown what it is about.
+SELECT m.id, m.name, m.project_id, p.name AS project_name
+FROM incident_monitors AS im
+JOIN monitors AS m ON m.tenant_id = im.tenant_id AND m.id = im.monitor_id
+JOIN projects AS p ON p.tenant_id = m.tenant_id AND p.id = m.project_id
+WHERE im.tenant_id = @tenant_id AND im.incident_id = @incident_id
+ORDER BY m.name, m.id;
+
+-- name: ListIncidentProjectRefs :many
+SELECT p.id, p.name
+FROM incident_projects AS ip
+JOIN projects AS p ON p.tenant_id = ip.tenant_id AND p.id = ip.project_id
+WHERE ip.tenant_id = @tenant_id AND ip.incident_id = @incident_id
+ORDER BY p.name, p.id;
+
+-- name: ListIncidentPageRefs :many
+-- The published status pages the incident is on, by title.
+SELECT sp.id, sp.title
+FROM incident_status_pages AS s
+JOIN status_pages AS sp ON sp.tenant_id = s.tenant_id AND sp.id = s.status_page_id AND sp.deleted_at IS NULL AND sp.published
+WHERE s.tenant_id = @tenant_id AND s.incident_id = @incident_id
+ORDER BY sp.title, sp.id;
+
+-- name: ListOrgWorkers :many
+-- The people who may work on organization incidents (or, with security, on organization security):
+-- who can be named commander, owner or assignee there.
+SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.email)::text AS name
+FROM memberships AS ms
+JOIN users AS u ON u.id = ms.user_id
+WHERE ms.tenant_id = @tenant_id AND u.status = 'active'
+  AND CASE WHEN @security::boolean THEN ms.role IN ('owner', 'maintainer') OR ms.security_access = 'work'
+           ELSE ms.role IN ('owner', 'maintainer', 'member') OR ms.incident_access = 'work' END
+ORDER BY name, u.id
+LIMIT 200;
+
 -- name: StatusPageForIncident :one
 SELECT project_id, published FROM status_pages WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 

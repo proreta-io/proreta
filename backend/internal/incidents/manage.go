@@ -190,8 +190,31 @@ type Incident struct {
 	// PageImpacts is what the incident does to the components and bars of each page it is on.
 	PageImpacts map[uuid.UUID]string
 	Tags        []string
+	// Refs name what the incident is about, whatever the reader may see (filled by Get).
+	Refs Refs
 	// listed: an organization incident lists a project the actor reads incidents in (set by load).
 	listed bool
+}
+
+// Refs are the names of the monitors, affected projects and published status pages of an incident.
+type Refs struct {
+	Monitors    []MonitorRef
+	Projects    []NameRef
+	StatusPages []NameRef
+}
+
+// MonitorRef is a linked monitor with its project.
+type MonitorRef struct {
+	ID          uuid.UUID
+	Name        string
+	ProjectID   uuid.UUID
+	ProjectName string
+}
+
+// NameRef is an id with its name.
+type NameRef struct {
+	ID   uuid.UUID
+	Name string
 }
 
 // Automatic reports whether checks opened the incident.
@@ -494,6 +517,9 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 		in.PageIDs = append(in.PageIDs, p.StatusPageID)
 		in.PageImpacts[p.StatusPageID] = p.Impact
 	}
+	if in.Refs, err = m.refs(ctx, q, a.TenantID, id); err != nil {
+		return Incident{}, err
+	}
 	if in.Tags, err = q.ListTags(ctx, incidentsdb.ListTagsParams(k)); err != nil {
 		return Incident{}, fmt.Errorf("incidents: tags: %w", err)
 	}
@@ -688,4 +714,61 @@ func orEmpty[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+func (m *Manager) refs(ctx context.Context, q *incidentsdb.Queries, tenantID, id uuid.UUID) (Refs, error) {
+	var r Refs
+	mons, err := q.ListIncidentMonitorRefs(ctx, incidentsdb.ListIncidentMonitorRefsParams{TenantID: tenantID, IncidentID: id})
+	if err != nil {
+		return r, fmt.Errorf("incidents: monitor refs: %w", err)
+	}
+	r.Monitors = make([]MonitorRef, len(mons))
+	for i, x := range mons {
+		r.Monitors[i] = MonitorRef{ID: x.ID, Name: x.Name, ProjectID: x.ProjectID, ProjectName: x.ProjectName}
+	}
+	projects, err := q.ListIncidentProjectRefs(ctx, incidentsdb.ListIncidentProjectRefsParams{TenantID: tenantID, IncidentID: id})
+	if err != nil {
+		return r, fmt.Errorf("incidents: project refs: %w", err)
+	}
+	r.Projects = make([]NameRef, len(projects))
+	for i, x := range projects {
+		r.Projects[i] = NameRef{ID: x.ID, Name: x.Name}
+	}
+	pages, err := q.ListIncidentPageRefs(ctx, incidentsdb.ListIncidentPageRefsParams{TenantID: tenantID, IncidentID: id})
+	if err != nil {
+		return r, fmt.Errorf("incidents: page refs: %w", err)
+	}
+	r.StatusPages = make([]NameRef, len(pages))
+	for i, x := range pages {
+		r.StatusPages[i] = NameRef{ID: x.ID, Name: x.Title}
+	}
+	return r, nil
+}
+
+// Person is a person who may be named on an organization incident or finding.
+type Person struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// ListOrgPeople returns the people who work on organization incidents, or with security on
+// organization security, for a caller who reads that kind (nobody otherwise). It also shows names such
+// as the commander's to a person who cannot list the organization's members.
+func (m *Manager) ListOrgPeople(ctx context.Context, a Actor, security bool) ([]Person, error) {
+	if security && !a.orgSecurity() || !security && !a.orgIncidents() && !a.orgSecurity() {
+		return []Person{}, nil // a project role reads no organization incident outright: nobody to name
+	}
+	var out []Person
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		rows, err := q.ListOrgWorkers(ctx, incidentsdb.ListOrgWorkersParams{TenantID: a.TenantID, Security: security})
+		if err != nil {
+			return fmt.Errorf("incidents: people: %w", err)
+		}
+		out = make([]Person, len(rows))
+		for i, r := range rows {
+			out[i] = Person{ID: r.ID, Name: r.Name}
+		}
+		return nil
+	})
+	return out, err
 }

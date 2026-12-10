@@ -135,6 +135,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `PingHeartbeat` | `GET /api/v1/heartbeat/{token}` | `public` |
 | `PingHeartbeatPost` | `POST /api/v1/heartbeat/{token}` | `public` |
 | `ArchiveResolvedIncidents` | `POST /api/v1/incident-archive` | `incident.update` |
+| `ListIncidentPeople` | `GET /api/v1/incident-people` | `incident.read` |
 | `GetIncidentStats` | `GET /api/v1/incident-stats` | `incident.read` |
 | `ListIncidents` | `GET /api/v1/incidents` | `incident.read` |
 | `CreateOrganizationIncident` | `POST /api/v1/incidents` | `incident.create` |
