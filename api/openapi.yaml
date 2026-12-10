@@ -10704,7 +10704,8 @@ components:
           $ref: "#/components/schemas/IncidentSeverity"
         summary:
           type: string
-          maxLength: 10000
+          maxLength: 100000
+          description: Markdown, internal; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
         status:
           type: string
           enum: [investigating, identified, mitigated]
@@ -10768,7 +10769,8 @@ components:
           $ref: "#/components/schemas/IncidentSeverity"
         summary:
           type: string
-          maxLength: 10000
+          maxLength: 100000
+          description: Markdown, internal; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
         detectedAt:
           type: string
           format: date-time

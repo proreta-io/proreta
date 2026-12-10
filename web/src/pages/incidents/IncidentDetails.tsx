@@ -16,6 +16,8 @@ import {
   type ManagedIncident,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthProvider";
+import MarkdownField from "../../components/MarkdownField";
+import { Markdown } from "../../lib/markdown";
 import { useToast } from "../../components/Toasts";
 import {
   Alert,
@@ -598,16 +600,16 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
             </Select>
           )}
         </Field>
-        <Field label="Summary" hint="Internal." error={errors.summary}>
-          {(c) => (
-            <Textarea
-              {...c}
-              rows={4}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-            />
-          )}
-        </Field>
+        <MarkdownField
+          label="Summary"
+          hint="Internal."
+          value={summary}
+          onChange={setSummary}
+          editable
+          error={errors.summary}
+          rows={8}
+          max={100_000}
+        />
         {i.source === "security" && (
           <Field
             label="Aware since"
@@ -666,7 +668,7 @@ function Overview({ ctx }: { ctx: IncidentContext }) {
             <h2 id="summary-heading" className="text-lead font-semibold">
               Summary
             </h2>
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{i.summary}</p>
+            <Markdown source={i.summary} />
           </section>
         )}
         <IncidentTimeline ctx={ctx} />

@@ -58,7 +58,7 @@ const ReasonManual = "manual"
 // Caps of one incident and of a list page.
 const (
 	MaxTitle     = 200
-	MaxSummary   = 10000
+	MaxSummary   = 100000
 	MaxEventBody = 20000
 	// MaxEvents caps the notes, updates and evidence of an incident; lifecycle entries go on
 	// to MaxTimeline, and resolving, unpublishing and redacting are never refused.

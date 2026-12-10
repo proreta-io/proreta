@@ -90,6 +90,10 @@ Monitors of any project the person sees can be linked; the incident list shows a
 
 Naming a person never opens anything for them. A commander, a follow-up owner and a finding's responsible person must each be able to change that kind of item: a member or higher for the commander and follow-up owner of a project incident, a maintainer or higher for the responsible person of a project finding, and for organization incidents and findings the people who work on them (organization member or `work` incident access; owner, maintainer or `work` security access for security). The access list takes anybody who may read. Others get 422 on the field.
 
+### Markdown in an incident
+
+The summary (up to 100 000 characters) and the internal notes and evidence of the timeline are Markdown, written with a Write / Preview switch like the postmortem: headings, lists, tables of code, fenced code and links. Raw HTML is shown as text, and a link scheme other than http, https and mailto is refused with 422. Public updates and the public title stay plain text, because a status page shows them.
+
 ### Approval
 
 Anybody who may change an incident can mark it as waiting for an approval (`POST /api/v1/incidents/{id}/approvals`), saying who or what the request came from and what needs approving. The incident shows a "Needs approval" badge in the list and on its page until somebody who manages the incident approves or rejects the request. One request per kind may be pending at a time. The only kind today is `incident`; the kind is open text in the database, so a new kind is a name in the code, not a migration. The request and the decision are timeline entries and audit rows (`incident.approval_requested`, `incident.approval_decided`).

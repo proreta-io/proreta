@@ -2,6 +2,7 @@ package incidents_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -576,5 +577,23 @@ func TestIntegrationApprovalsAndTemplate(t *testing.T) {
 	}
 	if _, custom, _ = f.m.PostmortemTemplateText(f.ctx, maint); custom {
 		t.Fatal("reset left the custom template")
+	}
+}
+
+// The summary is Markdown: a long written-up finding is accepted, a script link is not.
+func TestIntegrationSummaryMarkdown(t *testing.T) {
+	f := newMgr(t, "incsummary")
+	maint := f.actor(f.maintainer)
+	long := "# Finding\n\n" + strings.Repeat("A line of the write-up.\n", 2000)
+	inc, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Write-up", Severity: "sev2", ProjectID: f.project, Summary: long})
+	if err != nil || inc.Summary != long {
+		t.Fatalf("long summary: %v", err)
+	}
+	bad := "[x](javascript:alert(1))"
+	if _, err := f.m.Update(f.ctx, maint, inc.ID, incidents.UpdateInput{Version: inc.Version, Summary: &bad}); err == nil || !strings.Contains(err.Error(), "summary") {
+		t.Fatalf("script link accepted: %v", err)
+	}
+	if _, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Too long", Severity: "sev2", ProjectID: f.project, Summary: strings.Repeat("x", incidents.MaxSummary+1)}); err == nil {
+		t.Fatal("over-long summary accepted")
 	}
 }

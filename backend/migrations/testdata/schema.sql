@@ -691,7 +691,7 @@ incidents incidents_source_owner_check CHECK ((((source = 'monitor'::text) = (mo
 incidents incidents_specula_fkey FOREIGN KEY (tenant_id, specula_id) REFERENCES specula_agents(tenant_id, id)
 incidents incidents_status_check CHECK ((status = ANY (ARRAY['open'::text, 'investigating'::text, 'identified'::text, 'mitigated'::text, 'resolved'::text])))
 incidents incidents_status_resolved_check CHECK (((status = 'resolved'::text) = (resolved_at IS NOT NULL)))
-incidents incidents_summary_check CHECK ((char_length(summary) <= 10000))
+incidents incidents_summary_check CHECK ((char_length(summary) <= 100000))
 incidents incidents_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 incidents incidents_tenant_id_id_key UNIQUE (tenant_id, id)
 incidents incidents_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))

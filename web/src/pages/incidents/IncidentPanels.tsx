@@ -68,6 +68,8 @@ function useApply(incidentId: string) {
   const queryClient = useQueryClient();
   return (incident: ManagedIncident) => {
     queryClient.setQueryData(incidentKeys.one(incidentId), incident);
+    // The lists carry badges (approval, postmortem), so they follow the change too.
+    void queryClient.invalidateQueries({ queryKey: [...incidentKeys.all, "list"] });
     void queryClient.invalidateQueries({ queryKey: incidentKeys.events(incidentId) });
   };
 }

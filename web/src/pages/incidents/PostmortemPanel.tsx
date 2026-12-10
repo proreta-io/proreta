@@ -11,17 +11,7 @@ import {
   type PostmortemStatus,
 } from "../../api/endpoints";
 import { useToast } from "../../components/Toasts";
-import {
-  Alert,
-  Badge,
-  Button,
-  ConfirmDialog,
-  ErrorState,
-  Field,
-  Loading,
-  Segmented,
-  Textarea,
-} from "../../components/ui";
+import { Alert, Badge, Button, ConfirmDialog, ErrorState, Loading } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import {
   incidentErrorMessage,
@@ -31,11 +21,9 @@ import {
   postmortemMoves,
   incidentCan,
 } from "../../lib/incidents";
-import { Markdown } from "../../lib/markdown";
+import MarkdownField from "../../components/MarkdownField";
 import { usePermissions } from "../../lib/permissions";
 import type { IncidentContext } from "./IncidentDetails";
-
-const BODY_MAX = 204_800;
 
 /** The postmortem: an internal text, a public text written on purpose, and its review flow. */
 export default function PostmortemPanel({ ctx }: { ctx: IncidentContext }) {
@@ -304,78 +292,5 @@ function Editor({
         </ConfirmDialog>
       )}
     </section>
-  );
-}
-
-function MarkdownField({
-  label,
-  hint,
-  value,
-  onChange,
-  editable,
-  error,
-  public: isPublic = false,
-  onInsertTemplate,
-}: {
-  label: string;
-  hint: string;
-  value: string;
-  onChange: (value: string) => void;
-  editable: boolean;
-  error?: string;
-  public?: boolean;
-  onInsertTemplate?: () => void;
-}) {
-  const [mode, setMode] = useState<"write" | "preview">(editable ? "write" : "preview");
-  const showing = editable ? mode : "preview";
-  const name = label.toLowerCase().replaceAll(" ", "-");
-  return (
-    <div className="flex flex-col gap-2 surface p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-2">
-          <h3 className="text-body font-semibold">{label}</h3>
-          {isPublic ? <Badge tone="plan">Public</Badge> : <Badge>Internal</Badge>}
-        </span>
-        <span className="flex items-center gap-2">
-          {onInsertTemplate && showing === "write" && (
-            <Button variant="ghost" size="small" onClick={onInsertTemplate}>
-              Insert template
-            </Button>
-          )}
-          {editable && (
-            <Segmented
-              label={`${label}: write or preview`}
-              name={`${name}-mode`}
-              size="small"
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: "write", label: "Write" },
-                { value: "preview", label: "Preview" },
-              ]}
-            />
-          )}
-        </span>
-      </div>
-      {showing === "write" ? (
-        <Field label={label} hint={`${hint} Markdown; raw HTML is not allowed.`} error={error}>
-          {(c) => (
-            <Textarea
-              {...c}
-              rows={isPublic ? 6 : 14}
-              maxLength={BODY_MAX}
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-            />
-          )}
-        </Field>
-      ) : value.trim() ? (
-        <div aria-label={`${label} preview`} role="region" className="py-1">
-          <Markdown source={value} />
-        </div>
-      ) : (
-        <p className="text-muted-foreground">Nothing written yet.</p>
-      )}
-    </div>
   );
 }

@@ -78,6 +78,8 @@ func validateDetails(verr *validation.Error, d details, titled bool) {
 	}
 	if utf8.RuneCountInString(d.Summary) > MaxSummary {
 		verr.Add("summary", fmt.Sprintf("at most %d characters", MaxSummary))
+	} else if err := validateMarkdown(d.Summary); err != nil {
+		verr.Add("summary", err.Error())
 	}
 	if d.Visibility != VisibilityTenant && d.Visibility != VisibilityRestricted {
 		verr.Add("visibility", "must be tenant or restricted")

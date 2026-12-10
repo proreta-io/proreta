@@ -24,6 +24,7 @@ import {
   Textarea,
 } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
+import { Markdown } from "../../lib/markdown";
 import { eventSummary, incidentErrorMessage, redactable, SHA256 } from "../../lib/incidents";
 import type { IncidentContext } from "./IncidentDetails";
 
@@ -122,7 +123,12 @@ function Entry({
           The text of this entry was removed on {formatDateTime(e.redactedAt)}.
         </p>
       ) : (
-        e.body && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.body}</p>
+        e.body &&
+        (e.audience === "public" ? (
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.body}</p>
+        ) : (
+          <Markdown source={e.body} />
+        ))
       )}
       {sha && <p className="font-mono text-mono break-all text-muted-foreground">SHA-256 {sha}</p>}
     </li>

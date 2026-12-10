@@ -95,6 +95,21 @@ describe("postmortem", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the summary as Markdown without rendering unsafe links or HTML", async () => {
+    mockApi({
+      ...routes({
+        summary:
+          "## Root cause\n\nRun `id` and read **www-data**.\n\n[bad](javascript:alert(1)) <img src=x>",
+      }),
+    });
+    renderApp("/incidents/i1");
+    expect(await screen.findByRole("heading", { name: "Root cause" })).toBeInTheDocument();
+    expect(screen.getByText("www-data").tagName).toBe("STRONG");
+    expect(screen.getByText("id").tagName).toBe("CODE");
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
+  });
+
   it("asks for an approval, shows who asked and lets a maintainer decide", async () => {
     const asked = {
       id: "ap1",
