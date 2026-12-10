@@ -172,6 +172,7 @@ function Register() {
                 <Th className="max-sm:hidden">CVSS</Th>
                 <Th className="max-md:hidden">Responsible</Th>
                 <Th className="max-lg:hidden">Due</Th>
+                <Th className="max-xl:hidden">Follow-ups</Th>
                 <Th className="max-lg:hidden">Found</Th>
                 <Th>Status</Th>
                 {canManage && (
@@ -244,6 +245,18 @@ function Register() {
                       <span className="flex flex-col items-start gap-1">
                         <time dateTime={f.dueOn}>{f.dueOn}</time>
                         {isFindingOverdue(f, now) && <Badge tone="danger">Overdue</Badge>}
+                      </span>
+                    ) : (
+                      <span className="text-subtle-foreground">—</span>
+                    )}
+                  </Td>
+                  <Td className="text-caption whitespace-nowrap max-xl:hidden">
+                    {f.openFollowups > 0 ? (
+                      <span className="flex flex-col items-start gap-1">
+                        <span>{f.openFollowups} open</span>
+                        {f.overdueFollowups > 0 && (
+                          <Badge tone="danger">{f.overdueFollowups} overdue</Badge>
+                        )}
                       </span>
                     ) : (
                       <span className="text-subtle-foreground">—</span>

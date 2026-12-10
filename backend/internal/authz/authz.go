@@ -535,6 +535,9 @@ var operations = map[string]Permission{
 	"getsecurityfinding":      "incident.read",
 	"createsecurityfinding":   "security.manage",
 	"updatesecurityfinding":   "security.manage",
+	"listfindingfollowups":    "incident.read",
+	"createfindingfollowup":   "security.manage",
+	"updatefindingfollowup":   "security.manage",
 
 	// The organization itself.
 	"deleteorganization": "organization.delete",

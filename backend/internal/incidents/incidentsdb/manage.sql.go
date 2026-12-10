@@ -150,7 +150,7 @@ SELECT count(*)::int FROM incident_followups WHERE tenant_id = $1 AND incident_i
 
 type CountFollowupsParams struct {
 	TenantID   uuid.UUID
-	IncidentID uuid.UUID
+	IncidentID *uuid.UUID
 }
 
 // Follow-ups -------------------------------------------------------------------------------------
@@ -386,7 +386,7 @@ func (q *Queries) GetFinding(ctx context.Context, arg GetFindingParams) (GetFind
 }
 
 const getFollowup = `-- name: GetFollowup :one
-SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at
+SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
 FROM incident_followups WHERE tenant_id = $1 AND id = $2
 `
 
@@ -397,7 +397,7 @@ type GetFollowupParams struct {
 
 type GetFollowupRow struct {
 	ID          uuid.UUID
-	IncidentID  uuid.UUID
+	IncidentID  *uuid.UUID
 	Title       string
 	OwnerUserID *uuid.UUID
 	Status      string
@@ -408,6 +408,7 @@ type GetFollowupRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	CompletedAt *time.Time
+	FindingID   *uuid.UUID
 }
 
 func (q *Queries) GetFollowup(ctx context.Context, arg GetFollowupParams) (GetFollowupRow, error) {
@@ -426,6 +427,7 @@ func (q *Queries) GetFollowup(ctx context.Context, arg GetFollowupParams) (GetFo
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CompletedAt,
+		&i.FindingID,
 	)
 	return i, err
 }
@@ -902,7 +904,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 type InsertFollowupParams struct {
 	ID          uuid.UUID
 	TenantID    uuid.UUID
-	IncidentID  uuid.UUID
+	IncidentID  *uuid.UUID
 	Title       string
 	OwnerUserID *uuid.UUID
 	DueOn       pgtype.Date
@@ -1331,18 +1333,18 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 }
 
 const listFollowups = `-- name: ListFollowups :many
-SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at
+SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
 FROM incident_followups WHERE tenant_id = $1 AND incident_id = $2 ORDER BY created_at, id
 `
 
 type ListFollowupsParams struct {
 	TenantID   uuid.UUID
-	IncidentID uuid.UUID
+	IncidentID *uuid.UUID
 }
 
 type ListFollowupsRow struct {
 	ID          uuid.UUID
-	IncidentID  uuid.UUID
+	IncidentID  *uuid.UUID
 	Title       string
 	OwnerUserID *uuid.UUID
 	Status      string
@@ -1353,6 +1355,7 @@ type ListFollowupsRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	CompletedAt *time.Time
+	FindingID   *uuid.UUID
 }
 
 func (q *Queries) ListFollowups(ctx context.Context, arg ListFollowupsParams) ([]ListFollowupsRow, error) {
@@ -1377,6 +1380,7 @@ func (q *Queries) ListFollowups(ctx context.Context, arg ListFollowupsParams) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.CompletedAt,
+			&i.FindingID,
 		); err != nil {
 			return nil, err
 		}

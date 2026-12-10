@@ -2,7 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { errorMeta } from "../../api/client";
-import { getManagedIncident, getSecurityFinding, incidentKeys } from "../../api/endpoints";
+import {
+  createFindingFollowup,
+  getManagedIncident,
+  getSecurityFinding,
+  incidentKeys,
+  listFindingFollowups,
+  updateFindingFollowup,
+} from "../../api/endpoints";
+import { useToast } from "../../components/Toasts";
 import { Badge, Button, ErrorState, Loading, Skeleton } from "../../components/ui";
 import { formatAgo, formatDateTime } from "../../lib/format";
 import {
@@ -19,6 +27,7 @@ import { usePermissions } from "../../lib/permissions";
 import { useProjectScope } from "../../lib/useProjectScope";
 import { Markdown } from "../../lib/markdown";
 import { useNow } from "../../lib/useNow";
+import { FollowupsPanel } from "./IncidentFollowups";
 import { FindingForm, FindingSeverity } from "./SecurityFindings";
 import { FeatureUnavailable, useIncidentFeature, usePeople } from "./shared";
 
@@ -39,6 +48,7 @@ function Details() {
   });
   const f = finding.data;
   const people = usePeople(f?.projectId ?? null, "security");
+  const toast = useToast();
   const linked = useQuery({
     queryKey: incidentKeys.one(f?.incidentId ?? ""),
     queryFn: () => getManagedIncident(f!.incidentId!),
@@ -173,6 +183,24 @@ function Details() {
           <p className="text-muted-foreground">No description.</p>
         )}
       </section>
+
+      <div className="max-w-[720px]">
+        <FollowupsPanel
+          scope={{
+            key: incidentKeys.findingFollowups(f.id),
+            list: () => listFindingFollowups(f.id),
+            create: (body) => createFindingFollowup(f.id, body),
+            update: (id, body) => updateFindingFollowup(f.id, id, body),
+            canUpdate: canManage,
+            nameOf: people.nameOf,
+            // Only somebody who may change findings can own a follow-up (the server refuses others).
+            people: people.people.filter(
+              (p) => !p.role || p.role === "owner" || p.role === "maintainer",
+            ),
+            fail: (err, what) => toast(`${what} ${incidentErrorMessage(err)}`),
+          }}
+        />
+      </div>
     </article>
   );
 }

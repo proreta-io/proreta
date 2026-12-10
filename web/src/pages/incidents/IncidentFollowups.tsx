@@ -6,6 +6,8 @@ import {
   incidentKeys,
   listIncidentFollowups,
   updateIncidentFollowup,
+  type IncidentFollowupCreate,
+  type IncidentFollowupList,
   type IncidentFollowup,
   type IncidentFollowupStatus,
   type IncidentFollowupUpdate,
@@ -49,15 +51,43 @@ function serverErrors(err: unknown): Errors | null {
   };
 }
 
-/** Follow-up actions: never deleted, a dropped one is "not doing". */
+/** What a follow-ups panel needs of its owner: an incident or a security finding. */
+export interface FollowupScope {
+  /** Query key of the list. */
+  key: readonly unknown[];
+  /** Also refreshed after a change (the incident's timeline). */
+  alsoRefresh?: readonly unknown[];
+  list: () => Promise<IncidentFollowupList>;
+  create: (body: IncidentFollowupCreate) => Promise<IncidentFollowup>;
+  update: (id: string, body: IncidentFollowupUpdate) => Promise<IncidentFollowup>;
+  canUpdate: boolean;
+  nameOf: (userId: string | null | undefined) => string;
+  people: { userId: string; name: string }[];
+  fail: (err: unknown, what: string) => void;
+}
+
+/** Follow-up actions of an incident: never deleted, a dropped one is "not doing". */
 export default function IncidentFollowups({ ctx }: { ctx: IncidentContext }) {
-  const { incident: i, canUpdate, nameOf } = ctx;
+  const i = ctx.incident.id;
+  return (
+    <FollowupsPanel
+      scope={{
+        key: incidentKeys.followups(i),
+        alsoRefresh: incidentKeys.events(i),
+        list: () => listIncidentFollowups(i),
+        create: (body) => createIncidentFollowup(i, body),
+        update: (id, body) => updateIncidentFollowup(i, id, body),
+        ...ctx,
+      }}
+    />
+  );
+}
+
+export function FollowupsPanel({ scope }: { scope: FollowupScope }) {
+  const { canUpdate, nameOf } = scope;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const followups = useQuery({
-    queryKey: incidentKeys.followups(i.id),
-    queryFn: () => listIncidentFollowups(i.id),
-  });
+  const followups = useQuery({ queryKey: scope.key, queryFn: scope.list });
   const items = followups.data?.items ?? [];
 
   return (
@@ -88,12 +118,12 @@ export default function IncidentFollowups({ ctx }: { ctx: IncidentContext }) {
           {items.map((f) =>
             editing === f.id ? (
               <li key={f.id} className="py-3">
-                <FollowupForm ctx={ctx} followup={f} onDone={() => setEditing(null)} />
+                <FollowupForm scope={scope} followup={f} onDone={() => setEditing(null)} />
               </li>
             ) : (
               <FollowupRow
                 key={f.id}
-                ctx={ctx}
+                scope={scope}
                 followup={f}
                 ownerName={f.ownerUserId ? nameOf(f.ownerUserId) : null}
                 onEdit={canUpdate ? () => setEditing(f.id) : undefined}
@@ -102,18 +132,18 @@ export default function IncidentFollowups({ ctx }: { ctx: IncidentContext }) {
           )}
         </ul>
       )}
-      {adding && <FollowupForm ctx={ctx} onDone={() => setAdding(false)} />}
+      {adding && <FollowupForm scope={scope} onDone={() => setAdding(false)} />}
     </section>
   );
 }
 
 function FollowupRow({
-  ctx,
+  scope,
   followup: f,
   ownerName,
   onEdit,
 }: {
-  ctx: IncidentContext;
+  scope: FollowupScope;
   followup: IncidentFollowup;
   ownerName: string | null;
   onEdit?: () => void;
@@ -121,13 +151,13 @@ function FollowupRow({
   const queryClient = useQueryClient();
   const toast = useToast();
   const setStatus = useMutation({
-    mutationFn: (status: IncidentFollowupStatus) =>
-      updateIncidentFollowup(ctx.incident.id, f.id, { status }),
+    mutationFn: (status: IncidentFollowupStatus) => scope.update(f.id, { status }),
     onSuccess: (saved) => {
-      void queryClient.invalidateQueries({ queryKey: incidentKeys.followups(ctx.incident.id) });
+      void queryClient.invalidateQueries({ queryKey: scope.key });
+      if (scope.alsoRefresh) void queryClient.invalidateQueries({ queryKey: scope.alsoRefresh });
       toast(`“${saved.title}” is ${FOLLOWUP_STATUS_LABELS[saved.status].toLowerCase()}`);
     },
-    onError: (err) => ctx.fail(err, "Could not change the follow-up."),
+    onError: (err) => scope.fail(err, "Could not change the follow-up."),
   });
   const href = f.externalUrl ? safeHref(f.externalUrl) : null;
   const done = f.status !== "outstanding";
@@ -191,15 +221,15 @@ function FollowupRow({
 }
 
 function FollowupForm({
-  ctx,
+  scope,
   followup,
   onDone,
 }: {
-  ctx: IncidentContext;
+  scope: FollowupScope;
   followup?: IncidentFollowup;
   onDone: () => void;
 }) {
-  const { incident: i, people } = ctx;
+  const { people } = scope;
   const queryClient = useQueryClient();
   const toast = useToast();
   const [values, setValues] = useState<Values>({
@@ -217,7 +247,7 @@ function FollowupForm({
   const save = useMutation({
     mutationFn: async () => {
       if (!followup) {
-        return createIncidentFollowup(i.id, {
+        return scope.create({
           title: values.title.trim(),
           ...(values.owner ? { ownerUserId: values.owner } : {}),
           ...(values.dueOn ? { dueOn: values.dueOn } : {}),
@@ -227,7 +257,7 @@ function FollowupForm({
       const clear: NonNullable<IncidentFollowupUpdate["clear"]> = [];
       if (!values.owner && followup.ownerUserId) clear.push("ownerUserId");
       if (!values.dueOn && followup.dueOn) clear.push("dueOn");
-      return updateIncidentFollowup(i.id, followup.id, {
+      return scope.update(followup.id, {
         title: values.title.trim(),
         ...(values.owner ? { ownerUserId: values.owner } : {}),
         ...(values.dueOn ? { dueOn: values.dueOn } : {}),
@@ -237,8 +267,8 @@ function FollowupForm({
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: incidentKeys.followups(i.id) });
-      void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
+      void queryClient.invalidateQueries({ queryKey: scope.key });
+      if (scope.alsoRefresh) void queryClient.invalidateQueries({ queryKey: scope.alsoRefresh });
       toast(followup ? "Follow-up saved" : "Follow-up added");
       onDone();
     },

@@ -206,6 +206,7 @@ const followups: S["IncidentFollowup"][] = [
   {
     id: "fu-1",
     incidentId: "inc-pay",
+    findingId: null,
     title: "Alert on the authorisation p95, not only on errors",
     ownerUserId: "u-yk",
     status: "outstanding",
@@ -220,6 +221,7 @@ const followups: S["IncidentFollowup"][] = [
   {
     id: "fu-2",
     incidentId: "inc-pay",
+    findingId: null,
     title: "Load test the pool size before the next release",
     ownerUserId: null,
     status: "not_doing",
@@ -320,6 +322,8 @@ const access = new Map<string, string[]>([["inc-sec", ["u-ext"]]]);
 
 const findings: S["SecurityFinding"][] = [
   {
+    openFollowups: 0,
+    overdueFollowups: 0,
     id: "sf-1",
     projectId: "p-pay",
     number: 7,
@@ -340,6 +344,8 @@ const findings: S["SecurityFinding"][] = [
     version: 2,
   },
   {
+    openFollowups: 0,
+    overdueFollowups: 0,
     id: "sf-2",
     projectId: "p-pay",
     number: 6,
@@ -360,6 +366,8 @@ const findings: S["SecurityFinding"][] = [
     version: 1,
   },
   {
+    openFollowups: 0,
+    overdueFollowups: 0,
     id: "sf-3",
     projectId: "p-int",
     number: 2,
@@ -737,6 +745,7 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         const f: S["IncidentFollowup"] = {
           id: nextId("fu"),
           incidentId: i.id,
+          findingId: null,
           title: String(body.title),
           ownerUserId: (body.ownerUserId as string | undefined) ?? null,
           status: (body.status as S["IncidentFollowupStatus"] | undefined) ?? "outstanding",
@@ -1051,6 +1060,8 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
           Math.max(0, ...findings.filter((f) => f.projectId === projectId).map((f) => f.number)) +
           1;
         const f: S["SecurityFinding"] = {
+          openFollowups: 0,
+          overdueFollowups: 0,
           id: nextId("sf"),
           projectId,
           number,

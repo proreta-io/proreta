@@ -169,7 +169,7 @@ incident_events.11 redacted_at timestamp with time zone
 incident_events.12 redacted_by uuid
 incident_followups.1 id uuid not null
 incident_followups.2 tenant_id uuid not null
-incident_followups.3 incident_id uuid not null
+incident_followups.3 incident_id uuid
 incident_followups.4 title text not null
 incident_followups.5 owner_user_id uuid
 incident_followups.6 status text not null default 'outstanding'::text
@@ -180,6 +180,7 @@ incident_followups.10 created_by uuid
 incident_followups.11 created_at timestamp with time zone not null default now()
 incident_followups.12 updated_at timestamp with time zone not null default now()
 incident_followups.13 completed_at timestamp with time zone
+incident_followups.14 finding_id uuid
 incident_monitors.1 tenant_id uuid not null
 incident_monitors.2 incident_id uuid not null
 incident_monitors.3 monitor_id uuid not null
@@ -645,9 +646,11 @@ incident_events incident_events_redacted_check CHECK (((redacted_at IS NULL) OR 
 incident_events incident_events_tenant_id_id_key UNIQUE (tenant_id, id)
 incident_followups incident_followups_completed_check CHECK (((status = 'completed'::text) = (completed_at IS NOT NULL)))
 incident_followups incident_followups_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id)
+incident_followups incident_followups_finding_fkey FOREIGN KEY (tenant_id, finding_id) REFERENCES security_findings(tenant_id, id)
 incident_followups incident_followups_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_followups incident_followups_notes_check CHECK ((char_length(notes) <= 4000))
 incident_followups incident_followups_owner_fkey FOREIGN KEY (owner_user_id) REFERENCES users(id)
+incident_followups incident_followups_parent_check CHECK ((num_nonnulls(incident_id, finding_id) = 1))
 incident_followups incident_followups_pkey PRIMARY KEY (id)
 incident_followups incident_followups_status_check CHECK ((status = ANY (ARRAY['outstanding'::text, 'completed'::text, 'not_doing'::text])))
 incident_followups incident_followups_tenant_id_id_key UNIQUE (tenant_id, id)
@@ -999,6 +1002,7 @@ CREATE INDEX incident_events_actor_idx ON public.incident_events USING btree (te
 CREATE INDEX incident_events_incident_idx ON public.incident_events USING btree (tenant_id, incident_id, at, id)
 CREATE UNIQUE INDEX incident_events_pkey ON public.incident_events USING btree (id)
 CREATE UNIQUE INDEX incident_events_tenant_id_id_key ON public.incident_events USING btree (tenant_id, id)
+CREATE INDEX incident_followups_finding_idx ON public.incident_followups USING btree (tenant_id, finding_id, created_at, id) WHERE (finding_id IS NOT NULL)
 CREATE INDEX incident_followups_incident_idx ON public.incident_followups USING btree (tenant_id, incident_id, created_at, id)
 CREATE UNIQUE INDEX incident_followups_pkey ON public.incident_followups USING btree (id)
 CREATE UNIQUE INDEX incident_followups_tenant_id_id_key ON public.incident_followups USING btree (tenant_id, id)

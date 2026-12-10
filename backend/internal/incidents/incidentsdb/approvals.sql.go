@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const approvalExists = `-- name: ApprovalExists :one
@@ -27,6 +28,24 @@ func (q *Queries) ApprovalExists(ctx context.Context, arg ApprovalExistsParams) 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const countFindingFollowups = `-- name: CountFindingFollowups :one
+
+SELECT count(*)::int FROM incident_followups WHERE tenant_id = $1 AND finding_id = $2
+`
+
+type CountFindingFollowupsParams struct {
+	TenantID  uuid.UUID
+	FindingID *uuid.UUID
+}
+
+// Follow-ups of a security finding -------------------------------------------------------------
+func (q *Queries) CountFindingFollowups(ctx context.Context, arg CountFindingFollowupsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countFindingFollowups, arg.TenantID, arg.FindingID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const decideApproval = `-- name: DecideApproval :one
@@ -56,6 +75,46 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 	var kind string
 	err := row.Scan(&kind)
 	return kind, err
+}
+
+const findingFollowupCounts = `-- name: FindingFollowupCounts :many
+SELECT finding_id::uuid AS finding_id, count(*)::int AS open,
+       count(*) FILTER (WHERE due_on < (now() AT TIME ZONE 'UTC')::date)::int AS overdue
+FROM incident_followups
+WHERE tenant_id = $1 AND finding_id = ANY($2::uuid[]) AND status = 'outstanding'
+GROUP BY finding_id
+`
+
+type FindingFollowupCountsParams struct {
+	TenantID   uuid.UUID
+	FindingIds []uuid.UUID
+}
+
+type FindingFollowupCountsRow struct {
+	FindingID uuid.UUID
+	Open      int32
+	Overdue   int32
+}
+
+// Outstanding follow-ups of the given findings, and how many are past their due day.
+func (q *Queries) FindingFollowupCounts(ctx context.Context, arg FindingFollowupCountsParams) ([]FindingFollowupCountsRow, error) {
+	rows, err := q.db.Query(ctx, findingFollowupCounts, arg.TenantID, arg.FindingIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindingFollowupCountsRow
+	for rows.Next() {
+		var i FindingFollowupCountsRow
+		if err := rows.Scan(&i.FindingID, &i.Open, &i.Overdue); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getFindingTemplateText = `-- name: GetFindingTemplateText :one
@@ -119,6 +178,38 @@ func (q *Queries) InsertApproval(ctx context.Context, arg InsertApprovalParams) 
 	return err
 }
 
+const insertFindingFollowup = `-- name: InsertFindingFollowup :exec
+INSERT INTO incident_followups (id, tenant_id, finding_id, title, owner_user_id, due_on, external_url, notes, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type InsertFindingFollowupParams struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	FindingID   *uuid.UUID
+	Title       string
+	OwnerUserID *uuid.UUID
+	DueOn       pgtype.Date
+	ExternalUrl *string
+	Notes       string
+	CreatedBy   *uuid.UUID
+}
+
+func (q *Queries) InsertFindingFollowup(ctx context.Context, arg InsertFindingFollowupParams) error {
+	_, err := q.db.Exec(ctx, insertFindingFollowup,
+		arg.ID,
+		arg.TenantID,
+		arg.FindingID,
+		arg.Title,
+		arg.OwnerUserID,
+		arg.DueOn,
+		arg.ExternalUrl,
+		arg.Notes,
+		arg.CreatedBy,
+	)
+	return err
+}
+
 const listApprovals = `-- name: ListApprovals :many
 SELECT a.id, a.kind, a.status, a.requested_from, a.note, a.requested_by,
        COALESCE(NULLIF(ru.display_name, ''), ru.email, '')::text AS requested_by_name, a.requested_at,
@@ -172,6 +263,66 @@ func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([
 			&i.DecidedByName,
 			&i.DecidedAt,
 			&i.DecisionNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFindingFollowups = `-- name: ListFindingFollowups :many
+SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
+FROM incident_followups WHERE tenant_id = $1 AND finding_id = $2 ORDER BY created_at, id
+`
+
+type ListFindingFollowupsParams struct {
+	TenantID  uuid.UUID
+	FindingID *uuid.UUID
+}
+
+type ListFindingFollowupsRow struct {
+	ID          uuid.UUID
+	IncidentID  *uuid.UUID
+	Title       string
+	OwnerUserID *uuid.UUID
+	Status      string
+	DueOn       pgtype.Date
+	ExternalUrl *string
+	Notes       string
+	CreatedBy   *uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	CompletedAt *time.Time
+	FindingID   *uuid.UUID
+}
+
+func (q *Queries) ListFindingFollowups(ctx context.Context, arg ListFindingFollowupsParams) ([]ListFindingFollowupsRow, error) {
+	rows, err := q.db.Query(ctx, listFindingFollowups, arg.TenantID, arg.FindingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFindingFollowupsRow
+	for rows.Next() {
+		var i ListFindingFollowupsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IncidentID,
+			&i.Title,
+			&i.OwnerUserID,
+			&i.Status,
+			&i.DueOn,
+			&i.ExternalUrl,
+			&i.Notes,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CompletedAt,
+			&i.FindingID,
 		); err != nil {
 			return nil, err
 		}

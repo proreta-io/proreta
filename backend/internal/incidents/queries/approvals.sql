@@ -57,3 +57,24 @@ ON CONFLICT (tenant_id) DO UPDATE SET finding_template = EXCLUDED.finding_templa
 
 -- name: ResetFindingTemplateText :exec
 UPDATE incident_settings SET finding_template = NULL, updated_by = @updated_by, updated_at = now() WHERE tenant_id = @tenant_id;
+
+-- Follow-ups of a security finding -------------------------------------------------------------
+
+-- name: CountFindingFollowups :one
+SELECT count(*)::int FROM incident_followups WHERE tenant_id = @tenant_id AND finding_id = @finding_id;
+
+-- name: InsertFindingFollowup :exec
+INSERT INTO incident_followups (id, tenant_id, finding_id, title, owner_user_id, due_on, external_url, notes, created_by)
+VALUES (@id, @tenant_id, @finding_id, @title, @owner_user_id, @due_on, @external_url, @notes, @created_by);
+
+-- name: ListFindingFollowups :many
+SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
+FROM incident_followups WHERE tenant_id = @tenant_id AND finding_id = @finding_id ORDER BY created_at, id;
+
+-- name: FindingFollowupCounts :many
+-- Outstanding follow-ups of the given findings, and how many are past their due day.
+SELECT finding_id::uuid AS finding_id, count(*)::int AS open,
+       count(*) FILTER (WHERE due_on < (now() AT TIME ZONE 'UTC')::date)::int AS overdue
+FROM incident_followups
+WHERE tenant_id = @tenant_id AND finding_id = ANY(@finding_ids::uuid[]) AND status = 'outstanding'
+GROUP BY finding_id;

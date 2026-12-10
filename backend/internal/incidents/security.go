@@ -185,6 +185,8 @@ type Finding struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	Version        int
+	// OpenFollowups are the outstanding follow-ups, OverdueFollowups those past their due day.
+	OpenFollowups, OverdueFollowups int
 }
 
 // FindingInput creates a finding or, with Version, replaces its fields.
@@ -267,7 +269,7 @@ func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (
 			return err
 		}
 		if in.AssigneeUserID != nil {
-			if err := m.checkFindingPerson(ctx, q, a.TenantID, project, *in.AssigneeUserID); err != nil {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, project, *in.AssigneeUserID, "assigneeUserId"); err != nil {
 				return err
 			}
 		}
@@ -333,7 +335,7 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 			return err
 		}
 		if in.AssigneeUserID != nil && (cur.AssigneeUserID == nil || *cur.AssigneeUserID != *in.AssigneeUserID) {
-			if err := m.checkFindingPerson(ctx, q, a.TenantID, cur.ProjectID, *in.AssigneeUserID); err != nil {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, cur.ProjectID, *in.AssigneeUserID, "assigneeUserId"); err != nil {
 				return err
 			}
 		}
@@ -379,7 +381,7 @@ func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Acto
 		return Finding{}, err
 	}
 	if sees || canFinding(a, f, "security.read") || isUser(f.CreatedBy, a.UserID) || isUser(f.AssigneeUserID, a.UserID) {
-		return f, nil
+		return f, fillFollowupCounts(ctx, q, a.TenantID, []*Finding{&f})
 	}
 	return Finding{}, ErrNotFound
 }
@@ -419,11 +421,11 @@ func canFinding(a Actor, f Finding, p authz.Permission) bool {
 // checkFindingPerson checks a finding's assignee: somebody who may change the finding, so naming a
 // person never gives them more than their role does: a maintainer of its project, or for an
 // organization finding someone who works on organization security.
-func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, project *uuid.UUID, user uuid.UUID) error {
+func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, project *uuid.UUID, user uuid.UUID, field string) error {
 	if project == nil {
-		return m.checkPersonFor(ctx, q, tenantID, Incident{Source: SourceSecurity}, user, "assigneeUserId", true)
+		return m.checkPersonFor(ctx, q, tenantID, Incident{Source: SourceSecurity}, user, field, true)
 	}
-	if err := m.checkPerson(ctx, q, tenantID, *project, user, "assigneeUserId", false); err != nil {
+	if err := m.checkPerson(ctx, q, tenantID, *project, user, field, false); err != nil {
 		return err
 	}
 	ok, err := q.UserManagesProjectSecurity(ctx, incidentsdb.UserManagesProjectSecurityParams{TenantID: tenantID, UserID: user, ProjectID: *project})
@@ -432,7 +434,7 @@ func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries
 	}
 	if !ok {
 		verr := &validation.Error{}
-		verr.Add("assigneeUserId", "may not change security findings in the project")
+		verr.Add(field, "may not change security findings in the project")
 		return verr
 	}
 	return nil
@@ -492,7 +494,11 @@ func (m *Manager) ListFindings(ctx context.Context, a Actor, f FindingFilter) ([
 			}
 			out = append(out, f)
 		}
-		return nil
+		ptrs := make([]*Finding, len(out))
+		for i := range out {
+			ptrs[i] = &out[i]
+		}
+		return fillFollowupCounts(ctx, q, a.TenantID, ptrs)
 	})
 	if err != nil {
 		return nil, "", err
@@ -555,4 +561,27 @@ func (m *Manager) FindingStats(ctx context.Context, a Actor, project *uuid.UUID)
 		return nil
 	})
 	return out, err
+}
+
+// fillFollowupCounts sets the follow-up counts of findings with one query.
+func fillFollowupCounts(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, fs []*Finding) error {
+	if len(fs) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(fs))
+	for i, f := range fs {
+		ids[i] = f.ID
+	}
+	rows, err := q.FindingFollowupCounts(ctx, incidentsdb.FindingFollowupCountsParams{TenantID: tenantID, FindingIds: ids})
+	if err != nil {
+		return fmt.Errorf("incidents: follow-up counts: %w", err)
+	}
+	by := make(map[uuid.UUID]incidentsdb.FindingFollowupCountsRow, len(rows))
+	for _, r := range rows {
+		by[r.FindingID] = r
+	}
+	for _, f := range fs {
+		f.OpenFollowups, f.OverdueFollowups = int(by[f.ID].Open), int(by[f.ID].Overdue)
+	}
+	return nil
 }

@@ -478,6 +478,61 @@ func (s *server) UpdateIncidentFollowup(ctx context.Context, req gen.UpdateIncid
 	return gen.UpdateIncidentFollowup200JSONResponse(toFollowup(f)), nil
 }
 
+func (s *server) ListFindingFollowups(ctx context.Context, req gen.ListFindingFollowupsRequestObject) (gen.ListFindingFollowupsResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.incidents.ListFindingFollowups(ctx, a, req.FindingId)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]gen.IncidentFollowup, len(list))
+	for i, f := range list {
+		items[i] = toFollowup(f)
+	}
+	return gen.ListFindingFollowups200JSONResponse{Items: items}, nil
+}
+
+func (s *server) CreateFindingFollowup(ctx context.Context, req gen.CreateFindingFollowupRequestObject) (gen.CreateFindingFollowupResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	in := incidents.FollowupInput{Title: &b.Title, OwnerUserID: b.OwnerUserId, DueOn: dateOf(b.DueOn), ExternalURL: b.ExternalUrl, Notes: b.Notes}
+	f, err := s.incidents.AddFindingFollowup(ctx, a, req.FindingId, in)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreateFindingFollowup201JSONResponse(toFollowup(f)), nil
+}
+func (s *server) UpdateFindingFollowup(ctx context.Context, req gen.UpdateFindingFollowupRequestObject) (gen.UpdateFindingFollowupResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	in := incidents.FollowupInput{Title: b.Title, OwnerUserID: b.OwnerUserId, DueOn: dateOf(b.DueOn), ExternalURL: b.ExternalUrl, Notes: b.Notes}
+	if b.Status != nil {
+		v := string(*b.Status)
+		in.Status = &v
+	}
+	for _, c := range deref(b.Clear) {
+		switch c {
+		case gen.IncidentFollowupUpdateClearOwnerUserId:
+			in.ClearOwner = true
+		case gen.IncidentFollowupUpdateClearDueOn:
+			in.ClearDueOn = true
+		}
+	}
+	f, err := s.incidents.UpdateFindingFollowup(ctx, a, req.FindingId, req.FollowupId, in)
+	if err != nil {
+		return nil, err
+	}
+	return gen.UpdateFindingFollowup200JSONResponse(toFollowup(f)), nil
+}
+
 func (s *server) GetPostmortem(ctx context.Context, req gen.GetPostmortemRequestObject) (gen.GetPostmortemResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
@@ -943,7 +998,7 @@ func toIncidentEvent(e incidents.Event) gen.IncidentEvent {
 }
 
 func toFollowup(f incidents.Followup) gen.IncidentFollowup {
-	return gen.IncidentFollowup{Id: f.ID, IncidentId: f.IncidentID, Title: f.Title, OwnerUserId: f.OwnerUserID, Status: gen.IncidentFollowupStatus(f.Status),
+	return gen.IncidentFollowup{Id: f.ID, IncidentId: f.IncidentID, FindingId: f.FindingID, Title: f.Title, OwnerUserId: f.OwnerUserID, Status: gen.IncidentFollowupStatus(f.Status),
 		DueOn: toDate(f.DueOn), ExternalUrl: nonEmpty(f.ExternalURL), Notes: f.Notes, CreatedBy: f.CreatedBy, CreatedAt: f.CreatedAt,
 		UpdatedAt: f.UpdatedAt, CompletedAt: f.CompletedAt}
 }
@@ -963,7 +1018,8 @@ func toFinding(f incidents.Finding) gen.SecurityFinding {
 	return gen.SecurityFinding{Id: f.ID, ProjectId: f.ProjectID, Number: f.Number, Title: f.Title, Description: f.Description,
 		Severity: gen.SecurityFindingSeverity(f.Severity), CvssVector: nonEmpty(f.CVSSVector), CvssScore: f.CVSSScore,
 		Status: gen.SecurityFindingStatus(f.Status), Component: nonEmpty(f.Component), IncidentId: f.IncidentID, DueOn: toDate(f.DueOn),
-		ReportedBy: f.ReportedBy, CreatedBy: f.CreatedBy, AssigneeUserId: f.AssigneeUserID, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, Version: f.Version}
+		ReportedBy: f.ReportedBy, CreatedBy: f.CreatedBy, AssigneeUserId: f.AssigneeUserID, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, Version: f.Version,
+		OpenFollowups: f.OpenFollowups, OverdueFollowups: f.OverdueFollowups}
 }
 
 func durations(p50, p90 *time.Duration) gen.IncidentDurations {

@@ -36,7 +36,7 @@ var expectedMinimum = map[Role][]string{
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
 		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",
-		"getIncidentStats", "listIncidentPeople", "getIncidentTemplate", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
+		"getIncidentStats", "listFindingFollowups", "listIncidentPeople", "getIncidentTemplate", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
 	},
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
@@ -53,7 +53,7 @@ var expectedMinimum = map[Role][]string{
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
 		"createSpecula", "updateSpecula", "revokeSpecula",
 		"publishIncident", "unpublishIncident", "redactIncidentEvent", "listIncidentAccess", "grantIncidentAccess", "revokeIncidentAccess",
-		"createSecurityFinding", "updateSecurityFinding",
+		"createSecurityFinding", "updateSecurityFinding", "createFindingFollowup", "updateFindingFollowup",
 	},
 	Owner: {
 		"deleteProject", "deleteOrganization", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",

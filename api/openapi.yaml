@@ -6922,6 +6922,113 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/security-findings/{findingId}/followups:
+    parameters:
+      - $ref: "#/components/parameters/SecurityFindingId"
+    get:
+      operationId: listFindingFollowups
+      x-experimental: true
+      summary: The follow-ups of a security finding
+      description: Every follow-up of the finding (at most 100), oldest first.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The follow-ups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowupList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createFindingFollowup
+      x-experimental: true
+      summary: Add a follow-up to a finding
+      description: |
+        Adds a follow-up action (`security.manage`), at most 100 per finding (409
+        `urn:proreta:problem:incident-limit`). Same fields and rules as an incident's follow-up; the
+        owner must be someone who may change the finding.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentFollowupCreate"
+      responses:
+        "201":
+          description: The new follow-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/security-findings/{findingId}/followups/{followupId}:
+    parameters:
+      - $ref: "#/components/parameters/SecurityFindingId"
+      - $ref: "#/components/parameters/IncidentFollowupId"
+    patch:
+      operationId: updateFindingFollowup
+      x-experimental: true
+      summary: Edit a follow-up of a finding
+      description: Only the fields that are sent change (`security.manage`); `clear` removes the owner or the due day.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentFollowupUpdate"
+      responses:
+        "200":
+          description: The changed follow-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/security-findings/{findingId}:
     parameters:
       - $ref: "#/components/parameters/SecurityFindingId"
@@ -11017,7 +11124,8 @@ components:
     IncidentFollowup:
       type: object
       additionalProperties: false
-      required: [id, incidentId, title, ownerUserId, status, dueOn, externalUrl, notes, createdBy, createdAt, updatedAt, completedAt]
+      required: [id, incidentId, findingId, title, ownerUserId, status, dueOn, externalUrl, notes, createdBy, createdAt, updatedAt, completedAt]
+      description: A follow-up of an incident (`incidentId`) or of a security finding (`findingId`); one of them is null.
       properties:
         id:
           type: string
@@ -11025,6 +11133,11 @@ components:
         incidentId:
           type: string
           format: uuid
+          nullable: true
+        findingId:
+          type: string
+          format: uuid
+          nullable: true
         title:
           type: string
         ownerUserId:
@@ -11467,8 +11580,16 @@ components:
       type: object
       additionalProperties: false
       required: [id, projectId, number, title, description, severity, cvssVector, cvssScore, status, component, incidentId, dueOn, reportedBy,
-        createdBy, assigneeUserId, createdAt, updatedAt, version]
+        createdBy, assigneeUserId, createdAt, updatedAt, version, openFollowups, overdueFollowups]
       properties:
+        openFollowups:
+          type: integer
+          minimum: 0
+          description: Outstanding follow-ups of the finding
+        overdueFollowups:
+          type: integer
+          minimum: 0
+          description: Outstanding follow-ups past their due day
         id:
           type: string
           format: uuid

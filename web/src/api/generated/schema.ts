@@ -3817,6 +3817,60 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/security-findings/{findingId}/followups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The follow-ups of a security finding
+     * @description Every follow-up of the finding (at most 100), oldest first.
+     */
+    get: operations["listFindingFollowups"];
+    put?: never;
+    /**
+     * Add a follow-up to a finding
+     * @description Adds a follow-up action (`security.manage`), at most 100 per finding (409
+     *     `urn:proreta:problem:incident-limit`). Same fields and rules as an incident's follow-up; the
+     *     owner must be someone who may change the finding.
+     */
+    post: operations["createFindingFollowup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/security-findings/{findingId}/followups/{followupId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+        /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+        followupId: components["parameters"]["IncidentFollowupId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edit a follow-up of a finding
+     * @description Only the fields that are sent change (`security.manage`); `clear` removes the owner or the due day.
+     */
+    patch: operations["updateFindingFollowup"];
+    trace?: never;
+  };
   "/api/v1/security-findings/{findingId}": {
     parameters: {
       query?: never;
@@ -6026,11 +6080,14 @@ export interface components {
     };
     /** @enum {string} */
     IncidentFollowupStatus: "outstanding" | "completed" | "not_doing";
+    /** @description A follow-up of an incident (`incidentId`) or of a security finding (`findingId`); one of them is null. */
     IncidentFollowup: {
       /** Format: uuid */
       id: string;
       /** Format: uuid */
-      incidentId: string;
+      incidentId: string | null;
+      /** Format: uuid */
+      findingId: string | null;
       title: string;
       /** Format: uuid */
       ownerUserId: string | null;
@@ -6267,6 +6324,10 @@ export interface components {
       oldestOpenSeconds: number | null;
     };
     SecurityFinding: {
+      /** @description Outstanding follow-ups of the finding */
+      openFollowups: number;
+      /** @description Outstanding follow-ups past their due day */
+      overdueFollowups: number;
       /** Format: uuid */
       id: string;
       /**
@@ -12582,6 +12643,109 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listFindingFollowups: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The follow-ups */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentFollowupList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createFindingFollowup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentFollowupCreate"];
+      };
+    };
+    responses: {
+      /** @description The new follow-up */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentFollowup"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  updateFindingFollowup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+        /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+        followupId: components["parameters"]["IncidentFollowupId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentFollowupUpdate"];
+      };
+    };
+    responses: {
+      /** @description The changed follow-up */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentFollowup"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

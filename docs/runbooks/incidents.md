@@ -106,6 +106,10 @@ The description of a security finding is Markdown too (up to 100 000 characters,
 
 An owner or maintainer may replace the text a new incident's summary starts from under Settings, Incident template (`PUT /api/v1/incident-template`, Markdown, empty goes back to the built-in one). The Open incident form fills the empty summary with it, and the person edits it from there. The built-in template has sections for what happened, impact, detection, timeline, mitigation, root cause, action items and a closing checklist.
 
+### Follow-ups of a finding
+
+A security finding has follow-ups like an incident does: a title, an owner, a due day, an optional ticket link and a status (`outstanding`, `completed`, `not_doing`); they are never deleted (`/api/v1/security-findings/{id}/followups`). Whoever may read the finding sees them; whoever may change the finding (maintainer or owner of its project, or organization security work for an organization finding) adds and edits them, and the owner of a follow-up must be such a person. The register shows the number of outstanding follow-ups of each finding and how many of them are past their due day. Changes are written to the audit log as `security.finding_followup_added` and `security.finding_followup_changed`.
+
 ### Finding template
 
 A new security finding's description starts from a built-in template (summary, root cause, impact, reproduction, severity, recommended fix, status and next steps). An owner or maintainer may replace it under Settings, Finding template (`PUT /api/v1/finding-template`, Markdown, empty goes back to the built-in one). It is only a starting text of the add-finding form.

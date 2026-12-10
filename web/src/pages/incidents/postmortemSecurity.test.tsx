@@ -5,6 +5,7 @@ import {
   base,
   deadline,
   finding,
+  followup,
   incident,
   incidentProblem,
   postmortem,
@@ -588,6 +589,42 @@ describe("security findings register", () => {
       "href",
       "/security-findings/sf1",
     );
+  });
+
+  it("lists and adds follow-ups of a finding, and counts them in the register", async () => {
+    let items = [followup({ id: "f9", incidentId: null, findingId: "sf1", title: "Patch it" })];
+    const mock = mockApi({
+      ...register(),
+      "GET /api/v1/security-findings": () =>
+        json({
+          items: [finding({ openFollowups: 2, overdueFollowups: 1 })],
+          nextCursor: null,
+        }),
+      "GET /api/v1/security-findings/sf1": () => json(finding()),
+      "GET /api/v1/security-findings/sf1/followups": () => json({ items }),
+      "POST /api/v1/security-findings/sf1/followups": () => {
+        items = [
+          ...items,
+          followup({ id: "f10", incidentId: null, findingId: "sf1", title: "Rotate keys" }),
+        ];
+        return json(items[1]!, 201);
+      },
+    });
+    const { unmount } = renderApp("/security-findings");
+    const row = await screen.findByRole("row", { name: /FND-6/ });
+    expect(within(row).getByText("2 open")).toBeInTheDocument();
+    expect(within(row).getByText("1 overdue")).toBeInTheDocument();
+    unmount();
+
+    renderApp("/security-findings/sf1");
+    expect(await screen.findByText("Patch it")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add follow-up" }));
+    await userEvent.type(screen.getByLabelText("What needs doing"), "Rotate keys");
+    await userEvent.click(screen.getByRole("button", { name: "Add follow-up", hidden: false }));
+    expect(await screen.findByText("Rotate keys")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/security-findings/sf1/followups"))[0]!.body).toEqual({
+      title: "Rotate keys",
+    });
   });
 
   it("opens a finding in full and edits it from there", async () => {

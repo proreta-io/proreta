@@ -109,6 +109,7 @@ export const event = (over: Partial<IncidentEvent> = {}): IncidentEvent => ({
 export const followup = (over: Partial<IncidentFollowup> = {}): IncidentFollowup => ({
   id: "f1",
   incidentId: "i1",
+  findingId: null,
   title: "Alert on the p95",
   ownerUserId: "u2",
   status: "outstanding",
@@ -152,6 +153,8 @@ export const deadline = (over: Partial<IncidentDeadline> = {}): IncidentDeadline
 });
 
 export const finding = (over: Partial<SecurityFinding> = {}): SecurityFinding => ({
+  openFollowups: 0,
+  overdueFollowups: 0,
   id: "sf1",
   projectId: "p1",
   number: 6,

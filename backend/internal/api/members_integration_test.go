@@ -201,6 +201,9 @@ var roleCalls = map[string]struct {
 	"createSecurityFinding":      {authz.Maintainer, http.MethodPost, "/api/v1/security-findings", `{"projectId":"0192b9c4-7c5e-7000-8000-0000000000aa","title":"x","severity":"low"}`},
 	"getSecurityFinding":         {authz.Viewer, http.MethodGet, "/api/v1/security-findings/{id}", ""},
 	"updateSecurityFinding":      {authz.Maintainer, http.MethodPatch, "/api/v1/security-findings/{id}", `{"version":1}`},
+	"listFindingFollowups":       {authz.Viewer, http.MethodGet, "/api/v1/security-findings/{id}/followups", ""},
+	"createFindingFollowup":      {authz.Maintainer, http.MethodPost, "/api/v1/security-findings/{id}/followups", `{"title":"x"}`},
+	"updateFindingFollowup":      {authz.Maintainer, http.MethodPatch, "/api/v1/security-findings/{id}/followups/{domainId}", `{"title":"x"}`},
 	// Sign-in methods and domains. The owner's domain claim ends in 403
 	// domain-not-verified (no Google identity), which is not a role refusal.
 	"listIdentities":   {authz.Viewer, http.MethodGet, "/api/v1/auth/identities", ""},

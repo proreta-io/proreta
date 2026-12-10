@@ -309,7 +309,7 @@ INSERT INTO incident_followups (id, tenant_id, incident_id, title, owner_user_id
 VALUES (@id, @tenant_id, @incident_id, @title, @owner_user_id, @due_on, @external_url, @notes, @created_by);
 
 -- name: GetFollowup :one
-SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at
+SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
 FROM incident_followups WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: UpdateFollowup :exec
@@ -319,7 +319,7 @@ SET title = @title, owner_user_id = @owner_user_id, status = @status, due_on = @
 WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListFollowups :many
-SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at
+SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
 FROM incident_followups WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY created_at, id;
 
 -- Postmortems ------------------------------------------------------------------------------------

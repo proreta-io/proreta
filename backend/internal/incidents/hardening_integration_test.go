@@ -427,3 +427,48 @@ func TestIntegrationFindingAssigneeReads(t *testing.T) {
 		t.Fatal("assignee changed it")
 	}
 }
+
+// A finding has follow-ups: only people who may change it add them, the owner must be one of them,
+// and the register counts the outstanding and overdue ones.
+func TestIntegrationFindingFollowups(t *testing.T) {
+	f := newMgr(t, "incfindingfollow")
+	owner := f.actor(f.owner)
+	fnd, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "RCE", Severity: "critical"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	title, past := "Patch the parser", time.Now().UTC().AddDate(0, 0, -2)
+	if _, err := f.m.AddFindingFollowup(f.ctx, f.actor(f.member), fnd.ID, incidents.FollowupInput{Title: &title}); err == nil {
+		t.Fatal("a member added a follow-up")
+	}
+	if _, err := f.m.AddFindingFollowup(f.ctx, owner, fnd.ID, incidents.FollowupInput{Title: &title, OwnerUserID: &f.member}); err == nil || !strings.Contains(err.Error(), "ownerUserId") {
+		t.Fatalf("a member was named owner: %v", err)
+	}
+	fu, err := f.m.AddFindingFollowup(f.ctx, owner, fnd.ID, incidents.FollowupInput{Title: &title, OwnerUserID: &f.maintainer, DueOn: &past})
+	if err != nil || fu.FindingID == nil || fu.IncidentID != nil {
+		t.Fatalf("add: %+v %v", fu, err)
+	}
+	got, err := f.m.GetFinding(f.ctx, owner, fnd.ID)
+	if err != nil || got.OpenFollowups != 1 || got.OverdueFollowups != 1 {
+		t.Fatalf("counts: %+v %v", got, err)
+	}
+	done := incidents.FollowupCompleted
+	if _, err := f.m.UpdateFindingFollowup(f.ctx, owner, fnd.ID, fu.ID, incidents.FollowupInput{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.m.GetFinding(f.ctx, owner, fnd.ID); got.OpenFollowups != 0 || got.OverdueFollowups != 0 {
+		t.Fatalf("counts after completing: %+v", got)
+	}
+	// A follow-up of another finding or of an incident cannot be reached through this one.
+	other, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "Other", Severity: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.UpdateFindingFollowup(f.ctx, owner, other.ID, fu.ID, incidents.FollowupInput{Status: &done}); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("foreign follow-up: %v", err)
+	}
+	list, err := f.m.ListFindingFollowups(f.ctx, owner, fnd.ID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+}

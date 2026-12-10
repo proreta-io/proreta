@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
@@ -26,8 +27,10 @@ const (
 
 // Followup is an action item of an incident.
 type Followup struct {
-	ID          uuid.UUID
-	IncidentID  uuid.UUID
+	ID uuid.UUID
+	// IncidentID or FindingID is set, never both.
+	IncidentID  *uuid.UUID
+	FindingID   *uuid.UUID
 	Title       string
 	OwnerUserID *uuid.UUID
 	Status      string
@@ -115,7 +118,7 @@ func (m *Manager) AddFollowup(ctx context.Context, a Actor, incidentID uuid.UUID
 				return err
 			}
 		}
-		n, err := q.CountFollowups(ctx, incidentsdb.CountFollowupsParams{TenantID: a.TenantID, IncidentID: incidentID})
+		n, err := q.CountFollowups(ctx, incidentsdb.CountFollowupsParams{TenantID: a.TenantID, IncidentID: &incidentID})
 		if err != nil {
 			return fmt.Errorf("incidents: follow-ups: %w", err)
 		}
@@ -124,7 +127,7 @@ func (m *Manager) AddFollowup(ctx context.Context, a Actor, incidentID uuid.UUID
 		}
 		id, user := uuidv7.New(), a.UserID
 		if err := q.InsertFollowup(ctx, incidentsdb.InsertFollowupParams{
-			ID: id, TenantID: a.TenantID, IncidentID: incidentID, Title: strings.TrimSpace(f.Title), OwnerUserID: f.OwnerUserID,
+			ID: id, TenantID: a.TenantID, IncidentID: &incidentID, Title: strings.TrimSpace(f.Title), OwnerUserID: f.OwnerUserID,
 			DueOn: toDate(f.DueOn), ExternalUrl: nonEmpty(f.ExternalURL), Notes: f.Notes, CreatedBy: &user,
 		}); err != nil {
 			return fmt.Errorf("incidents: add follow-up: %w", err)
@@ -154,7 +157,7 @@ func (m *Manager) UpdateFollowup(ctx context.Context, a Actor, incidentID, id uu
 		if err != nil {
 			return err
 		}
-		if f.IncidentID != incidentID {
+		if f.IncidentID == nil || *f.IncidentID != incidentID {
 			return ErrNotFound
 		}
 		before := f
@@ -203,7 +206,7 @@ func (m *Manager) ListFollowups(ctx context.Context, a Actor, incidentID uuid.UU
 		if _, err := m.load(ctx, q, a, incidentID, false); err != nil {
 			return err
 		}
-		rows, err := q.ListFollowups(ctx, incidentsdb.ListFollowupsParams{TenantID: a.TenantID, IncidentID: incidentID})
+		rows, err := q.ListFollowups(ctx, incidentsdb.ListFollowupsParams{TenantID: a.TenantID, IncidentID: &incidentID})
 		if err != nil {
 			return fmt.Errorf("incidents: follow-ups: %w", err)
 		}
@@ -228,7 +231,7 @@ func getFollowup(ctx context.Context, q *incidentsdb.Queries, tenantID, id uuid.
 }
 
 func followupFrom(r incidentsdb.GetFollowupRow) Followup {
-	return Followup{ID: r.ID, IncidentID: r.IncidentID, Title: r.Title, OwnerUserID: r.OwnerUserID, Status: r.Status, DueOn: fromDate(r.DueOn),
+	return Followup{ID: r.ID, IncidentID: r.IncidentID, FindingID: r.FindingID, Title: r.Title, OwnerUserID: r.OwnerUserID, Status: r.Status, DueOn: fromDate(r.DueOn),
 		ExternalURL: deref(r.ExternalUrl), Notes: r.Notes, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, CompletedAt: r.CompletedAt}
 }
 
@@ -250,4 +253,131 @@ func fromDate(d pgtype.Date) *time.Time {
 	}
 	t := day(d.Time)
 	return &t
+}
+
+// AddFindingFollowup adds an action item to a security finding (security.manage, at most MaxFollowups).
+func (m *Manager) AddFindingFollowup(ctx context.Context, a Actor, findingID uuid.UUID, in FollowupInput) (Followup, error) {
+	f := Followup{Status: FollowupOutstanding}
+	in.Status = nil
+	in.apply(&f)
+	verr := &validation.Error{}
+	validateFollowup(verr, f)
+	if err := verr.Err(); err != nil {
+		return Followup{}, err
+	}
+	var out Followup
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.manageableFinding(ctx, q, a, findingID)
+		if err != nil {
+			return err
+		}
+		if f.OwnerUserID != nil {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, cur.ProjectID, *f.OwnerUserID, "ownerUserId"); err != nil {
+				return err
+			}
+		}
+		n, err := q.CountFindingFollowups(ctx, incidentsdb.CountFindingFollowupsParams{TenantID: a.TenantID, FindingID: &findingID})
+		if err != nil {
+			return fmt.Errorf("incidents: follow-ups: %w", err)
+		}
+		if n >= MaxFollowups {
+			return fmt.Errorf("%w: at most %d follow-ups per finding", ErrLimit, MaxFollowups)
+		}
+		id, user := uuidv7.New(), a.UserID
+		if err := q.InsertFindingFollowup(ctx, incidentsdb.InsertFindingFollowupParams{
+			ID: id, TenantID: a.TenantID, FindingID: &findingID, Title: strings.TrimSpace(f.Title), OwnerUserID: f.OwnerUserID,
+			DueOn: toDate(f.DueOn), ExternalUrl: nonEmpty(f.ExternalURL), Notes: f.Notes, CreatedBy: &user,
+		}); err != nil {
+			return fmt.Errorf("incidents: add follow-up: %w", err)
+		}
+		if err := m.audit(ctx, tx, a, "security.finding_followup_added", "security_finding", findingID, map[string]any{"followupId": id.String()}); err != nil {
+			return err
+		}
+		out, err = getFollowup(ctx, q, a.TenantID, id)
+		return err
+	})
+	return out, err
+}
+
+// UpdateFindingFollowup changes an action item of a finding; completed records completed_at.
+func (m *Manager) UpdateFindingFollowup(ctx context.Context, a Actor, findingID, id uuid.UUID, in FollowupInput) (Followup, error) {
+	var out Followup
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.manageableFinding(ctx, q, a, findingID)
+		if err != nil {
+			return err
+		}
+		f, err := getFollowup(ctx, q, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if f.FindingID == nil || *f.FindingID != findingID {
+			return ErrNotFound
+		}
+		before := f
+		in.apply(&f)
+		verr := &validation.Error{}
+		validateFollowup(verr, f)
+		if err := verr.Err(); err != nil {
+			return err
+		}
+		if f.OwnerUserID != nil && !isUser(before.OwnerUserID, *f.OwnerUserID) {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, cur.ProjectID, *f.OwnerUserID, "ownerUserId"); err != nil {
+				return err
+			}
+		}
+		completed := f.CompletedAt
+		switch {
+		case f.Status == FollowupCompleted && completed == nil:
+			now := m.now()
+			completed = &now
+		case f.Status != FollowupCompleted:
+			completed = nil
+		}
+		if err := q.UpdateFollowup(ctx, incidentsdb.UpdateFollowupParams{
+			Title: strings.TrimSpace(f.Title), OwnerUserID: f.OwnerUserID, Status: f.Status, DueOn: toDate(f.DueOn),
+			ExternalUrl: nonEmpty(f.ExternalURL), Notes: f.Notes, CompletedAt: completed, TenantID: a.TenantID, ID: id,
+		}); err != nil {
+			return fmt.Errorf("incidents: update follow-up: %w", err)
+		}
+		if err := m.audit(ctx, tx, a, "security.finding_followup_changed", "security_finding", findingID,
+			map[string]any{"followupId": id.String(), "status": f.Status}); err != nil {
+			return err
+		}
+		out, err = getFollowup(ctx, q, a.TenantID, id)
+		return err
+	})
+	return out, err
+}
+
+// ListFindingFollowups returns the action items of a finding the actor may read, oldest first.
+func (m *Manager) ListFindingFollowups(ctx context.Context, a Actor, findingID uuid.UUID) ([]Followup, error) {
+	var out []Followup
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		if _, err := m.findingFor(ctx, q, a, findingID); err != nil {
+			return err
+		}
+		rows, err := q.ListFindingFollowups(ctx, incidentsdb.ListFindingFollowupsParams{TenantID: a.TenantID, FindingID: &findingID})
+		if err != nil {
+			return fmt.Errorf("incidents: follow-ups: %w", err)
+		}
+		out = make([]Followup, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, followupFrom(incidentsdb.GetFollowupRow(r)))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// manageableFinding loads a finding the actor may read and change.
+func (m *Manager) manageableFinding(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID) (Finding, error) {
+	cur, err := m.findingFor(ctx, q, a, id)
+	if err != nil {
+		return Finding{}, err
+	}
+	if !canFinding(a, cur, "security.manage") {
+		return Finding{}, authz.ErrProjectForbidden
+	}
+	return cur, nil
 }

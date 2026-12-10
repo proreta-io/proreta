@@ -1006,6 +1006,7 @@ export type IncidentEvent = Schemas["IncidentEvent"];
 export type IncidentEventCreate = Schemas["IncidentEventCreate"];
 export type IncidentStatusChange = Schemas["IncidentStatusChange"];
 export type IncidentFollowup = Schemas["IncidentFollowup"];
+export type IncidentFollowupList = Schemas["IncidentFollowupList"];
 export type IncidentFollowupStatus = Schemas["IncidentFollowupStatus"];
 export type IncidentFollowupCreate = Schemas["IncidentFollowupCreate"];
 export type IncidentFollowupUpdate = Schemas["IncidentFollowupUpdate"];
@@ -1044,6 +1045,7 @@ export const incidentKeys = {
   one: (id: string) => ["incidents", id] as const,
   events: (id: string) => ["incidents", id, "events"] as const,
   followups: (id: string) => ["incidents", id, "followups"] as const,
+  findingFollowups: (id: string) => ["security-findings", id, "followups"] as const,
   postmortem: (id: string) => ["incidents", id, "postmortem"] as const,
   deadlines: (id: string) => ["incidents", id, "deadlines"] as const,
   access: (id: string) => ["incidents", id, "access"] as const,
@@ -1222,6 +1224,33 @@ export const updateIncidentFollowup = (
   unwrap(
     client.PATCH("/api/v1/incidents/{incidentId}/followups/{followupId}", {
       params: { path: { incidentId, followupId } },
+      body,
+    }),
+  );
+
+export const listFindingFollowups = (findingId: string) =>
+  unwrap(
+    client.GET("/api/v1/security-findings/{findingId}/followups", {
+      params: { path: { findingId } },
+    }),
+  );
+
+export const createFindingFollowup = (findingId: string, body: IncidentFollowupCreate) =>
+  unwrap(
+    client.POST("/api/v1/security-findings/{findingId}/followups", {
+      params: { path: { findingId } },
+      body,
+    }),
+  );
+
+export const updateFindingFollowup = (
+  findingId: string,
+  followupId: string,
+  body: IncidentFollowupUpdate,
+) =>
+  unwrap(
+    client.PATCH("/api/v1/security-findings/{findingId}/followups/{followupId}", {
+      params: { path: { findingId, followupId } },
       body,
     }),
   );
