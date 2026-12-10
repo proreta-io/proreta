@@ -417,7 +417,7 @@ func canFinding(a Actor, f Finding, p authz.Permission) bool {
 // checkFindingPerson checks a finding's assignee: a member of its project, or for an organization
 // finding someone who works on organization security.
 func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, project *uuid.UUID, user uuid.UUID) error {
-	return m.checkPersonFor(ctx, q, tenantID, Incident{ProjectID: project, Source: SourceSecurity}, user, "assigneeUserId")
+	return m.checkPersonFor(ctx, q, tenantID, Incident{ProjectID: project, Source: SourceSecurity}, user, "assigneeUserId", false)
 }
 
 // checkFindingIncident requires a linked incident to be one the actor may see, in the same project;

@@ -333,6 +333,31 @@ describe("security findings register", () => {
     });
   });
 
+  it("links a finding of the organization to an organization incident", async () => {
+    const free = finding({ id: "sf9", number: 3, title: "Shared secret", projectId: null });
+    const mock = mockApi({
+      ...routes({ projectId: null, number: 1 }),
+      "GET /api/v1/security-findings": (req) =>
+        new URL(req.url).searchParams.get("incidentId")
+          ? json({ items: [], nextCursor: null })
+          : json({ items: [free], nextCursor: null }),
+      "PATCH /api/v1/security-findings/sf9": () => json({ ...free, incidentId: "i1" }),
+    });
+    renderApp("/incidents/i1");
+    const panel = (await screen.findByRole("heading", { name: "Linked findings" })).closest(
+      "section",
+    )!;
+    await userEvent.selectOptions(
+      await within(panel).findByRole("combobox", { name: "Link a finding" }),
+      "sf9",
+    );
+    await userEvent.click(within(panel).getByRole("button", { name: "Link" }));
+    expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf9"))[0]!.body).toEqual({
+      version: 2,
+      incidentId: "i1",
+    });
+  });
+
   it("lists findings with their severity, CVSS reference and linked incident", async () => {
     mockApi(register());
     renderApp("/security-findings");

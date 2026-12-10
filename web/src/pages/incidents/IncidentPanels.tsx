@@ -40,6 +40,7 @@ import {
   FINDING_STATUS_LABELS,
   IMPACT_LABELS,
   IMPACTS,
+  canManageFinding,
   incidentErrorMessage,
   isAutomatic,
   parseTags,
@@ -618,7 +619,10 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [choice, setChoice] = useState("");
-  const canLink = !!i.projectId && can.inProject(i.projectId, "security.manage");
+  // An organization incident links any finding the person manages (its project's or the organization's).
+  const canLink = i.projectId
+    ? can.inProject(i.projectId, "security.manage")
+    : can.anywhere("security.manage");
   const findings = useQuery({
     queryKey: incidentKeys.incidentFindings(i.id),
     queryFn: () => listSecurityFindings(undefined, undefined, undefined, i.id),
@@ -627,7 +631,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
     queryKey: [...incidentKeys.incidentFindings(i.id), "picker"],
     queryFn: () => listSecurityFindings(i.projectId ?? undefined, undefined),
     enabled: canLink,
-    select: (d) => d.items.filter((f) => f.incidentId === null),
+    select: (d) => d.items.filter((f) => f.incidentId === null && canManageFinding(can, f)),
   });
   const save = useMutation({
     mutationFn: ({ f, link }: { f: SecurityFinding; link: boolean }) =>

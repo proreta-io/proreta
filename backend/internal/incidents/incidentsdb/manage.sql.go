@@ -2299,3 +2299,27 @@ func (q *Queries) UserWorksOrgSecurity(ctx context.Context, arg UserWorksOrgSecu
 	err := row.Scan(&column_1)
 	return column_1, err
 }
+
+const userWorksProject = `-- name: UserWorksProject :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = $1 AND ms.user_id = $2::uuid AND ms.role IN ('owner', 'maintainer', 'member')
+    UNION ALL
+    SELECT 1 FROM project_members AS pm WHERE pm.tenant_id = $1 AND pm.user_id = $2::uuid AND pm.project_id = $3
+      AND pm.role IN ('owner', 'maintainer', 'member')
+)::boolean
+`
+
+type UserWorksProjectParams struct {
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Whether a person may change incidents in a project: a member or higher, by organization role or
+// by direct project role.
+func (q *Queries) UserWorksProject(ctx context.Context, arg UserWorksProjectParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userWorksProject, arg.TenantID, arg.UserID, arg.ProjectID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}

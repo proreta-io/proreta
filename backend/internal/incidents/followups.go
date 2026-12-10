@@ -111,7 +111,7 @@ func (m *Manager) AddFollowup(ctx context.Context, a Actor, incidentID uuid.UUID
 			return err
 		}
 		if f.OwnerUserID != nil {
-			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *f.OwnerUserID, "ownerUserId"); err != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *f.OwnerUserID, "ownerUserId", true); err != nil {
 				return err
 			}
 		}
@@ -165,7 +165,7 @@ func (m *Manager) UpdateFollowup(ctx context.Context, a Actor, incidentID, id uu
 			return err
 		}
 		if f.OwnerUserID != nil && !isUser(before.OwnerUserID, *f.OwnerUserID) {
-			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *f.OwnerUserID, "ownerUserId"); err != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *f.OwnerUserID, "ownerUserId", true); err != nil {
 				return err
 			}
 		}

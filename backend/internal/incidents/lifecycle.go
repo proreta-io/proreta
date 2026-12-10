@@ -123,7 +123,7 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 			return err
 		}
 		if user != nil {
-			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *user, "userId"); err != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, *user, "userId", true); err != nil {
 				return err
 			}
 			// A commander reads a restricted incident, so naming one widens it like the access
@@ -158,8 +158,9 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 }
 
 // checkPersonFor checks a person against the incident's project; for an incident without a project
-// the person needs an organization role.
-func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, in Incident, user uuid.UUID, field string) error {
+// the person needs an organization role. work asks for the right to change incidents there (a
+// commander or an owner of a follow-up), otherwise seeing the project is enough.
+func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, in Incident, user uuid.UUID, field string, work bool) error {
 	if in.Organization() {
 		var ok bool
 		var err error
@@ -182,5 +183,5 @@ func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, te
 	if in.ProjectID != nil {
 		project = *in.ProjectID
 	}
-	return m.checkPerson(ctx, q, tenantID, project, user, field)
+	return m.checkPerson(ctx, q, tenantID, project, user, field, work)
 }

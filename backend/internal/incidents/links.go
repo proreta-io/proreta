@@ -352,7 +352,7 @@ func (m *Manager) access(ctx context.Context, a Actor, id, user uuid.UUID, grant
 		k := incidentsdb.CountAccessParams{TenantID: a.TenantID, IncidentID: id}
 		kind, action := "access_granted", "incident.access_granted"
 		if grant {
-			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, user, "userId"); err != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, cur, user, "userId", false); err != nil {
 				return err
 			}
 			n, err := q.CountAccess(ctx, k)

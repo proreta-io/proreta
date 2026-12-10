@@ -111,6 +111,16 @@ SELECT EXISTS (
     SELECT 1 FROM project_members AS pm WHERE pm.tenant_id = @tenant_id AND pm.user_id = @user_id::uuid AND pm.project_id = @project_id
 )::boolean;
 
+-- name: UserWorksProject :one
+-- Whether a person may change incidents in a project: a member or higher, by organization role or
+-- by direct project role.
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = @tenant_id AND ms.user_id = @user_id::uuid AND ms.role IN ('owner', 'maintainer', 'member')
+    UNION ALL
+    SELECT 1 FROM project_members AS pm WHERE pm.tenant_id = @tenant_id AND pm.user_id = @user_id::uuid AND pm.project_id = @project_id
+      AND pm.role IN ('owner', 'maintainer', 'member')
+)::boolean;
+
 -- name: IncidentListsProjects :one
 -- Whether an organization incident lists one of the projects, directly or through a linked monitor.
 SELECT (EXISTS (SELECT 1 FROM incident_projects AS ip

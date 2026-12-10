@@ -370,7 +370,7 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 			project = &in.ProjectID
 		}
 		if in.CommanderUserID != nil {
-			if err := m.checkPersonFor(ctx, q, a.TenantID, Incident{ProjectID: project, Source: SourceManual}, *in.CommanderUserID, "commanderUserId"); err != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, Incident{ProjectID: project, Source: in.Source}, *in.CommanderUserID, "commanderUserId", true); err != nil {
 				return err
 			}
 		}
@@ -439,7 +439,7 @@ func projectMeta(p *uuid.UUID) string {
 }
 
 // checkPerson refuses (field error) a user who may not see the project.
-func (m *Manager) checkPerson(ctx context.Context, q *incidentsdb.Queries, tenantID, project, user uuid.UUID, field string) error {
+func (m *Manager) checkPerson(ctx context.Context, q *incidentsdb.Queries, tenantID, project, user uuid.UUID, field string, work bool) error {
 	ok, err := q.UserSeesProject(ctx, incidentsdb.UserSeesProjectParams{TenantID: tenantID, UserID: user, ProjectID: project})
 	if err != nil {
 		return fmt.Errorf("incidents: person: %w", err)
@@ -448,6 +448,16 @@ func (m *Manager) checkPerson(ctx context.Context, q *incidentsdb.Queries, tenan
 		verr := &validation.Error{}
 		verr.Add(field, "not a member of the project")
 		return verr
+	}
+	if work {
+		if ok, err = q.UserWorksProject(ctx, incidentsdb.UserWorksProjectParams{TenantID: tenantID, UserID: user, ProjectID: project}); err != nil {
+			return fmt.Errorf("incidents: person: %w", err)
+		}
+		if !ok {
+			verr := &validation.Error{}
+			verr.Add(field, "may not change incidents in the project")
+			return verr
+		}
 	}
 	return nil
 }

@@ -31,15 +31,17 @@ func TestIntegrationRestrictedCommanderNeedsManage(t *testing.T) {
 		_, err := f.m.SetCommander(f.ctx, a, sec.ID, &user)
 		return err
 	}
+	// A commander must be able to change incidents: a viewer is refused (field userId).
+	errWork := errors.New("work rights")
 	for _, c := range []struct {
 		name   string
 		actor  incidents.Actor
 		target uuid.UUID
 		want   error
 	}{
-		{"creator names a viewer", f.actor(f.member), f.viewer, authz.ErrProjectForbidden},
-		{"commander names a viewer", f.actor(f.member2), f.viewer, authz.ErrProjectForbidden},
-		{"access-list member names a viewer", f.actor(f.projectOnly), f.viewer, authz.ErrProjectForbidden},
+		{"creator names a viewer", f.actor(f.member), f.viewer, errWork},
+		{"commander names a viewer", f.actor(f.member2), f.viewer, errWork},
+		{"access-list member names a viewer", f.actor(f.projectOnly), f.viewer, errWork},
 		{"member who does not see it", outsiderActor, f.viewer, incidents.ErrNotFound},
 		{"maintainer who does not see it", f.actor(f.maintainer), f.viewer, incidents.ErrNotFound},
 		// People who already pass the visibility rule may be named with incident.update.
@@ -52,7 +54,9 @@ func TestIntegrationRestrictedCommanderNeedsManage(t *testing.T) {
 			if c.want == nil && err != nil {
 				t.Fatalf("err = %v, want success", err)
 			}
-			if c.want != nil {
+			if c.want == errWork {
+				mustField(t, err, "userId")
+			} else if c.want != nil {
 				mustErr(t, err, c.want)
 			}
 		})
@@ -64,15 +68,21 @@ func TestIntegrationRestrictedCommanderNeedsManage(t *testing.T) {
 	if err := f.m.GrantAccess(f.ctx, f.actor(f.owner), sec.ID, f.maintainer); err != nil {
 		t.Fatal(err)
 	}
-	if err := setTo(f.actor(f.maintainer), f.viewer); err != nil {
+	if err := setTo(f.actor(f.maintainer), f.viewer); err == nil {
+		t.Fatal("maintainer named a viewer")
+	}
+	if err := setTo(f.actor(f.maintainer), f.member); err != nil {
 		t.Fatalf("maintainer: %v", err)
 	}
 	if err := setTo(f.actor(f.owner), outsider); err != nil {
 		t.Fatalf("owner: %v", err)
 	}
-	// A tenant-wide incident keeps the old rule: any member may name any person of the project.
+	// A tenant-wide incident follows the same rule: the commander must be able to change it.
 	open := f.create(f.member, incidents.CreateInput{})
-	if _, err := f.m.SetCommander(f.ctx, f.actor(f.member2), open.ID, &f.viewer); err != nil {
+	if _, err := f.m.SetCommander(f.ctx, f.actor(f.member2), open.ID, &f.viewer); err == nil {
+		t.Fatal("a viewer was named commander")
+	}
+	if _, err := f.m.SetCommander(f.ctx, f.actor(f.member2), open.ID, &f.member); err != nil {
 		t.Fatal(err)
 	}
 }

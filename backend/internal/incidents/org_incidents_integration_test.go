@@ -405,3 +405,39 @@ func TestIntegrationOrganizationPostmortemAccess(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 }
+
+// A commander or a follow-up owner must be able to change incidents where the incident lives: a
+// viewer, who only sees the project, is refused (it would also show a restricted incident to them).
+func TestIntegrationCommanderNeedsWorkRights(t *testing.T) {
+	f := newMgr(t, "inccmd")
+	maint := f.actor(f.maintainer)
+	in := incidents.CreateInput{ProjectID: f.project, Title: "Outage", Severity: "sev2", CommanderUserID: &f.viewer}
+	if _, err := f.m.Create(f.ctx, maint, in); err == nil {
+		t.Fatal("a viewer was made commander")
+	} else {
+		mustField(t, err, "commanderUserId")
+	}
+	in.Source, in.CommanderUserID = incidents.SourceSecurity, &f.viewer
+	if _, err := f.m.Create(f.ctx, maint, in); err == nil {
+		t.Fatal("a viewer was made commander of a security incident")
+	}
+	// A security incident of the organization needs a commander who works on organization security.
+	org := incidents.CreateInput{Source: incidents.SourceSecurity, Title: "Breach", Severity: "sev1", CommanderUserID: &f.member}
+	if _, err := f.m.Create(f.ctx, maint, org); err == nil {
+		t.Fatal("a plain member was made commander of an organization security incident")
+	} else {
+		mustField(t, err, "commanderUserId")
+	}
+	in.Source, in.CommanderUserID = incidents.SourceManual, &f.member
+	if _, err := f.m.Create(f.ctx, maint, in); err != nil {
+		t.Fatalf("a member as commander: %v", err)
+	}
+	inc := f.create(f.member, incidents.CreateInput{})
+	if _, err := f.m.SetCommander(f.ctx, maint, inc.ID, &f.viewer); err == nil {
+		t.Fatal("SetCommander accepted a viewer")
+	}
+	title := "Fix"
+	if _, err := f.m.AddFollowup(f.ctx, maint, inc.ID, incidents.FollowupInput{Title: &title, OwnerUserID: &f.viewer}); err == nil {
+		t.Fatal("a viewer owns a follow-up")
+	}
+}
