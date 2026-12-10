@@ -207,7 +207,7 @@ FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = $1
   AND ($2::boolean OR f.project_id = ANY($3::uuid[]))
-  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid
+  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid OR f.assignee_user_id = $6::uuid
        OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $7::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))))
   AND ($8::uuid IS NULL OR f.project_id = $8::uuid)
@@ -1179,7 +1179,7 @@ FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = $1
   AND ($2::boolean OR f.project_id = ANY($3::uuid[]))
-  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid
+  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid OR f.assignee_user_id = $6::uuid
        OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $7::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))))
   AND ($8::uuid IS NULL OR f.project_id = $8::uuid)

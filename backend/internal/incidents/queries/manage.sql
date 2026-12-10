@@ -303,7 +303,7 @@ FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = @tenant_id
   AND (@all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
-  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid
+  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid OR f.assignee_user_id = @user_id::uuid
        OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))))
   AND (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id)::uuid)
@@ -330,7 +330,7 @@ FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = @tenant_id
   AND (@all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
-  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid
+  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid OR f.assignee_user_id = @user_id::uuid
        OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))))
   AND (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id)::uuid);

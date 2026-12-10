@@ -347,7 +347,7 @@ func (m *Manager) GetFinding(ctx context.Context, a Actor, id uuid.UUID) (Findin
 	return out, err
 }
 
-// findingFor loads a finding the actor may read: security.read in its project, its creator, or
+// findingFor loads a finding the actor may read: security.read in its project, its creator, its assignee, or
 // someone who may see its linked incident. The link is left out for an actor who may not see the
 // incident.
 func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID) (Finding, error) {
@@ -362,7 +362,7 @@ func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Acto
 	if err != nil {
 		return Finding{}, err
 	}
-	if sees || a.Access.CanIn(f.ProjectID, "security.read") || isUser(f.CreatedBy, a.UserID) {
+	if sees || a.Access.CanIn(f.ProjectID, "security.read") || isUser(f.CreatedBy, a.UserID) || isUser(f.AssigneeUserID, a.UserID) {
 		return f, nil
 	}
 	return Finding{}, ErrNotFound

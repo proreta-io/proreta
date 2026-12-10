@@ -389,3 +389,26 @@ func TestIntegrationRestrictedNeverOnStatusPage(t *testing.T) {
 		t.Fatalf("unpublish of a restricted incident: %+v %v", p, err)
 	}
 }
+
+// The assignee reads the finding assigned to them although they hold no security.read; nobody
+// else without it does, and the assignee cannot change it.
+func TestIntegrationFindingAssigneeReads(t *testing.T) {
+	f := newMgr(t, "incfindingassigneeread")
+	fnd, err := f.m.CreateFinding(f.ctx, f.actor(f.owner), incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &f.member})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.m.GetFinding(f.ctx, f.actor(f.member), fnd.ID); err != nil || got.ID != fnd.ID {
+		t.Fatalf("assignee get: %v", err)
+	}
+	if list, _, err := f.m.ListFindings(f.ctx, f.actor(f.member), incidents.FindingFilter{}); err != nil || len(list) != 1 {
+		t.Fatalf("assignee list: %d %v", len(list), err)
+	}
+	if _, err := f.m.GetFinding(f.ctx, f.actor(f.member2), fnd.ID); err == nil {
+		t.Fatal("another member read it")
+	}
+	in := incidents.FindingInput{Version: fnd.Version, Title: "Y", Severity: "low", AssigneeUserID: &f.member}
+	if _, err := f.m.UpdateFinding(f.ctx, f.actor(f.member), fnd.ID, in); err == nil {
+		t.Fatal("assignee changed it")
+	}
+}
