@@ -6,7 +6,7 @@
 -- channels are not used: like a monitor without a selection, an incident notifies its project.
 SELECT c.id, c.allow_restricted
 FROM notification_channels AS c
-WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.deleted_at IS NULL AND c.status = 'active'
+WHERE c.tenant_id = @tenant_id AND c.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid AND c.deleted_at IS NULL AND c.status = 'active'
   AND @event::text = ANY(c.events)
 ORDER BY c.created_at, c.id;
 
@@ -15,11 +15,12 @@ INSERT INTO notification_deliveries (id, tenant_id, kind, incident_id, channel_i
 VALUES (@id, @tenant_id, @kind, @incident_id, @channel_id, @payload);
 
 -- name: NotificationNames :one
--- The names a message shows: the incident's project and the organization.
-SELECT p.name AS project_name, t.name AS organization_name
-FROM projects AS p
-JOIN tenants AS t ON t.id = p.tenant_id
-WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
+-- The names a message shows: the incident's project (empty for an organization incident) and the
+-- organization.
+SELECT coalesce(p.name, '')::text AS project_name, t.name AS organization_name
+FROM tenants AS t
+LEFT JOIN projects AS p ON p.tenant_id = t.id AND p.id = sqlc.narg(project_id)::uuid
+WHERE t.id = @tenant_id;
 
 -- name: IncidentDeliveryRouted :one
 -- A queued incident delivery is sent only while its channel still belongs to the incident's project
@@ -28,6 +29,6 @@ SELECT EXISTS (
     SELECT 1
     FROM incidents AS i
     JOIN notification_channels AS c ON c.tenant_id = i.tenant_id AND c.id = @channel_id
-    WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND c.project_id = i.project_id
+    WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND c.project_id IS NOT DISTINCT FROM i.project_id
       AND (i.visibility = 'tenant' OR c.allow_restricted)
 )::boolean;

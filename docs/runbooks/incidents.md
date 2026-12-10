@@ -70,6 +70,22 @@ Status changes, severity and detail changes, acknowledgement, commander, linked 
 - **Erasure of a deleted user:** when a user account is deleted, the name stored with their timeline entries is removed and the link to the account cleared, in every organization. The text of their entries stays: it belongs to the incident record. If an entry contains personal data, redact it.
 - **Caps:** updates, notes and evidence stop when the timeline has 1 000 entries; status changes and the other recorded entries go on to 2 000 (409 `incident-limit`). Resolving, taking the incident off a status page and redacting always work, so a full timeline never keeps an incident open or public.
 
+## Organization incidents
+
+A failure that spans teams (a shared database, a network outage) belongs to the whole organization, not to one project. Open it with **Whole organization** as the project (`POST /api/v1/incidents`). It has no project, is numbered `ORG-1`, `ORG-2`, ... per organization, and is always a manual incident: a security incident belongs to a project.
+
+| | Who |
+|---|---|
+| Read | Anyone who may read incidents in at least one project (any role, including project-only people), and anyone with the incident access `read` or `work` |
+| Open, change status, post updates, set the commander, tag, archive | An organization `member`, `maintainer` or `owner`, and anyone with the incident access `work`. A project-only person reads but does not change it |
+| Publish on a status page, edit the access list, change visibility | An organization `maintainer` or `owner`; an organization-level status page only |
+
+Monitors of any project the person sees can be linked; the incident list shows an organization incident under a project too while one of its monitors is in that project. The commander needs an organization role of `member` or higher, or `work`. Notifications go to the organization-wide channels subscribed to the event (a project channel is never used). A security finding may link to an organization incident.
+
+### Incident access for people without a project
+
+A person who is a manager or QA and has no project can still follow the organization's incidents. An organization `maintainer` or `owner` sets **Organization incidents** for a person without an organization role in Settings, Members (`PUT /api/v1/members/{userId}/incident-access`, audited as `member.incident_access_changed`): `read` reads every organization incident, `work` also opens and changes them. The access never reaches projects, monitors, security findings or other incidents; a monitor linked to an organization incident shows only its name and status inside the incident. A person with an organization role needs no such setting, and a viewer role reads everything in every project, so use the access instead when only the incidents are meant to be visible.
+
 ## Archive
 A resolved incident can be archived (`PUT /api/v1/incidents/{incidentId}/archive`, `DELETE` takes it out; `incident.update`). The default list leaves archived incidents out and `archived=true` lists only them; the web app has a **View** switch (Live incidents / Archive) and an **Archive resolved** button that archives every resolved incident of the project in view (`POST /api/v1/incident-archive`, optionally with a `monitorId`), which is how to clear the history of a flapping monitor. Archiving hides and nothing else: numbers, timelines, status page publications and the figures are unchanged, an open incident cannot be archived (409), and a monitor that fails again after a recovery opens a **new** incident, as it always did (an incident resolves when the monitor recovers, and the next failure is a new one).
 

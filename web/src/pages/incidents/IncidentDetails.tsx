@@ -50,6 +50,7 @@ import {
   SOURCE_LABELS,
   STATUS_LABELS,
   toLocalInput,
+  isOrganizationIncident,
 } from "../../lib/incidents";
 import { usePermissions } from "../../lib/permissions";
 import { useNow } from "../../lib/useNow";
@@ -148,7 +149,11 @@ function Details({ section }: { section: Section }) {
   const i = incident.data;
   const projectId = i.projectId;
   const has = (permission: string) =>
-    projectId ? can.inProject(projectId, permission) : can.org(permission);
+    projectId
+      ? can.inProject(projectId, permission)
+      : isOrganizationIncident(i)
+        ? can.orgIncident(permission)
+        : can.org(permission);
   const ctx: IncidentContext = {
     incident: i,
     canUpdate: has("incident.update"),

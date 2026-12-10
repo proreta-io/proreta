@@ -460,6 +460,8 @@ type Principal struct {
 	MustChangePassword bool
 	// PasswordSession: the session was opened with the password, not by a provider sign-in.
 	PasswordSession bool
+	// IncidentAccess is the membership's organization-wide incident access ("" when none).
+	IncidentAccess string
 }
 
 // Login verifies credentials and creates a session.
@@ -800,7 +802,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	}
 	now := s.clock.Now()
 	err = db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		role, err := authdb.New(tx).GetMembershipRole(ctx, authdb.GetMembershipRoleParams{TenantID: p.TenantID, UserID: p.UserID})
+		m, err := authdb.New(tx).GetMembershipAccess(ctx, authdb.GetMembershipAccessParams{TenantID: p.TenantID, UserID: p.UserID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Removing a membership deletes its sessions; this only covers a race with that.
 			return ErrUnauthenticated
@@ -808,7 +810,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		if err != nil {
 			return fmt.Errorf("get membership: %w", err)
 		}
-		p.Role = role
+		p.Role, p.IncidentAccess = m.Role, m.IncidentAccess
 		flag, err := authdb.New(tx).GetPasswordMustChange(ctx, authdb.GetPasswordMustChangeParams{ID: p.UserID, SessionID: p.SessionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated

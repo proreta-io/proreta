@@ -41,13 +41,13 @@ var expectedMinimum = map[Role][]string{
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
 		"regenerateHeartbeatToken",
-		"createIncident", "updateIncident", "postIncidentEvent", "setIncidentStatus", "acknowledgeIncident", "setIncidentCommander", "archiveIncident", "unarchiveIncident", "archiveResolvedIncidents",
+		"createIncident", "createOrganizationIncident", "updateIncident", "postIncidentEvent", "setIncidentStatus", "acknowledgeIncident", "setIncidentCommander", "archiveIncident", "unarchiveIncident", "archiveResolvedIncidents",
 		"linkIncidentMonitor", "unlinkIncidentMonitor", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup",
 		"addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
 		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
-		"listInvitations", "createInvitation", "revokeInvitation", "updateMember", "removeMember",
+		"listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "removeMember",
 		"createProject", "updateProject", "putProjectMember", "removeProjectMember",
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
@@ -408,7 +408,7 @@ func TestProjectOnlyReachesOperations(t *testing.T) {
 			}
 		}
 		// Operations of the organization level stay closed, whatever the project role.
-		for _, op := range []string{"updateMember", "removeMember",
+		for _, op := range []string{"updateMember", "setMemberIncidentAccess", "removeMember",
 			"createProject", "getUsage", "deleteOrganization", "listAuthDomains"} {
 			if Can(a, op) {
 				t.Errorf("project-only %s can call %s", r, op)

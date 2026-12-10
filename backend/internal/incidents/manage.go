@@ -101,14 +101,27 @@ type Actor struct {
 	Access   authz.Actor
 }
 
-// can reports whether the actor holds a project-scope permission in project; an incident without
-// a project (a Specula incident) needs the permission through the organization role.
-func (a Actor) can(project *uuid.UUID, p authz.Permission) bool {
-	if project == nil {
+// can reports whether the actor holds a project-scope permission for an incident. A Specula
+// incident (no project) needs the permission through the organization role. An organization
+// incident is readable by anyone who may read incidents somewhere, writable through an
+// organization role or the incident access "work", and managed (published, access list) only
+// through an organization role that holds the permission.
+func (a Actor) can(in Incident, p authz.Permission) bool {
+	switch {
+	case in.ProjectID != nil:
+		return a.Access.CanIn(*in.ProjectID, p)
+	case !in.Organization():
+		return a.Access.Holds(p)
+	case p == "incident.read" || p == "postmortem.read":
+		return a.Access.HoldsAnywhere(p)
+	case p == "incident.manage" || p == "postmortem.publish":
 		return a.Access.Holds(p)
 	}
-	return a.Access.CanIn(*project, p)
+	return a.Access.HoldsIncident(p)
 }
+
+// orgIncidents reports whether the actor may read organization incidents.
+func (a Actor) orgIncidents() bool { return a.Access.HoldsAnywhere("incident.read") }
 
 // Manager handles manual and security incidents and everything people add to any incident. All
 // reads of restricted rows go through it: nothing outside this module reads them.
@@ -194,7 +207,7 @@ func fromRow(r incidentRow) Incident {
 // commander, on its access list or an organization owner. The list and stats queries apply the
 // same rule in SQL.
 func visible(a Actor, in Incident, hasAccess bool) bool {
-	if !a.can(in.ProjectID, "incident.read") {
+	if !a.can(in, "incident.read") {
 		return false
 	}
 	if in.Visibility != VisibilityRestricted {
@@ -234,7 +247,7 @@ func (m *Manager) loadFor(ctx context.Context, q *incidentsdb.Queries, a Actor, 
 	if err != nil {
 		return Incident{}, err
 	}
-	if !a.can(in.ProjectID, p) {
+	if !a.can(in, p) {
 		return Incident{}, authz.ErrProjectForbidden
 	}
 	return in, nil
@@ -293,6 +306,10 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	if err != nil {
 		verr.Add("tags", err.Error())
 	}
+	org := in.ProjectID == uuid.Nil
+	if org && in.Source == SourceSecurity {
+		verr.Add("projectId", "a security incident belongs to a project")
+	}
 	if err := verr.Err(); err != nil {
 		return Incident{}, err
 	}
@@ -306,19 +323,27 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	}
 	var out Incident
 	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
-		if err != nil {
-			return fmt.Errorf("incidents: project: %w", err)
-		}
-		if !live || !a.Access.Sees(in.ProjectID) {
-			verr.Add("projectId", "no such project")
-			return verr
-		}
-		if !a.Access.CanIn(in.ProjectID, "incident.create") {
-			return authz.ErrProjectForbidden
+		var project *uuid.UUID
+		if org {
+			if !a.Access.HoldsIncident("incident.create") {
+				return authz.ErrProjectForbidden
+			}
+		} else {
+			live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+			if err != nil {
+				return fmt.Errorf("incidents: project: %w", err)
+			}
+			if !live || !a.Access.Sees(in.ProjectID) {
+				verr.Add("projectId", "no such project")
+				return verr
+			}
+			if !a.Access.CanIn(in.ProjectID, "incident.create") {
+				return authz.ErrProjectForbidden
+			}
+			project = &in.ProjectID
 		}
 		if in.CommanderUserID != nil {
-			if err := m.checkPerson(ctx, q, a.TenantID, in.ProjectID, *in.CommanderUserID, "commanderUserId"); err != nil {
+			if err := m.checkPersonFor(ctx, q, a.TenantID, Incident{ProjectID: project, Source: SourceManual}, *in.CommanderUserID, "commanderUserId"); err != nil {
 				return err
 			}
 		}
@@ -326,7 +351,13 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 		if in.Source == SourceSecurity || in.Visibility == VisibilityRestricted {
 			numberKind = NumberRestricted
 		}
-		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: numberKind})
+		var n int32
+		var err error
+		if org {
+			n, err = q.NextOrgNumber(ctx, incidentsdb.NextOrgNumberParams{TenantID: a.TenantID, Kind: numberKind})
+		} else {
+			n, err = q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: numberKind})
+		}
 		if err != nil {
 			return fmt.Errorf("incidents: number: %w", err)
 		}
@@ -334,7 +365,7 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 		ack, mitigated := statusTimes(in.Status, nil, nil, now)
 		user := a.UserID
 		if err := q.InsertManualIncident(ctx, incidentsdb.InsertManualIncidentParams{
-			ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: &in.ProjectID, Number: &n, NumberKind: numberKind,
+			ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: project, Number: &n, NumberKind: numberKind,
 			Title: &in.Title, PublicTitle: nonEmpty(in.PublicTitle), Severity: nonEmpty(in.Severity), Summary: nonEmpty(in.Summary),
 			CommanderUserID: in.CommanderUserID, CreatedBy: &user, StartedAt: started, DetectedAt: in.DetectedAt,
 			AcknowledgedAt: ack, MitigatedAt: mitigated, AwareAt: in.AwareAt, Visibility: in.Visibility,
@@ -356,7 +387,7 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 			return err
 		}
 		if err := m.audit(ctx, tx, a, "incident.created", "incident", id, map[string]any{
-			"source": in.Source, "projectId": in.ProjectID.String(), "number": n, "severity": in.Severity, "visibility": in.Visibility}); err != nil {
+			"source": in.Source, "projectId": projectMeta(project), "number": n, "severity": in.Severity, "visibility": in.Visibility}); err != nil {
 			return err
 		}
 		if out, err = m.get(ctx, q, a, id); err != nil {
@@ -365,6 +396,14 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 		return m.notifyChange(ctx, q, a, out, notify.EventIncidentOpened, "")
 	})
 	return out, err
+}
+
+// projectMeta is the audit value of a project: its id, "" for the whole organization.
+func projectMeta(p *uuid.UUID) string {
+	if p == nil {
+		return ""
+	}
+	return p.String()
 }
 
 // checkPerson refuses (field error) a user who may not see the project.
@@ -417,6 +456,10 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 	return in, nil
 }
 
+// Organization reports whether the incident belongs to the whole organization: a manual incident
+// without a project.
+func (in Incident) Organization() bool { return in.ProjectID == nil && in.Source == SourceManual }
+
 // ListFilter narrows a list; zero values mean no filter.
 type ListFilter struct {
 	ProjectID *uuid.UUID
@@ -427,7 +470,9 @@ type ListFilter struct {
 	Mine bool
 	// Archived lists the archive instead of the live incidents.
 	Archived bool
-	Page     pagecursor.Page
+	// Organization keeps the organization incidents only.
+	Organization bool
+	Page         pagecursor.Page
 }
 
 // List returns the incidents the actor may see, newest first, and the cursor of the next page.
@@ -437,7 +482,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 	size := pageSize(f.Page)
 	p := incidentsdb.ListIncidentsParams{
 		TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID,
-		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived,
+		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(),
 		MaxRows: int32(size), //nolint:gosec // pageSize caps it at MaxPage+1
 	}
 	if f.Page.After != nil {
@@ -516,7 +561,7 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		if cur.Automatic() && d.Visibility != cur.Visibility {
 			verr.Add("visibility", "an automatic incident is always visible to the project")
 		}
-		if d.Visibility != cur.Visibility && !a.can(cur.ProjectID, "incident.manage") {
+		if d.Visibility != cur.Visibility && !a.can(cur, "incident.manage") {
 			return authz.ErrProjectForbidden
 		}
 		if err := verr.Err(); err != nil {

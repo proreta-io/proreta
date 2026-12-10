@@ -53,7 +53,8 @@ func (m *Manager) ArchiveResolved(ctx context.Context, a Actor, project, monitor
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
 		var err error
 		n, err = q.ArchiveResolvedIncidents(ctx, incidentsdb.ArchiveResolvedIncidentsParams{TenantID: a.TenantID, AllProjects: sc.All,
-			ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID, ProjectID: project, MonitorID: monitor})
+			ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID, ProjectID: project, MonitorID: monitor,
+			OrgIncidents: a.Access.HoldsIncident("incident.update")})
 		if err != nil {
 			return fmt.Errorf("incidents: archive resolved: %w", err)
 		}

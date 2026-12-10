@@ -71,7 +71,7 @@ func (m *Manager) GetPostmortem(ctx context.Context, a Actor, incidentID uuid.UU
 		if err != nil {
 			return err
 		}
-		if !a.can(cur.ProjectID, "postmortem.read") {
+		if !a.can(cur, "postmortem.read") {
 			return authz.ErrProjectForbidden
 		}
 		out, err = getPostmortem(ctx, q, a.TenantID, incidentID, false)
@@ -160,7 +160,7 @@ func (m *Manager) SetPostmortemStatus(ctx context.Context, a Actor, incidentID u
 		if err != nil {
 			return err
 		}
-		if needsPublish && !a.can(inc.ProjectID, "postmortem.publish") {
+		if needsPublish && !a.can(inc, "postmortem.publish") {
 			return authz.ErrProjectForbidden
 		}
 		if (status == PostmortemApproved || status == PostmortemPublished) && inc.Status != StatusResolved {

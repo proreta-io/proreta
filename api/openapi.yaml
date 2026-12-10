@@ -2114,6 +2114,47 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/members/{userId}/incident-access:
+    parameters:
+      - $ref: "#/components/parameters/MemberUserId"
+    put:
+      operationId: setMemberIncidentAccess
+      x-experimental: true
+      summary: Give or take away a member's access to organization incidents
+      description: |
+        Maintainer or owner (a maintainer does not change an owner). `incidentAccess` `read` or
+        `work` gives that access to the organization's incidents without any project role, null
+        takes it away. Audited as `member.incident_access_changed`. Applies on the member's next
+        request.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberIncidentAccessUpdate"
+      responses:
+        "200":
+          description: The member after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/members/{userId}:
     parameters:
       - $ref: "#/components/parameters/MemberUserId"
@@ -5110,7 +5151,9 @@ paths:
         organization owners. `projectId` limits the list to one project (404 when the caller does
         not see it); `status`, `severity` and `source` keep the matching incidents and `mine` those
         the caller created or commands. Archived incidents are left out unless `archived` is true,
-        which lists only them.
+        which lists only them. `organization` true keeps the organization incidents (no project). An
+        organization incident is listed under `projectId` only while one of its linked monitors is in
+        that project.
 
         The list is paged: at most `limit` items (default and maximum 100) and `nextCursor`, the
         `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
@@ -5124,6 +5167,7 @@ paths:
         - $ref: "#/components/parameters/IncidentSourceFilter"
         - $ref: "#/components/parameters/IncidentMineFilter"
         - $ref: "#/components/parameters/IncidentArchivedFilter"
+        - $ref: "#/components/parameters/IncidentOrganizationFilter"
         - $ref: "#/components/parameters/IncidentPageLimit"
         - $ref: "#/components/parameters/PageCursor"
       responses:
@@ -5141,6 +5185,49 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createOrganizationIncident
+      x-experimental: true
+      summary: Open an incident for the whole organization
+      description: |
+        Opens a manual incident that belongs to no project, for a failure that spans teams. It is
+        numbered `ORG-1`, `ORG-2`, ... per organization. Needs an organization role of `member` or
+        higher, or the incident access `work` (`incident.create` there). Anyone who may read
+        incidents in some project, or has the incident access, can read it; changing it needs the
+        same organization role or `work`, and publishing it or managing its access list needs an
+        organization `maintainer` or `owner`. `source` must be `manual`: a security incident
+        belongs to a project. Linked monitors may be of any project the caller sees (422
+        otherwise), and the commander needs an organization role of `member` or higher or the access
+        `work`. The organization-wide notification channels get `incident_opened`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagedIncidentCreate"
+      responses:
+        "201":
+          description: The new incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/projects/{projectId}/incidents:
@@ -6778,6 +6865,13 @@ components:
       description: true lists the archive (archived incidents only); the default lists the others
       schema:
         type: boolean
+    IncidentOrganizationFilter:
+      name: organization
+      in: query
+      required: false
+      description: true keeps the incidents of the whole organization (no project)
+      schema:
+        type: boolean
     IncidentMineFilter:
       name: mine
       in: query
@@ -8226,6 +8320,11 @@ components:
             type: string
           description: Permissions held through the organization role (every project permission of the role applies in every project), plus the account permissions of anybody who belongs
           example: [account.use, organization.members.read]
+        incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to incidents given without a project role (see `setMemberIncidentAccess`); null when none. It grants the incident permissions for organization incidents only.
         projects:
           type: array
           items:
@@ -9062,6 +9161,26 @@ components:
         isSystemAdmin:
           type: boolean
           description: The system admin; its role cannot be changed and it cannot be removed
+        incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to incidents given without a project role; null when none
+    MemberIncidentAccess:
+      type: string
+      description: |
+        `read` reads every organization incident, `work` also opens and changes them. Neither reaches
+        projects, monitors or security findings.
+      enum: [read, work]
+    MemberIncidentAccessUpdate:
+      type: object
+      additionalProperties: false
+      required: [incidentAccess]
+      properties:
+        incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
     NextCursor:
       type: string
       nullable: true

@@ -50,6 +50,7 @@ export type AdminUserMembership = Schemas["AdminUserMembership"];
 export type AdminMember = Schemas["AdminMember"];
 export type MembershipRole = Schemas["MembershipRole"];
 export type Member = Schemas["Member"];
+export type MemberIncidentAccess = Schemas["MemberIncidentAccess"];
 export type Invitation = Schemas["Invitation"];
 export type InvitationRole = Schemas["InvitationRole"];
 export type InvitationExpiry = Schemas["InvitationExpiry"];
@@ -567,6 +568,18 @@ export const listMembersPage = (cursor?: string) =>
 const memberPath = (userId: string) => ({ params: { path: { userId } } });
 
 /** Gives a member another organization role; null leaves them with their projects only. */
+/** Gives or takes away the organization-wide access to incidents of a member. */
+export const setMemberIncidentAccess = (
+  userId: string,
+  incidentAccess: MemberIncidentAccess | null,
+) =>
+  unwrap(
+    client.PUT("/api/v1/members/{userId}/incident-access", {
+      params: { path: { userId } },
+      body: { incidentAccess },
+    }),
+  );
+
 export const updateMember = (userId: string, role: MembershipRole | null) =>
   unwrap(client.PATCH("/api/v1/members/{userId}", { ...memberPath(userId), body: { role } }));
 
@@ -1002,6 +1015,8 @@ export interface IncidentFilter {
   mine?: boolean;
   /** The archive instead of the live incidents. */
   archived?: boolean;
+  /** Only the incidents of the whole organization (no project). */
+  organization?: boolean;
 }
 
 export const incidentKeys = {
@@ -1033,6 +1048,7 @@ const incidentQuery = (filter: IncidentFilter, cursor?: string) => ({
   ...(filter.source ? { source: filter.source } : {}),
   ...(filter.mine ? { mine: true } : {}),
   ...(filter.archived ? { archived: true } : {}),
+  ...(filter.organization ? { organization: true } : {}),
   ...(cursor ? { cursor } : {}),
 });
 
@@ -1050,10 +1066,13 @@ export const listManagedIncidents = (
       )
     : unwrap(client.GET("/api/v1/incidents", { params: { query: incidentQuery(filter, cursor) } }));
 
-export const createManagedIncident = (projectId: string, body: ManagedIncidentCreate) =>
-  unwrap(
-    client.POST("/api/v1/projects/{projectId}/incidents", { ...projectPath(projectId), body }),
-  );
+/** Opens an incident in a project, or of the whole organization when projectId is null. */
+export const createManagedIncident = (projectId: string | null, body: ManagedIncidentCreate) =>
+  projectId
+    ? unwrap(
+        client.POST("/api/v1/projects/{projectId}/incidents", { ...projectPath(projectId), body }),
+      )
+    : unwrap(client.POST("/api/v1/incidents", { body }));
 
 const incidentPath = (incidentId: string) => ({ params: { path: { incidentId } } });
 

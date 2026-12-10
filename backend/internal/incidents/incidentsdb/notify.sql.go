@@ -15,7 +15,7 @@ const incidentChannels = `-- name: IncidentChannels :many
 
 SELECT c.id, c.allow_restricted
 FROM notification_channels AS c
-WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.deleted_at IS NULL AND c.status = 'active'
+WHERE c.tenant_id = $1 AND c.project_id IS NOT DISTINCT FROM $2::uuid AND c.deleted_at IS NULL AND c.status = 'active'
   AND $3::text = ANY(c.events)
 ORDER BY c.created_at, c.id
 `
@@ -60,7 +60,7 @@ SELECT EXISTS (
     SELECT 1
     FROM incidents AS i
     JOIN notification_channels AS c ON c.tenant_id = i.tenant_id AND c.id = $1
-    WHERE i.tenant_id = $2 AND i.id = $3 AND c.project_id = i.project_id
+    WHERE i.tenant_id = $2 AND i.id = $3 AND c.project_id IS NOT DISTINCT FROM i.project_id
       AND (i.visibility = 'tenant' OR c.allow_restricted)
 )::boolean
 `
@@ -107,15 +107,15 @@ func (q *Queries) InsertIncidentDelivery(ctx context.Context, arg InsertIncident
 }
 
 const notificationNames = `-- name: NotificationNames :one
-SELECT p.name AS project_name, t.name AS organization_name
-FROM projects AS p
-JOIN tenants AS t ON t.id = p.tenant_id
-WHERE p.tenant_id = $1 AND p.id = $2
+SELECT coalesce(p.name, '')::text AS project_name, t.name AS organization_name
+FROM tenants AS t
+LEFT JOIN projects AS p ON p.tenant_id = t.id AND p.id = $1::uuid
+WHERE t.id = $2
 `
 
 type NotificationNamesParams struct {
+	ProjectID *uuid.UUID
 	TenantID  uuid.UUID
-	ProjectID uuid.UUID
 }
 
 type NotificationNamesRow struct {
@@ -123,9 +123,10 @@ type NotificationNamesRow struct {
 	OrganizationName string
 }
 
-// The names a message shows: the incident's project and the organization.
+// The names a message shows: the incident's project (empty for an organization incident) and the
+// organization.
 func (q *Queries) NotificationNames(ctx context.Context, arg NotificationNamesParams) (NotificationNamesRow, error) {
-	row := q.db.QueryRow(ctx, notificationNames, arg.TenantID, arg.ProjectID)
+	row := q.db.QueryRow(ctx, notificationNames, arg.ProjectID, arg.TenantID)
 	var i NotificationNamesRow
 	err := row.Scan(&i.ProjectName, &i.OrganizationName)
 	return i, err

@@ -32,6 +32,8 @@ import { usePermissions } from "../../lib/permissions";
 
 const TITLE_MAX = 200;
 const SUMMARY_MAX = 10_000;
+/** The value of the project choice that opens an incident of the whole organization. */
+const ORG = "__organization";
 
 type Errors = Partial<
   Record<
@@ -58,7 +60,13 @@ export default function CreateIncidentDialog({
   // An organization role holds the permission in every project; the list of projects is then
   // every project the person sees.
   const choices = can.org("incident.create") ? can.projects : projects;
-  const [project, setProject] = useState(projectId ?? choices[0]?.projectId ?? "");
+  // The whole organization is one more place to open an incident in (an organization role of
+  // member or higher, or the incident access "work").
+  const orgChoice = can.orgIncident("incident.create");
+  const [project, setProject] = useState(
+    projectId ?? choices[0]?.projectId ?? (orgChoice ? ORG : ""),
+  );
+  const wholeOrg = project === ORG;
   const [kind, setKind] = useState<"manual" | "security">("manual");
   const [title, setTitle] = useState("");
   const [publicTitle, setPublicTitle] = useState("");
@@ -71,21 +79,21 @@ export default function CreateIncidentDialog({
   const titleInput = useRef<HTMLInputElement>(null);
 
   const monitors = useQuery({
-    queryKey: queryKeys.monitorPages(project || undefined, "", "picker"),
-    queryFn: () => listMonitorsPage(project, undefined, {}, 100),
+    queryKey: queryKeys.monitorPages(wholeOrg ? undefined : project || undefined, "", "picker"),
+    queryFn: () => listMonitorsPage(wholeOrg ? undefined : project, undefined, {}, 100),
     enabled: !!project,
   });
 
   const create = useMutation({
     mutationFn: () =>
-      createManagedIncident(project, {
-        source: kind,
+      createManagedIncident(wholeOrg ? null : project, {
+        source: wholeOrg ? "manual" : kind,
         title: title.trim(),
         severity,
         ...(publicTitle.trim() ? { publicTitle: publicTitle.trim() } : {}),
         ...(summary.trim() ? { summary: summary.trim() } : {}),
         ...(monitorIds.length ? { monitorIds } : {}),
-        ...(kind === "security" && fromLocalInput(awareAt)
+        ...(kind === "security" && !wholeOrg && fromLocalInput(awareAt)
           ? { awareAt: fromLocalInput(awareAt) }
           : {}),
       }),
@@ -123,7 +131,7 @@ export default function CreateIncidentDialog({
     if ([...publicTitle.trim()].length > TITLE_MAX)
       found.publicTitle = `Use ${TITLE_MAX} characters or fewer.`;
     if (summary.length > SUMMARY_MAX) found.summary = `Use ${SUMMARY_MAX} characters or fewer.`;
-    if (kind === "security" && awareAt && !fromLocalInput(awareAt))
+    if (kind === "security" && !wholeOrg && awareAt && !fromLocalInput(awareAt))
       found.awareAt = "Enter a date and time.";
     setErrors(found);
     setGeneral(undefined);
@@ -142,7 +150,7 @@ export default function CreateIncidentDialog({
       onCancel={onClose}
     >
       {general && <Alert title="Could not open it.">{general}</Alert>}
-      {choices.length > 1 && (
+      {choices.length + (orgChoice ? 1 : 0) > 1 && (
         <Field label="Project" error={errors.project}>
           {(c) => (
             <Select
@@ -153,6 +161,7 @@ export default function CreateIncidentDialog({
                 setMonitorIds([]);
               }}
             >
+              {orgChoice && <option value={ORG}>Whole organization</option>}
               {choices.map((p) => (
                 <option key={p.projectId} value={p.projectId}>
                   {p.name}
@@ -162,25 +171,32 @@ export default function CreateIncidentDialog({
           )}
         </Field>
       )}
-      <div className="flex flex-col gap-1.5">
-        <span className="text-caption font-medium text-foreground">Type</span>
-        <Segmented
-          label="Type"
-          name="incidentKind"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "manual", label: "Incident" },
-            { value: "security", label: "Security incident" },
-          ]}
-        />
-        {kind === "security" && (
-          <span className="text-caption">
-            Restricted: only you, its commander, the people you add to its access list and the
-            organization owners see it.
-          </span>
-        )}
-      </div>
+      {wholeOrg && choices.length + 1 === 1 && (
+        <p className="text-caption text-muted-foreground">
+          This incident belongs to the whole organization, not to a project.
+        </p>
+      )}
+      {!wholeOrg && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-caption font-medium text-foreground">Type</span>
+          <Segmented
+            label="Type"
+            name="incidentKind"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "manual", label: "Incident" },
+              { value: "security", label: "Security incident" },
+            ]}
+          />
+          {kind === "security" && (
+            <span className="text-caption">
+              Restricted: only you, its commander, the people you add to its access list and the
+              organization owners see it.
+            </span>
+          )}
+        </div>
+      )}
       <Field label="Title" hint="Internal: never shown on a status page." error={errors.title}>
         {(c) => (
           <Input
@@ -228,7 +244,7 @@ export default function CreateIncidentDialog({
           <Textarea {...c} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
         )}
       </Field>
-      {kind === "security" && (
+      {kind === "security" && !wholeOrg && (
         <Field
           label="Aware since"
           hint="When your organization became aware. Reporting deadlines count from it."

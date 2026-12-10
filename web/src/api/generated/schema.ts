@@ -1232,6 +1232,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/members/{userId}/incident-access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Give or take away a member's access to organization incidents
+     * @description Maintainer or owner (a maintainer does not change an owner). `incidentAccess` `read` or
+     *     `work` gives that access to the organization's incidents without any project role, null
+     *     takes it away. Audited as `member.incident_access_changed`. Applies on the member's next
+     *     request.
+     */
+    put: operations["setMemberIncidentAccess"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/members/{userId}": {
     parameters: {
       query?: never;
@@ -2888,7 +2914,9 @@ export interface paths {
      *     organization owners. `projectId` limits the list to one project (404 when the caller does
      *     not see it); `status`, `severity` and `source` keep the matching incidents and `mine` those
      *     the caller created or commands. Archived incidents are left out unless `archived` is true,
-     *     which lists only them.
+     *     which lists only them. `organization` true keeps the organization incidents (no project). An
+     *     organization incident is listed under `projectId` only while one of its linked monitors is in
+     *     that project.
      *
      *     The list is paged: at most `limit` items (default and maximum 100) and `nextCursor`, the
      *     `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
@@ -2897,7 +2925,19 @@ export interface paths {
      */
     get: operations["listIncidents"];
     put?: never;
-    post?: never;
+    /**
+     * Open an incident for the whole organization
+     * @description Opens a manual incident that belongs to no project, for a failure that spans teams. It is
+     *     numbered `ORG-1`, `ORG-2`, ... per organization. Needs an organization role of `member` or
+     *     higher, or the incident access `work` (`incident.create` there). Anyone who may read
+     *     incidents in some project, or has the incident access, can read it; changing it needs the
+     *     same organization role or `work`, and publishing it or managing its access list needs an
+     *     organization `maintainer` or `owner`. `source` must be `manual`: a security incident
+     *     belongs to a project. Linked monitors may be of any project the caller sees (422
+     *     otherwise), and the commander needs an organization role of `member` or higher or the access
+     *     `work`. The organization-wide notification channels get `incident_opened`.
+     */
+    post: operations["createOrganizationIncident"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4531,6 +4571,8 @@ export interface components {
        *     ]
        */
       organization: string[];
+      /** @description The organization-wide access to incidents given without a project role (see `setMemberIncidentAccess`); null when none. It grants the incident permissions for organization incidents only. */
+      incidentAccess?: components["schemas"]["MemberIncidentAccess"] | null;
       projects: components["schemas"]["ProjectPermissions"][];
       /** @description Every permission in the order of the role documentation, with the roles that hold it */
       catalogue: components["schemas"]["PermissionDefinition"][];
@@ -4977,6 +5019,17 @@ export interface components {
       isPlatformAdmin: boolean;
       /** @description The system admin; its role cannot be changed and it cannot be removed */
       isSystemAdmin: boolean;
+      /** @description The organization-wide access to incidents given without a project role; null when none */
+      incidentAccess?: components["schemas"]["MemberIncidentAccess"] | null;
+    };
+    /**
+     * @description `read` reads every organization incident, `work` also opens and changes them. Neither reaches
+     *     projects, monitors or security findings.
+     * @enum {string}
+     */
+    MemberIncidentAccess: "read" | "work";
+    MemberIncidentAccessUpdate: {
+      incidentAccess: components["schemas"]["MemberIncidentAccess"] | null;
     };
     /** @description The `cursor` that returns the next page; null on the last page */
     NextCursor: string | null;
@@ -6282,6 +6335,8 @@ export interface components {
     IncidentSourceFilter: components["schemas"]["IncidentSource"];
     /** @description true lists the archive (archived incidents only); the default lists the others */
     IncidentArchivedFilter: boolean;
+    /** @description true keeps the incidents of the whole organization (no project) */
+    IncidentOrganizationFilter: boolean;
     /** @description Only the incidents the caller created or commands */
     IncidentMineFilter: boolean;
   };
@@ -7944,6 +7999,41 @@ export interface operations {
       };
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setMemberIncidentAccess: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemberIncidentAccessUpdate"];
+      };
+    };
+    responses: {
+      /** @description The member after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Member"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       default: components["responses"]["Error"];
     };
   };
@@ -10608,6 +10698,8 @@ export interface operations {
         mine?: components["parameters"]["IncidentMineFilter"];
         /** @description true lists the archive (archived incidents only); the default lists the others */
         archived?: components["parameters"]["IncidentArchivedFilter"];
+        /** @description true keeps the incidents of the whole organization (no project) */
+        organization?: components["parameters"]["IncidentOrganizationFilter"];
         /** @description Page size of a cursor-paged incident list */
         limit?: components["parameters"]["IncidentPageLimit"];
         /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
@@ -10632,6 +10724,38 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createOrganizationIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManagedIncidentCreate"];
+      };
+    };
+    responses: {
+      /** @description The new incident */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

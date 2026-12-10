@@ -59,9 +59,15 @@ describe("mayResolve", () => {
 
 describe("incident names", () => {
   it("numbers manual incidents and names automatic ones", () => {
-    expect(incidentRef({ number: 12, numberKind: "incident" })).toBe("INC-12");
-    expect(incidentRef({ number: 3, numberKind: "restricted" })).toBe("SEC-3");
-    expect(incidentRef({ number: null, numberKind: null })).toBeNull();
+    const inProject = { source: "manual", projectId: "p1" } as const;
+    expect(incidentRef({ ...inProject, number: 12, numberKind: "incident" })).toBe("INC-12");
+    expect(incidentRef({ ...inProject, number: 3, numberKind: "restricted" })).toBe("SEC-3");
+    expect(
+      incidentRef({ source: "manual", projectId: null, number: 2, numberKind: "incident" }),
+    ).toBe("ORG-2");
+    expect(
+      incidentRef({ source: "monitor", projectId: "p1", number: null, numberKind: null }),
+    ).toBeNull();
     expect(incidentTitle({ title: "DB down", source: "manual", reason: null })).toBe("DB down");
     expect(incidentTitle({ title: "", source: "monitor", reason: "http_status" })).toBe(
       "Monitor failing (http status)",

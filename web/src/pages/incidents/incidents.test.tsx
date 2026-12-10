@@ -215,6 +215,35 @@ describe("incidents list", () => {
   });
 });
 
+describe("organization incidents", () => {
+  it("opens an incident of the whole organization and names it ORG-n", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([]),
+      "POST /api/v1/incidents": () =>
+        json(incident({ id: "i8", number: 2, title: "Database down", projectId: null }), 201),
+      "GET /api/v1/incidents/i8": () =>
+        json(incident({ id: "i8", number: 2, title: "Database down", projectId: null })),
+      "GET /api/v1/incidents/i8/events": () => page([]),
+      "GET /api/v1/incidents/i8/followups": () => json({ items: [] }),
+    });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Project"), "Whole organization");
+    expect(within(dialog).queryByText("Security incident")).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText("Title"), "Database down");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+    expect(await screen.findByRole("heading", { name: "Database down" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("ORG-2 opened");
+    expect((await sent(mock, "POST", "/api/v1/incidents")).at(-1)!.body).toEqual({
+      source: "manual",
+      title: "Database down",
+      severity: "sev3",
+    });
+  });
+});
+
 describe("open incident dialog", () => {
   it("checks the form, maps the server's field errors and opens the incident", async () => {
     let answer = () => problem(422, "Invalid");

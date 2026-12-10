@@ -37,7 +37,7 @@ func (m *Manager) monitorLink(ctx context.Context, a Actor, id, monitorID uuid.U
 		}
 		kind, action := "monitor_linked", "incident.monitor_linked"
 		if link {
-			if err := m.linkMonitor(ctx, q, a, id, *cur.ProjectID, monitorID); err != nil {
+			if err := m.linkMonitor(ctx, q, a, id, projectOf(cur), monitorID); err != nil {
 				return err
 			}
 		} else {
@@ -69,7 +69,8 @@ func (m *Manager) monitorLink(ctx context.Context, a Actor, id, monitorID uuid.U
 // linkMonitor links a live monitor of project (a field error otherwise); linking twice is a no-op.
 func (m *Manager) linkMonitor(ctx context.Context, q *incidentsdb.Queries, a Actor, id, project, monitorID uuid.UUID) error {
 	mp, err := q.MonitorProject(ctx, incidentsdb.MonitorProjectParams{TenantID: a.TenantID, ID: monitorID})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && mp != project) {
+	// An organization incident (project nil) takes monitors of any project the actor sees.
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && ((project != uuid.Nil && mp != project) || !a.Access.Sees(mp))) {
 		verr := &validation.Error{}
 		verr.Add("monitorId", "no such monitor in the incident's project")
 		return verr
@@ -114,7 +115,7 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 		if err != nil {
 			return fmt.Errorf("incidents: status page: %w", err)
 		}
-		if !mayUsePage(a, page.ProjectID, *cur.ProjectID) {
+		if !mayUsePage(a, page.ProjectID, cur.ProjectID) {
 			return ErrNotFound
 		}
 		kind, action := "page_published", "incident.page_published"
@@ -170,11 +171,19 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 // mayUsePage: a page of the incident's project needs statuspage.manage there; an
 // organization-level page needs organization.statuspages.manage. Pages of other projects are not
 // offered (not found).
-func mayUsePage(a Actor, pageProject *uuid.UUID, incidentProject uuid.UUID) bool {
+func mayUsePage(a Actor, pageProject, incidentProject *uuid.UUID) bool {
 	if pageProject == nil {
 		return a.Access.Holds("organization.statuspages.manage")
 	}
-	return *pageProject == incidentProject && a.Access.CanIn(incidentProject, "statuspage.manage")
+	return incidentProject != nil && *pageProject == *incidentProject && a.Access.CanIn(*incidentProject, "statuspage.manage")
+}
+
+// projectOf is the incident's project, uuid.Nil for an organization incident.
+func projectOf(in Incident) uuid.UUID {
+	if in.ProjectID == nil {
+		return uuid.Nil
+	}
+	return *in.ProjectID
 }
 
 // SetTags replaces the tags of an incident (at most MaxTags, lower-case slugs).
@@ -284,7 +293,7 @@ func (m *Manager) ListAccess(ctx context.Context, a Actor, id uuid.UUID) ([]Acce
 		if err != nil {
 			return err
 		}
-		if !a.can(cur.ProjectID, "incident.manage") {
+		if !a.can(cur, "incident.manage") {
 			return authz.ErrProjectForbidden
 		}
 		rows, err := q.ListAccess(ctx, incidentsdb.ListAccessParams{TenantID: a.TenantID, IncidentID: id})

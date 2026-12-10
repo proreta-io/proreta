@@ -24,12 +24,14 @@ import (
 
 // Audit actions of member management. Metadata never carries a token.
 const (
-	ActionMemberInvited        = "member.invited"
-	ActionInvitationRevoked    = "invitation.revoked"
-	ActionMemberJoined         = "member.joined"
-	ActionMemberRoleChanged    = "member.role_changed"
-	ActionMemberRemoved        = "member.removed"
-	ActionOrganizationSwitched = "organization.switched"
+	ActionMemberInvited     = "member.invited"
+	ActionInvitationRevoked = "invitation.revoked"
+	ActionMemberJoined      = "member.joined"
+	ActionMemberRoleChanged = "member.role_changed"
+	// ActionMemberIncidentAccessChanged: the organization-wide incident access of a member changed.
+	ActionMemberIncidentAccessChanged = "member.incident_access_changed"
+	ActionMemberRemoved               = "member.removed"
+	ActionOrganizationSwitched        = "organization.switched"
 	// ActionOrganizationDeleted is written by the database function that deletes the organization, not by Go.
 	ActionOrganizationDeleted = "organization.deleted"
 )
@@ -69,6 +71,8 @@ type Member struct {
 	IsSystemAdmin bool
 	// Status is the account status (active or disabled); set by ListMembers.
 	Status string
+	// IncidentAccess is "read", "work" or "" (see authz.IncidentRead); set by ListMembers.
+	IncidentAccess string
 }
 
 // ListMembers returns one page of the members of the organization, oldest first, and the cursor
@@ -119,7 +123,7 @@ func (s *Service) listMembers(ctx context.Context, tenantID uuid.UUID, projectID
 		out = make([]Member, len(rows))
 		for i, r := range rows {
 			out[i] = Member{UserID: r.UserID, Login: r.Email, DisplayName: r.DisplayName, Role: r.Role,
-				JoinedAt: r.CreatedAt, IsPlatformAdmin: r.IsPlatformAdmin, IsSystemAdmin: r.IsSystemAdmin, Status: r.Status}
+				JoinedAt: r.CreatedAt, IsPlatformAdmin: r.IsPlatformAdmin, IsSystemAdmin: r.IsSystemAdmin, Status: r.Status, IncidentAccess: r.IncidentAccess}
 		}
 		out, next = pagecursor.Trim(page, out, func(m Member) pagecursor.Position {
 			return pagecursor.Position{At: m.JoinedAt, ID: m.UserID}
@@ -214,7 +218,7 @@ func changeRole(ctx context.Context, tx pgx.Tx, a Actor, actor authz.Actor, user
 	if !authz.CanManage(actor, authz.Role(m.Role), authz.Role(role)) {
 		return Member{}, false, authz.ErrForbidden
 	}
-	out := Member{UserID: userID, Login: m.Email, DisplayName: m.DisplayName, Role: m.Role, JoinedAt: m.CreatedAt, IsPlatformAdmin: m.IsPlatformAdmin, IsSystemAdmin: m.IsSystemAdmin, Status: m.Status}
+	out := Member{UserID: userID, Login: m.Email, DisplayName: m.DisplayName, Role: m.Role, JoinedAt: m.CreatedAt, IsPlatformAdmin: m.IsPlatformAdmin, IsSystemAdmin: m.IsSystemAdmin, Status: m.Status, IncidentAccess: m.IncidentAccess}
 	if m.Role == role {
 		return out, false, nil
 	}
@@ -230,6 +234,49 @@ func changeRole(ctx context.Context, tx pgx.Tx, a Actor, actor authz.Actor, user
 		EntityType: "user", EntityID: userID.String(), IP: a.IP,
 		Metadata: map[string]any{"from": roleLabel(m.Role), "to": roleLabel(role)},
 	})
+}
+
+// SetIncidentAccess gives a member the organization-wide incident access "read" or "work", or
+// takes it away ("" ). Maintainers and owners only; a maintainer does not touch an owner.
+func (s *Service) SetIncidentAccess(ctx context.Context, a Actor, userID uuid.UUID, access string) (Member, error) {
+	if access != "" && access != authz.IncidentRead && access != authz.IncidentWork {
+		return Member{}, fmt.Errorf("%w: unknown incident access", authz.ErrForbidden)
+	}
+	var out Member
+	err := db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
+		actor, err := lockActorRole(ctx, tx, a)
+		if err != nil {
+			return err
+		}
+		q := authdb.New(tx)
+		m, err := q.LockMember(ctx, authdb.LockMemberParams{TenantID: a.TenantID, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMemberNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock member: %w", err)
+		}
+		if !authz.CanManage(actor, authz.Role(m.Role), authz.Role(m.Role)) {
+			return authz.ErrForbidden
+		}
+		out = Member{UserID: userID, Login: m.Email, DisplayName: m.DisplayName, Role: m.Role, JoinedAt: m.CreatedAt, IsPlatformAdmin: m.IsPlatformAdmin,
+			IsSystemAdmin: m.IsSystemAdmin, Status: m.Status, IncidentAccess: access}
+		if m.IncidentAccess == access {
+			return nil
+		}
+		if _, err := q.UpdateMembershipIncidentAccess(ctx, authdb.UpdateMembershipIncidentAccessParams{TenantID: a.TenantID, UserID: userID, IncidentAccess: access}); err != nil {
+			return fmt.Errorf("update incident access: %w", err)
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			TenantID: a.TenantID, ActorUserID: &a.UserID, Action: ActionMemberIncidentAccessChanged,
+			EntityType: "user", EntityID: userID.String(), IP: a.IP,
+			Metadata: map[string]any{"from": roleLabel(m.IncidentAccess), "to": roleLabel(access)},
+		})
+	})
+	if err != nil {
+		return Member{}, wrapMemberErr("set incident access", err)
+	}
+	return out, nil
 }
 
 // RemoveMember ends a membership and with it the user's sessions in the organization; the user

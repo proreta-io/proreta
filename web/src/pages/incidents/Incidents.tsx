@@ -42,6 +42,8 @@ import {
   incidentErrorMessage,
   incidentRef,
   incidentTitle,
+  isOrganizationIncident,
+  scopeLabel,
   isFeatureUnavailable,
   isNotFound,
   SEVERITIES,
@@ -129,7 +131,9 @@ function IncidentList() {
     : can.anywhere("incident.create");
   const filtering = Object.values(filter).some(Boolean);
   const data = list.data;
-  const showProject = !projectId && (scope.projects.data?.items.length ?? 0) > 1;
+  const showProject =
+    !projectId &&
+    ((scope.projects.data?.items.length ?? 0) > 1 || !!data?.items.some(isOrganizationIncident));
 
   return (
     <section className="flex flex-col gap-5">
@@ -207,6 +211,22 @@ function IncidentList() {
             </option>
           ))}
         </Select>
+        {!projectId && (
+          <Select
+            aria-label="Scope"
+            value={filter.organization ? "organization" : ""}
+            onChange={(e) =>
+              setFilter((f) => ({
+                ...f,
+                organization: e.target.value === "organization" || undefined,
+              }))
+            }
+            className="max-sm:w-full sm:w-40"
+          >
+            <option value="">Every scope</option>
+            <option value="organization">Organization</option>
+          </Select>
+        )}
         <Select
           aria-label="View"
           value={filter.archived ? "archive" : "live"}
@@ -324,7 +344,7 @@ function IncidentList() {
                       </span>
                       {showProject && (
                         <span className="text-caption text-muted-foreground lg:hidden">
-                          {scope.projects.data?.items.find((p) => p.id === i.projectId)?.name ?? ""}
+                          {scopeLabel(i, scope.projects.data?.items)}
                         </span>
                       )}
                     </div>
@@ -348,8 +368,7 @@ function IncidentList() {
                   </Td>
                   {showProject && (
                     <Td className="text-caption text-muted-foreground max-lg:hidden">
-                      {scope.projects.data?.items.find((p) => p.id === i.projectId)?.name ??
-                        "Organization"}
+                      {scopeLabel(i, scope.projects.data?.items)}
                     </Td>
                   )}
                   <Td numeric className="text-subtle-foreground max-sm:hidden">

@@ -41,6 +41,7 @@ import {
   incidentErrorMessage,
   isAutomatic,
   parseTags,
+  isOrganizationIncident,
 } from "../../lib/incidents";
 import { canManageStatusPageOf, usePermissions } from "../../lib/permissions";
 import type { IncidentContext } from "./IncidentDetails";
@@ -73,7 +74,7 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
   const monitors = useQuery({
     queryKey: queryKeys.monitorPages(i.projectId ?? undefined, "", "picker"),
     queryFn: () => listMonitorsPage(i.projectId ?? undefined, undefined, {}, 100),
-    enabled: i.projectId !== null,
+    enabled: i.projectId !== null || isOrganizationIncident(i),
   });
   const link = useMutation({
     mutationFn: (monitorId: string) => linkIncidentMonitor(i.id, monitorId),

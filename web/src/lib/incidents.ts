@@ -55,13 +55,30 @@ export const SOURCE_LABELS: Record<IncidentSource, string> = {
 export const isAutomatic = (i: Pick<ManagedIncident, "source">) =>
   i.source === "monitor" || i.source === "specula";
 
+/** A manual incident of the whole organization: it has no project. */
+export const isOrganizationIncident = (i: Pick<ManagedIncident, "source" | "projectId">) =>
+  i.source === "manual" && i.projectId === null;
+
 /**
  * "INC-12" for manual incidents, "SEC-3" for restricted ones (they are numbered apart, so hidden
- * incidents leave no gaps); automatic incidents have no number.
+ * incidents leave no gaps), "ORG-2" for those of the whole organization; automatic incidents have
+ * no number.
  */
-export function incidentRef(i: Pick<ManagedIncident, "number" | "numberKind">): string | null {
+export function incidentRef(
+  i: Pick<ManagedIncident, "number" | "numberKind" | "source" | "projectId">,
+): string | null {
   if (i.number === null) return null;
+  if (isOrganizationIncident(i)) return `ORG-${i.number}`;
   return `${i.numberKind === "restricted" ? "SEC" : "INC"}-${i.number}`;
+}
+
+/** Where an incident lives, for a list: its project, "Whole organization" or "Organization" (Specula). */
+export function scopeLabel(
+  i: Pick<ManagedIncident, "source" | "projectId">,
+  projects: { id: string; name: string }[] | undefined,
+): string {
+  if (i.projectId) return projects?.find((p) => p.id === i.projectId)?.name ?? "";
+  return isOrganizationIncident(i) ? "Whole organization" : "Organization";
 }
 
 /** The internal title, or a stand-in for an automatic incident nobody named. */

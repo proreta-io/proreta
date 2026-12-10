@@ -29,6 +29,7 @@ func (s *server) GetPermissions(ctx context.Context, _ gen.GetPermissionsRequest
 		r := gen.MembershipRole(a.Access.Role)
 		out.OrganizationRole = &r
 	}
+	out.IncidentAccess = optIncidentAccess(a.Access.IncidentAccess)
 	for i, p := range list {
 		out.Projects[i] = gen.ProjectPermissions{ProjectId: p.ID, Name: p.Name, Role: gen.MembershipRole(p.Role), Permissions: names(authz.ProjectPermissions(p.Role))}
 	}

@@ -76,6 +76,31 @@ func (q *Queries) DisableUser(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const getMembershipAccess = `-- name: GetMembershipAccess :one
+SELECT coalesce(role, '')::text AS role, coalesce(incident_access, '')::text AS incident_access
+FROM memberships
+WHERE tenant_id = $1 AND user_id = $2
+`
+
+type GetMembershipAccessParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+type GetMembershipAccessRow struct {
+	Role           string
+	IncidentAccess string
+}
+
+// The organization role and the incident access; both empty for a person who belongs only through
+// projects without the access.
+func (q *Queries) GetMembershipAccess(ctx context.Context, arg GetMembershipAccessParams) (GetMembershipAccessRow, error) {
+	row := q.db.QueryRow(ctx, getMembershipAccess, arg.TenantID, arg.UserID)
+	var i GetMembershipAccessRow
+	err := row.Scan(&i.Role, &i.IncidentAccess)
+	return i, err
+}
+
 const getMembershipRole = `-- name: GetMembershipRole :one
 SELECT coalesce(role, '')::text AS role
 FROM memberships

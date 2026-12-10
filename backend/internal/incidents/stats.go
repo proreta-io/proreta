@@ -48,7 +48,7 @@ func (m *Manager) Stats(ctx context.Context, a Actor, project *uuid.UUID, from, 
 	var out Stats
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
 		r, err := q.IncidentStats(ctx, incidentsdb.IncidentStatsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs),
-			OrgOwner: owner, UserID: a.UserID, ProjectID: project, FromAt: from, ToAt: to})
+			OrgOwner: owner, UserID: a.UserID, ProjectID: project, FromAt: from, ToAt: to, OrgIncidents: a.orgIncidents()})
 		if err != nil {
 			return fmt.Errorf("incidents: stats: %w", err)
 		}

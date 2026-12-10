@@ -36,22 +36,23 @@ WHERE u.tenant_id = $1 AND u.status = 'resolved' AND u.archived_at IS NULL
     SELECT i.id FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
-      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]))
-      AND (i.visibility = 'tenant' OR $4::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid
-           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $5::uuid))
-      AND ($6::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $6::uuid)
-      AND ($7::uuid IS NULL OR i.monitor_id = $7::uuid)
+      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND $4::boolean))
+      AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
+      AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid)
+      AND ($8::uuid IS NULL OR i.monitor_id = $8::uuid)
   )
 `
 
 type ArchiveResolvedIncidentsParams struct {
-	TenantID    uuid.UUID
-	AllProjects bool
-	ProjectIds  []uuid.UUID
-	OrgOwner    bool
-	UserID      uuid.UUID
-	ProjectID   *uuid.UUID
-	MonitorID   *uuid.UUID
+	TenantID     uuid.UUID
+	AllProjects  bool
+	ProjectIds   []uuid.UUID
+	OrgIncidents bool
+	OrgOwner     bool
+	UserID       uuid.UUID
+	ProjectID    *uuid.UUID
+	MonitorID    *uuid.UUID
 }
 
 // Archives the resolved, unarchived incidents the actor may see and update, optionally of one
@@ -61,6 +62,7 @@ func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResol
 		arg.TenantID,
 		arg.AllProjects,
 		arg.ProjectIds,
+		arg.OrgIncidents,
 		arg.OrgOwner,
 		arg.UserID,
 		arg.ProjectID,
@@ -655,11 +657,11 @@ WITH v AS (
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
-      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]))
-      AND (i.visibility = 'tenant' OR $4::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid
-           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $5::uuid))
-      AND ($6::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $6::uuid)
-      AND i.started_at >= $7 AND i.started_at < $8
+      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND $4::boolean))
+      AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
+      AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid)
+      AND i.started_at >= $8 AND i.started_at < $9
 )
 SELECT count(*)::int AS total,
        count(*) FILTER (WHERE status <> 'resolved')::int AS open,
@@ -682,14 +684,15 @@ FROM v
 `
 
 type IncidentStatsParams struct {
-	TenantID    uuid.UUID
-	AllProjects bool
-	ProjectIds  []uuid.UUID
-	OrgOwner    bool
-	UserID      uuid.UUID
-	ProjectID   *uuid.UUID
-	FromAt      time.Time
-	ToAt        time.Time
+	TenantID     uuid.UUID
+	AllProjects  bool
+	ProjectIds   []uuid.UUID
+	OrgIncidents bool
+	OrgOwner     bool
+	UserID       uuid.UUID
+	ProjectID    *uuid.UUID
+	FromAt       time.Time
+	ToAt         time.Time
 }
 
 type IncidentStatsRow struct {
@@ -720,6 +723,7 @@ func (q *Queries) IncidentStats(ctx context.Context, arg IncidentStatsParams) (I
 		arg.TenantID,
 		arg.AllProjects,
 		arg.ProjectIds,
+		arg.OrgIncidents,
 		arg.OrgOwner,
 		arg.UserID,
 		arg.ProjectID,
@@ -1436,27 +1440,33 @@ SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS p
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = $1
-  AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]))
-  AND (i.visibility = 'tenant' OR $4::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid
-       OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $5::uuid))
-  AND ($6::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $6::uuid)
-  AND ($7::text IS NULL OR i.status = $7::text)
-  AND ($8::text IS NULL OR i.severity = $8::text)
-  AND ($9::text IS NULL OR i.source = $9::text)
-  AND (NOT $10::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid)
-  AND ($11::boolean = (i.archived_at IS NOT NULL))
-  AND ($12::timestamptz IS NULL OR (i.started_at, i.id) < ($12::timestamptz, $13::uuid))
+  AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND $4::boolean))
+  AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
+       OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
+  AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid
+       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
+           SELECT 1 FROM incident_monitors AS im JOIN monitors AS mm ON mm.tenant_id = im.tenant_id AND mm.id = im.monitor_id
+           WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = $7::uuid)))
+  AND (NOT $8::boolean OR (i.project_id IS NULL AND i.source = 'manual'))
+  AND ($9::text IS NULL OR i.status = $9::text)
+  AND ($10::text IS NULL OR i.severity = $10::text)
+  AND ($11::text IS NULL OR i.source = $11::text)
+  AND (NOT $12::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid)
+  AND ($13::boolean = (i.archived_at IS NOT NULL))
+  AND ($14::timestamptz IS NULL OR (i.started_at, i.id) < ($14::timestamptz, $15::uuid))
 ORDER BY i.started_at DESC, i.id DESC
-LIMIT $14::int
+LIMIT $16::int
 `
 
 type ListIncidentsParams struct {
 	TenantID     uuid.UUID
 	AllProjects  bool
 	ProjectIds   []uuid.UUID
+	OrgIncidents bool
 	OrgOwner     bool
 	UserID       uuid.UUID
 	ProjectID    *uuid.UUID
+	OrgOnly      bool
 	Status       *string
 	Severity     *string
 	Source       *string
@@ -1503,9 +1513,11 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 		arg.TenantID,
 		arg.AllProjects,
 		arg.ProjectIds,
+		arg.OrgIncidents,
 		arg.OrgOwner,
 		arg.UserID,
 		arg.ProjectID,
+		arg.OrgOnly,
 		arg.Status,
 		arg.Severity,
 		arg.Source,
@@ -1718,6 +1730,26 @@ type NextNumberParams struct {
 // Race-free per-project sequence: the counter row is locked until the transaction ends.
 func (q *Queries) NextNumber(ctx context.Context, arg NextNumberParams) (int32, error) {
 	row := q.db.QueryRow(ctx, nextNumber, arg.TenantID, arg.ProjectID, arg.Kind)
+	var last_number int32
+	err := row.Scan(&last_number)
+	return last_number, err
+}
+
+const nextOrgNumber = `-- name: NextOrgNumber :one
+INSERT INTO incident_org_counters (tenant_id, kind, last_number)
+VALUES ($1, $2, 1)
+ON CONFLICT (tenant_id, kind) DO UPDATE SET last_number = incident_org_counters.last_number + 1
+RETURNING last_number
+`
+
+type NextOrgNumberParams struct {
+	TenantID uuid.UUID
+	Kind     string
+}
+
+// Race-free per-organization sequence of organization incidents.
+func (q *Queries) NextOrgNumber(ctx context.Context, arg NextOrgNumberParams) (int32, error) {
+	row := q.db.QueryRow(ctx, nextOrgNumber, arg.TenantID, arg.Kind)
 	var last_number int32
 	err := row.Scan(&last_number)
 	return last_number, err
@@ -2120,6 +2152,28 @@ type UserSeesRestrictedParams struct {
 // access list or an organization owner.
 func (q *Queries) UserSeesRestricted(ctx context.Context, arg UserSeesRestrictedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, userSeesRestricted, arg.TenantID, arg.IncidentID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const userWorksOrgIncidents = `-- name: UserWorksOrgIncidents :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms
+    WHERE ms.tenant_id = $1 AND ms.user_id = $2::uuid
+      AND (ms.role IN ('owner', 'maintainer', 'member') OR ms.incident_access = 'work')
+)::boolean
+`
+
+type UserWorksOrgIncidentsParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+// Whether a person may work on organization incidents: a member or higher at the organization
+// level, or the incident access "work".
+func (q *Queries) UserWorksOrgIncidents(ctx context.Context, arg UserWorksOrgIncidentsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userWorksOrgIncidents, arg.TenantID, arg.UserID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

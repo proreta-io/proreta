@@ -137,6 +137,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ArchiveResolvedIncidents` | `POST /api/v1/incident-archive` | `incident.update` |
 | `GetIncidentStats` | `GET /api/v1/incident-stats` | `incident.read` |
 | `ListIncidents` | `GET /api/v1/incidents` | `incident.read` |
+| `CreateOrganizationIncident` | `POST /api/v1/incidents` | `incident.create` |
 | `GetIncident` | `GET /api/v1/incidents/{incidentId}` | `incident.read` |
 | `UpdateIncident` | `PATCH /api/v1/incidents/{incidentId}` | `incident.update` |
 | `ListIncidentAccess` | `GET /api/v1/incidents/{incidentId}/access` | `incident.manage` |
@@ -172,6 +173,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ListMembers` | `GET /api/v1/members` | `project.members.read` |
 | `RemoveMember` | `DELETE /api/v1/members/{userId}` | `organization.members.manage` |
 | `UpdateMember` | `PATCH /api/v1/members/{userId}` | `organization.members.manage` |
+| `SetMemberIncidentAccess` | `PUT /api/v1/members/{userId}/incident-access` | `organization.members.manage` |
 | `ListMonitors` | `GET /api/v1/monitors` | `monitor.read` |
 | `CreateMonitor` | `POST /api/v1/monitors` | `monitor.create` |
 | `DeleteMonitor` | `DELETE /api/v1/monitors/{monitorId}` | `monitor.delete` |

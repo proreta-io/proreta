@@ -63,6 +63,32 @@ type Actor struct {
 	// PlatformAdmin is the user's platform-admin flag (users.is_platform_admin). It is not a role:
 	// only Can looks at it, for the operations marked PlatformAdmin.
 	PlatformAdmin bool
+	// IncidentAccess is the organization-wide access to incidents given to a person without a role
+	// (IncidentRead or IncidentWork); it never reaches projects, monitors or findings.
+	IncidentAccess string
+}
+
+// Values of Actor.IncidentAccess.
+const (
+	IncidentRead = "read"
+	IncidentWork = "work"
+)
+
+// incidentAccessGrants are the permissions the incident access gives, for organization incidents.
+func incidentAccessGrants(access string, p Permission) bool {
+	switch p {
+	case "incident.read", "postmortem.read":
+		return access == IncidentRead || access == IncidentWork
+	case "incident.create", "incident.update", "postmortem.write":
+		return access == IncidentWork
+	}
+	return false
+}
+
+// HoldsIncident reports whether the actor holds p for organization incidents: through the
+// organization role or through the incident access.
+func (a Actor) HoldsIncident(p Permission) bool {
+	return a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p)
 }
 
 // ErrProjectForbidden means the actor sees the project but its role there does not allow the
@@ -128,7 +154,7 @@ func (a Actor) HoldsAnywhere(p Permission) bool {
 	case LevelOrganization:
 		return a.Holds(p)
 	case LevelProject:
-		if a.Holds(p) {
+		if a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p) {
 			return true
 		}
 		for _, r := range a.Projects {
@@ -419,38 +445,40 @@ var operations = map[string]Permission{
 
 	// Incident management. Reads are judged again per incident by the incidents service: a
 	// restricted incident is seen only by its creator, commander, access list and the owners.
-	"listincidents":            "incident.read",
-	"listprojectincidents":     "incident.read",
-	"getincident":              "incident.read",
-	"listincidentevents":       "incident.read",
-	"listincidentfollowups":    "incident.read",
-	"listincidentdeadlines":    "incident.read",
-	"getincidentstats":         "incident.read",
-	"createincident":           "incident.create",
-	"updateincident":           "incident.update",
-	"postincidentevent":        "incident.update",
-	"setincidentstatus":        "incident.update",
-	"archiveincident":          "incident.update",
-	"unarchiveincident":        "incident.update",
-	"archiveresolvedincidents": "incident.update",
-	"acknowledgeincident":      "incident.update",
-	"setincidentcommander":     "incident.update",
-	"linkincidentmonitor":      "incident.update",
-	"unlinkincidentmonitor":    "incident.update",
-	"setincidenttags":          "incident.update",
-	"createincidentfollowup":   "incident.update",
-	"updateincidentfollowup":   "incident.update",
-	"addincidentdeadline":      "incident.update",
-	"completeincidentdeadline": "incident.update",
-	"publishincident":          "incident.manage",
-	"unpublishincident":        "incident.manage",
-	"redactincidentevent":      "incident.manage",
-	"listincidentaccess":       "incident.manage",
-	"grantincidentaccess":      "incident.manage",
-	"revokeincidentaccess":     "incident.manage",
-	"getpostmortem":            "postmortem.read",
-	"getpostmortemtemplate":    "postmortem.read",
-	"putpostmortem":            "postmortem.write",
+	"listincidents":              "incident.read",
+	"listprojectincidents":       "incident.read",
+	"getincident":                "incident.read",
+	"listincidentevents":         "incident.read",
+	"listincidentfollowups":      "incident.read",
+	"listincidentdeadlines":      "incident.read",
+	"getincidentstats":           "incident.read",
+	"createincident":             "incident.create",
+	"createorganizationincident": "incident.create",
+	"setmemberincidentaccess":    "organization.members.manage",
+	"updateincident":             "incident.update",
+	"postincidentevent":          "incident.update",
+	"setincidentstatus":          "incident.update",
+	"archiveincident":            "incident.update",
+	"unarchiveincident":          "incident.update",
+	"archiveresolvedincidents":   "incident.update",
+	"acknowledgeincident":        "incident.update",
+	"setincidentcommander":       "incident.update",
+	"linkincidentmonitor":        "incident.update",
+	"unlinkincidentmonitor":      "incident.update",
+	"setincidenttags":            "incident.update",
+	"createincidentfollowup":     "incident.update",
+	"updateincidentfollowup":     "incident.update",
+	"addincidentdeadline":        "incident.update",
+	"completeincidentdeadline":   "incident.update",
+	"publishincident":            "incident.manage",
+	"unpublishincident":          "incident.manage",
+	"redactincidentevent":        "incident.manage",
+	"listincidentaccess":         "incident.manage",
+	"grantincidentaccess":        "incident.manage",
+	"revokeincidentaccess":       "incident.manage",
+	"getpostmortem":              "postmortem.read",
+	"getpostmortemtemplate":      "postmortem.read",
+	"putpostmortem":              "postmortem.write",
 	// Moving to review needs postmortem.write; approving and publishing postmortem.publish (the
 	// service decides per step).
 	"setpostmortemstatus": "postmortem.write",

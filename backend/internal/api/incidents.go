@@ -48,7 +48,7 @@ func (s *server) seeProject(ctx context.Context, id *uuid.UUID) error {
 }
 
 func (s *server) listIncidents(ctx context.Context, project *uuid.UUID, status *gen.IncidentStatus, severity *gen.IncidentSeverity,
-	source *gen.IncidentSource, mine, archived *bool, limit *int, cursor *string) (gen.ManagedIncidentList, error) {
+	source *gen.IncidentSource, mine, archived, organization *bool, limit *int, cursor *string) (gen.ManagedIncidentList, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
 		return gen.ManagedIncidentList{}, err
@@ -60,7 +60,7 @@ func (s *server) listIncidents(ctx context.Context, project *uuid.UUID, status *
 	if err != nil {
 		return gen.ManagedIncidentList{}, err
 	}
-	f := incidents.ListFilter{ProjectID: project, Mine: mine != nil && *mine, Archived: archived != nil && *archived, Page: page}
+	f := incidents.ListFilter{ProjectID: project, Mine: mine != nil && *mine, Archived: archived != nil && *archived, Organization: organization != nil && *organization, Page: page}
 	if status != nil {
 		f.Status = string(*status)
 	}
@@ -83,7 +83,7 @@ func (s *server) listIncidents(ctx context.Context, project *uuid.UUID, status *
 
 func (s *server) ListIncidents(ctx context.Context, req gen.ListIncidentsRequestObject) (gen.ListIncidentsResponseObject, error) {
 	p := req.Params
-	out, err := s.listIncidents(ctx, p.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Archived, p.Limit, p.Cursor)
+	out, err := s.listIncidents(ctx, p.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Archived, p.Organization, p.Limit, p.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (s *server) ListIncidents(ctx context.Context, req gen.ListIncidentsRequest
 
 func (s *server) ListProjectIncidents(ctx context.Context, req gen.ListProjectIncidentsRequestObject) (gen.ListProjectIncidentsResponseObject, error) {
 	p := req.Params
-	out, err := s.listIncidents(ctx, &req.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Archived, p.Limit, p.Cursor)
+	out, err := s.listIncidents(ctx, &req.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Archived, nil, p.Limit, p.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -136,15 +136,32 @@ func (s *server) ArchiveResolvedIncidents(ctx context.Context, req gen.ArchiveRe
 }
 
 func (s *server) CreateIncident(ctx context.Context, req gen.CreateIncidentRequestObject) (gen.CreateIncidentResponseObject, error) {
-	a, err := s.incidentActor(ctx)
-	if err != nil {
-		return nil, err
-	}
 	if err := s.seeProject(ctx, &req.ProjectId); err != nil {
 		return nil, err
 	}
-	b := req.Body
-	in := incidents.CreateInput{ProjectID: req.ProjectId, Title: b.Title, PublicTitle: deref(b.PublicTitle), Severity: string(b.Severity),
+	created, err := s.createIncident(ctx, req.ProjectId, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreateIncident201JSONResponse(created), nil
+}
+
+// CreateOrganizationIncident opens an incident of the whole organization (no project).
+func (s *server) CreateOrganizationIncident(ctx context.Context, req gen.CreateOrganizationIncidentRequestObject) (gen.CreateOrganizationIncidentResponseObject, error) {
+	created, err := s.createIncident(ctx, uuid.Nil, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreateOrganizationIncident201JSONResponse(created), nil
+}
+
+// createIncident opens an incident in a project, or of the organization when project is uuid.Nil.
+func (s *server) createIncident(ctx context.Context, project uuid.UUID, b *gen.ManagedIncidentCreate) (gen.ManagedIncident, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return gen.ManagedIncident{}, err
+	}
+	in := incidents.CreateInput{ProjectID: project, Title: b.Title, PublicTitle: deref(b.PublicTitle), Severity: string(b.Severity),
 		Summary: deref(b.Summary), StartedAt: b.StartedAt, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt, CommanderUserID: b.CommanderUserId,
 		MonitorIDs: deref(b.MonitorIds), Tags: deref(b.Tags)}
 	if b.Source != nil {
@@ -158,9 +175,9 @@ func (s *server) CreateIncident(ctx context.Context, req gen.CreateIncidentReque
 	}
 	created, err := s.incidents.Create(ctx, a, in)
 	if err != nil {
-		return nil, err
+		return gen.ManagedIncident{}, err
 	}
-	return gen.CreateIncident201JSONResponse(toManagedIncident(created, true)), nil
+	return toManagedIncident(created, true), nil
 }
 
 func (s *server) GetIncident(ctx context.Context, req gen.GetIncidentRequestObject) (gen.GetIncidentResponseObject, error) {

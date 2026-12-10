@@ -49,7 +49,7 @@ func (m *Manager) SetStatus(ctx context.Context, a Actor, id uuid.UUID, in Statu
 			return err
 		}
 		if in.Status == StatusResolved && !isUser(cur.CreatedBy, a.UserID) && !isUser(cur.CommanderUserID, a.UserID) &&
-			!a.can(cur.ProjectID, "incident.manage") {
+			!a.can(cur, "incident.manage") {
 			return authz.ErrProjectForbidden
 		}
 		now := m.now()
@@ -128,7 +128,7 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 			}
 			// A commander reads a restricted incident, so naming one widens it like the access
 			// list: incident.manage is needed unless the person already sees it.
-			if cur.Visibility == VisibilityRestricted && !a.can(cur.ProjectID, "incident.manage") {
+			if cur.Visibility == VisibilityRestricted && !a.can(cur, "incident.manage") {
 				sees, err := q.UserSeesRestricted(ctx, incidentsdb.UserSeesRestrictedParams{TenantID: a.TenantID, IncidentID: id, UserID: *user})
 				if err != nil {
 					return fmt.Errorf("incidents: commander: %w", err)
@@ -160,6 +160,18 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 // checkPersonFor checks a person against the incident's project; for an incident without a project
 // the person needs an organization role.
 func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, in Incident, user uuid.UUID, field string) error {
+	if in.Organization() {
+		ok, err := q.UserWorksOrgIncidents(ctx, incidentsdb.UserWorksOrgIncidentsParams{TenantID: tenantID, UserID: user})
+		if err != nil {
+			return fmt.Errorf("incidents: person: %w", err)
+		}
+		if !ok {
+			verr := &validation.Error{}
+			verr.Add(field, "may not work on organization incidents")
+			return verr
+		}
+		return nil
+	}
 	project := uuid.Nil
 	if in.ProjectID != nil {
 		project = *in.ProjectID
