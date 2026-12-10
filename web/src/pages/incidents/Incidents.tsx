@@ -60,12 +60,12 @@ const STATS_DAYS = 30;
  * The incidents list. `/incidents` follows the shell's project filter (every project the user sees
  * when it is "all"); `/projects/:projectId/incidents` is one project's list.
  */
-export default function Incidents() {
+export default function Incidents({ security = false }: { security?: boolean }) {
   const featured = useIncidentFeature();
-  return featured ? <IncidentList /> : <FeatureUnavailable />;
+  return featured ? <IncidentList security={security} /> : <FeatureUnavailable />;
 }
 
-function IncidentList() {
+function IncidentList({ security }: { security: boolean }) {
   const params = useParams();
   const scope = useProjectScope();
   const projectId = params.projectId ?? scope.projectId;
@@ -73,7 +73,7 @@ function IncidentList() {
   const can = usePermissions();
   const now = useNow(60_000);
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<IncidentFilter>({});
+  const [filter, setFilter] = useState<IncidentFilter>(security ? { source: "security" } : {});
   const [creating, setCreating] = useState(false);
 
   const list = useInfiniteQuery({
@@ -102,7 +102,7 @@ function IncidentList() {
   const canCreate = projectId
     ? can.inProject(projectId, "incident.create")
     : can.anywhere("incident.create");
-  const filtering = Object.values(filter).some(Boolean);
+  const filtering = Object.entries(filter).some(([k, v]) => v && !(security && k === "source"));
   const data = list.data;
   const showProject = !projectId && (scope.projects.data?.items.length ?? 0) > 1;
 
@@ -111,7 +111,7 @@ function IncidentList() {
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5 pt-6 sm:pt-10">
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="text-headline leading-[1.1] font-semibold tracking-[-0.02em] sm:text-display">
-            Incidents
+            {security ? "Security" : "Incidents"}
           </h1>
           <p className="text-caption text-muted-foreground">
             {projectName ? `Project ${projectName}` : "Every project you can see"}
@@ -132,7 +132,7 @@ function IncidentList() {
         </p>
       )}
 
-      <Stats projectId={projectId} now={now} />
+      {!security && <Stats projectId={projectId} now={now} />}
 
       <div
         className="flex flex-wrap items-center gap-x-3 gap-y-2"
@@ -172,21 +172,23 @@ function IncidentList() {
             </option>
           ))}
         </Select>
-        <Select
-          aria-label="Source"
-          value={filter.source ?? ""}
-          onChange={(e) =>
-            setFilter((f) => ({ ...f, source: (e.target.value || undefined) as IncidentSource }))
-          }
-          className="max-sm:w-full sm:w-40"
-        >
-          <option value="">All sources</option>
-          {(Object.keys(SOURCE_LABELS) as IncidentSource[]).map((s) => (
-            <option key={s} value={s}>
-              {SOURCE_LABELS[s]}
-            </option>
-          ))}
-        </Select>
+        {!security && (
+          <Select
+            aria-label="Source"
+            value={filter.source ?? ""}
+            onChange={(e) =>
+              setFilter((f) => ({ ...f, source: (e.target.value || undefined) as IncidentSource }))
+            }
+            className="max-sm:w-full sm:w-40"
+          >
+            <option value="">All sources</option>
+            {(Object.keys(SOURCE_LABELS) as IncidentSource[]).map((s) => (
+              <option key={s} value={s}>
+                {SOURCE_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+        )}
         <Checkbox
           label="Mine"
           description="Opened or led by me"
@@ -219,7 +221,11 @@ function IncidentList() {
               : "Incidents opened by failing monitors appear here, and so do the ones people open by hand for anything else that goes wrong."}
           </p>
           {filtering && (
-            <Button variant="secondary" size="small" onClick={() => setFilter({})}>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setFilter(security ? { source: "security" } : {})}
+            >
               Clear filters
             </Button>
           )}
@@ -309,6 +315,7 @@ function IncidentList() {
       {creating && (
         <CreateIncidentDialog
           projectId={projectId}
+          defaultKind={security ? "security" : "manual"}
           onClose={() => setCreating(false)}
           onCreated={(i) => void navigate(`/incidents/${i.id}`)}
         />

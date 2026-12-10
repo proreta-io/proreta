@@ -49,6 +49,28 @@ describe("incidents navigation", () => {
   });
 });
 
+describe("security section", () => {
+  it("has its own menu entry and lists only security incidents", async () => {
+    const urls: string[] = [];
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": (req) => {
+        urls.push(req.url);
+        return page([incident({ source: "security", title: "Leaked key" })]);
+      },
+    });
+    renderApp("/security");
+    expect(await screen.findByRole("heading", { name: "Security" })).toBeInTheDocument();
+    expect(await screen.findByRole("row", { name: /Leaked key/ })).toBeInTheDocument();
+    expect(new URL(urls[0]!).searchParams.get("source")).toBe("security");
+    expect(screen.getAllByRole("link", { name: "Security" })[0]).toHaveAttribute(
+      "href",
+      "/security",
+    );
+    expect(screen.queryByRole("combobox", { name: "Source" })).not.toBeInTheDocument();
+  });
+});
+
 describe("incidents list", () => {
   it("lists incidents with the period's figures and loads more", async () => {
     const mock = mockApi({

@@ -197,7 +197,11 @@ describe("security deadlines", () => {
     expect(
       await screen.findByText("Only security incidents have reporting deadlines."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Security" })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Incident sections" })).queryByRole("link", {
+        name: "Security",
+      }),
+    ).not.toBeInTheDocument();
   });
 });
 

@@ -61,6 +61,7 @@ export default function App() {
           </Route>
           <Route element={<RequirePermission permission="incident.read" />}>
             <Route path="/incidents" element={<Incidents />} />
+            <Route path="/security" element={<Incidents security />} />
             <Route path="/projects/:projectId/incidents" element={<Incidents />} />
             <Route path="/incidents/:id" element={<IncidentDetails section="overview" />} />
             <Route
