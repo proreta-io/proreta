@@ -19,6 +19,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/admin"
 	"github.com/proreta-io/proreta/backend/internal/auth"
 	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/incidents"
 	"github.com/proreta-io/proreta/backend/internal/monitors"
 	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/plans"
@@ -79,6 +80,13 @@ const (
 	problemDomainForbidden         = "urn:proreta:problem:domain-forbidden"
 	problemDomainUnavailable       = "urn:proreta:problem:domain-unavailable"
 	problemCustomDomainsOff        = "urn:proreta:problem:custom-domains-disabled"
+	problemIncidentConflict        = "urn:proreta:problem:incident-conflict"
+	problemIncidentAutomatic       = "urn:proreta:problem:incident-automatic"
+	problemIncidentResolved        = "urn:proreta:problem:incident-resolved"
+	problemInvalidTransition       = "urn:proreta:problem:invalid-transition"
+	problemIncidentLimit           = "urn:proreta:problem:incident-limit"
+	problemIncidentRestricted      = "urn:proreta:problem:incident-restricted"
+	problemPostmortemRule          = "urn:proreta:problem:postmortem-rule"
 )
 
 // badRequestError is a request the handler itself rejected (the validator catches most).
@@ -282,6 +290,23 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 			p.Detail += " This is the allowance for pages that belong to no project."
 		}
 		p.Limit, p.Max = string(limitErr.Resource), &limitErr.Max
+	case errors.Is(err, incidents.ErrConflict):
+		p.Type, p.Title, p.Status = problemIncidentConflict, "Changed since it was read", http.StatusConflict
+		p.Detail = "Somebody changed it in the meantime; read it again and repeat the change."
+	case errors.Is(err, incidents.ErrAutomatic):
+		p.Type, p.Title, p.Status = problemIncidentAutomatic, "Not possible on an automatic incident", http.StatusConflict
+		p.Detail = "An automatic incident opens and resolves with its checks."
+	case errors.Is(err, incidents.ErrResolved):
+		p.Type, p.Title, p.Status = problemIncidentResolved, "The incident is resolved", http.StatusConflict
+	case errors.Is(err, incidents.ErrInvalidTransition):
+		p.Type, p.Title, p.Status, p.Detail = problemInvalidTransition, "Not allowed in the current state", http.StatusConflict, ruleDetail(err)
+	case errors.Is(err, incidents.ErrLimit):
+		p.Type, p.Title, p.Status, p.Detail = problemIncidentLimit, "Limit reached", http.StatusConflict, ruleDetail(err)
+	case errors.Is(err, incidents.ErrRestricted):
+		p.Type, p.Title, p.Status = problemIncidentRestricted, "Restricted incidents are never public", http.StatusConflict
+		p.Detail = "Open a separate incident visible to the project for a public statement."
+	case errors.Is(err, incidents.ErrPostmortemRule):
+		p.Type, p.Title, p.Status, p.Detail = problemPostmortemRule, "Postmortem rule", http.StatusConflict, ruleDetail(err)
 	case errors.Is(err, monitors.ErrNotHeartbeat):
 		p.Type, p.Title, p.Status = problemNotHeartbeat, "Not a heartbeat monitor", http.StatusConflict
 	case errors.As(err, &sendErr) && sendErr.Kind == notify.KindRateLimited:
@@ -308,7 +333,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, errNotFound), errors.Is(err, routers.ErrPathNotFound), errors.Is(err, monitors.ErrNotFound), errors.Is(err, queries.ErrNotFound), errors.Is(err, admin.ErrNotFound),
 		errors.Is(err, notify.ErrChannelNotFound), errors.Is(err, auth.ErrMemberNotFound), errors.Is(err, auth.ErrInvitationNotFound),
 		errors.Is(err, auth.ErrOrganizationNotFound), errors.Is(err, projects.ErrNotFound), errors.Is(err, projects.ErrMemberNotFound),
-		errors.Is(err, statuspages.ErrNotFound), errors.Is(err, specula.ErrNotFound), errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrAuthDomainNotFound),
+		errors.Is(err, statuspages.ErrNotFound), errors.Is(err, specula.ErrNotFound), errors.Is(err, incidents.ErrNotFound), errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrAuthDomainNotFound),
 		errors.Is(err, auth.ErrVerificationInvalid), errors.Is(err, auth.ErrResetInvalid), errors.Is(err, auth.ErrEmailDisabled):
 		p.Type, p.Title, p.Status = problemNotFound, "Not found", http.StatusNotFound
 	case errors.Is(err, errMethodNotAllowed), errors.Is(err, routers.ErrMethodNotAllowed):
@@ -322,6 +347,17 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status = problemInternal, "Internal server error", http.StatusInternalServerError
 	}
 	httpx.WriteProblem(w, p)
+}
+
+// ruleDetail is the explanation an incident rule error carries after its sentinel ("incidents:
+// limit reached: at most 100 follow-ups" gives "at most 100 follow-ups"); these texts never hold
+// user data.
+func ruleDetail(err error) string {
+	msg := err.Error()
+	if i := strings.LastIndex(msg, ": "); i >= 0 {
+		return msg[i+2:]
+	}
+	return ""
 }
 
 // requestErrorDetail describes a validation failure without echoing the submitted value

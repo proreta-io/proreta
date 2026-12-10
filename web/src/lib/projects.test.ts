@@ -90,6 +90,7 @@ describe("project rights", () => {
       name: id,
       type: "slack_webhook" as const,
       configHidden: false,
+      allowRestricted: false,
       events: ["down" as const],
       mention: [],
       reminderMinutes: 0,

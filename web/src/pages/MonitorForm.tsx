@@ -322,6 +322,7 @@ function MonitorFormBody({
           "graceSeconds",
           "projectId",
           "notificationsEnabled",
+          "incidentsOnStatusPage",
           "channelIds",
         ] as const
       ).find((f) => found[f]);
@@ -506,6 +507,16 @@ function MonitorFormBody({
           error={errors.notificationsEnabled}
           checked={values.notificationsEnabled}
           onChange={(e) => update("notificationsEnabled", e.target.checked)}
+        />
+
+        <Checkbox
+          name="incidentsOnStatusPage"
+          label="Show its incidents on status pages"
+          description="Off: incidents are still opened, notified and resolved, but a status page that shows this monitor lists none for it. The component and its bars still follow the checks. You can publish an incident by hand instead."
+          data-field="incidentsOnStatusPage"
+          error={errors.incidentsOnStatusPage}
+          checked={values.incidentsOnStatusPage}
+          onChange={(e) => update("incidentsOnStatusPage", e.target.checked)}
         />
 
         {values.notificationsEnabled && (

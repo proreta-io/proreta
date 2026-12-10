@@ -97,6 +97,7 @@ describe("validateMonitorForm", () => {
         headers: [],
       },
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
       location: { type: "cloud" },
     });
@@ -310,6 +311,7 @@ describe("describeSetup", () => {
         expectedCode: "204",
         failureThreshold: 1,
         notificationsEnabled: false,
+        incidentsOnStatusPage: true,
       }),
     ).toBe(
       "Checks example.com/health every minute, expects HTTP 204, and marks it down after the first failure.",
@@ -378,6 +380,7 @@ describe("tcp monitors", () => {
       name: "DB",
       tcp: { host: "db.example.com", port: 5432, failureThreshold: 2 },
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
     });
     expect(toCreateRequest({ ...tcp, speculaId: "s1" })).toMatchObject({
@@ -396,6 +399,7 @@ describe("tcp monitors", () => {
       type: "tcp",
       name: "DB",
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
       projectId: "p",
       location: { type: "cloud" },
@@ -528,6 +532,7 @@ describe("tcp send and expect", () => {
       type: "tcp",
       name: "Svc",
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
       projectId: "p",
       tcp: {

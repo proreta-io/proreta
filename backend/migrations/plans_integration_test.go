@@ -22,7 +22,7 @@ func TestIntegrationSeeds(t *testing.T) {
 	if err := admin.QueryRow(ctx, `SELECT string_agg(key || '=' || name || ' ' || limits::text || ' ' || features::text, '; ' ORDER BY key) FROM plans`).Scan(&seeded); err != nil {
 		t.Fatal(err)
 	}
-	want := `internal=Internal {"max_agents": 2147483647, "max_members": 2147483647, "max_channels": 2147483647, "max_monitors": 2147483647, "max_projects": 2147483647, "max_heartbeats": 2147483647, "max_status_pages": 2147483647, "max_status_page_domains": 2147483647} {}`
+	want := `internal=Internal {"max_agents": 2147483647, "max_members": 2147483647, "max_channels": 2147483647, "max_monitors": 2147483647, "max_projects": 2147483647, "max_heartbeats": 2147483647, "max_status_pages": 2147483647, "max_status_page_domains": 2147483647} {incident_management}`
 	if seeded != want {
 		t.Fatalf("plans = %s\nwant    %s", seeded, want)
 	}

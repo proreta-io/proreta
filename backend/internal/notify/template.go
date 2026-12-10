@@ -31,6 +31,7 @@ var Placeholders = []string{
 	"project.name", "organization.name",
 	"incident.id", "incident.startedAt", "incident.resolvedAt", "incident.duration",
 	"specula.id", "specula.name", "error.kind", "tls.expiresAt", "tls.daysLeft", "late", "observedAt", "link",
+	"incident.title", "incident.severity", "incident.status", "incident.url", "update.body",
 }
 
 // Template defaults, used when a channel is created without a template.
@@ -171,7 +172,8 @@ func ValidateTemplate(contentType, tpl string) string {
 		// JSON string would produce a broken body for the other events.
 		sparse := SampleData("https://proreta.example")
 		for _, k := range []string{"monitor.id", "specula.id", "specula.name", "error.kind", "incident.id", "incident.startedAt",
-			"incident.resolvedAt", "incident.duration", "tls.expiresAt", "tls.daysLeft", "observedAt"} {
+			"incident.resolvedAt", "incident.duration", "tls.expiresAt", "tls.daysLeft", "observedAt",
+			"incident.title", "incident.severity", "incident.status", "incident.url", "update.body"} {
 			sparse[k] = ""
 		}
 		if out, err := RenderTemplate(contentType, tpl, sparse); err == nil {
@@ -221,5 +223,10 @@ func SampleData(publicURL string) map[string]string {
 		"late":                "false",
 		"observedAt":          "",
 		"link":                strings.TrimRight(publicURL, "/") + "/monitors/0190a8d0-0000-7000-8000-000000000001",
+		"incident.title":      `Checkout "errors" for some customers`,
+		"incident.severity":   "sev2",
+		"incident.status":     "investigating",
+		"incident.url":        strings.TrimRight(publicURL, "/") + "/incidents/0190a8d0-0000-7000-8000-000000000002",
+		"update.body":         "We are looking into it.",
 	}
 }

@@ -17,8 +17,12 @@ import (
 
 // Feature is the key of a paid feature. Feature keys are stable strings: they are stored in
 // plans.features and listed to clients in the session's features, so a key is never renamed or
-// reused. Every feature gets a constant here; none is defined yet.
+// reused. Every feature gets a constant here.
 type Feature string
+
+// IncidentManagement is manual and security incidents, the timeline, postmortems and the findings
+// register. Every plan includes it by default (plans.features defaults to it).
+const IncidentManagement Feature = "incident_management"
 
 // Service reads entitlements from the database.
 type Service struct {

@@ -37,6 +37,7 @@ const listItem = (over: Partial<MonitorListItem>): MonitorListItem => ({
   name: "Website",
   type: "http",
   notificationsEnabled: true,
+  incidentsOnStatusPage: true,
   paused: false,
   status: "up",
   statusSince: new Date(Date.now() - 3_600_000).toISOString(),
@@ -89,6 +90,7 @@ const channel = (over: Partial<Channel> = {}): Channel => ({
   name: "#ops",
   type: "slack_webhook",
   configHidden: false,
+  allowRestricted: false,
   events: ["down", "recovered", "tls_expiring"],
   mention: [],
   reminderMinutes: 0,
@@ -503,6 +505,7 @@ describe("monitor form", () => {
         headers: [],
       },
       notificationsEnabled: false,
+      incidentsOnStatusPage: true,
       channelIds: [],
     });
     expect(screen.getByRole("status")).toHaveTextContent("Monitor created");
@@ -556,6 +559,7 @@ describe("monitor form", () => {
       name: "Postgres",
       tcp: { host: "db.example.com", port: 5432, failureThreshold: 2 },
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
     });
     expect(screen.getByText("db.example.com:5432")).toBeInTheDocument();
@@ -814,6 +818,28 @@ describe("monitor form", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
     await screen.findByRole("heading", { name: "Shop", level: 1 });
     expect(body).toMatchObject({ name: "Shop", notificationsEnabled: true, channelIds: ["c2"] });
+  });
+
+  it("lets a monitor keep its incidents off the status pages", async () => {
+    let body: unknown;
+    const created = detail({ id: "new3", name: "Shop", incidentsOnStatusPage: false });
+    mockApi({
+      ...signedIn,
+      "POST /api/v1/monitors": async (req) => {
+        body = await req.json();
+        return json(created, 201);
+      },
+      "GET /api/v1/monitors/new3": () => json(created),
+    });
+    renderApp("/monitors/new");
+    await userEvent.type(await screen.findByLabelText("Name"), "Shop");
+    await userEvent.type(screen.getByLabelText("URL"), "shop.example.com");
+    const box = screen.getByLabelText("Show its incidents on status pages");
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
+    await screen.findByRole("heading", { name: "Shop", level: 1 });
+    expect(body).toMatchObject({ incidentsOnStatusPage: false });
   });
 
   it("hides the channel picker when Slack is off and links to Settings without channels", async () => {
@@ -1431,6 +1457,7 @@ describe("settings", () => {
       events: ["down", "recovered"],
       mention: ["@here"],
       reminderMinutes: 30,
+      allowRestricted: false,
     });
     expect(screen.queryByLabelText("Slack webhook URL")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Channel #alerts added");
@@ -1512,6 +1539,7 @@ describe("settings", () => {
       events: ["down", "recovered", "tls_expiring"],
       mention: [],
       reminderMinutes: 0,
+      allowRestricted: false,
     });
   });
 
@@ -1686,6 +1714,7 @@ describe("watchdogs", () => {
       name: "Alertmanager",
       heartbeat: { expectedIntervalSeconds: 900, graceSeconds: 120 },
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
     });
     expect(screen.getByLabelText("Heartbeat URL")).toHaveValue(url);
@@ -1795,6 +1824,7 @@ describe("watchdogs", () => {
       name: "Alertmanager",
       heartbeat: { expectedIntervalSeconds: 60, graceSeconds: 60 },
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
     });
   });
@@ -1844,6 +1874,7 @@ describe("watchdogs", () => {
           failureThreshold: 2,
         }),
         notificationsEnabled: true,
+        incidentsOnStatusPage: true,
         channelIds: [],
         location: { type: "cloud" },
       });

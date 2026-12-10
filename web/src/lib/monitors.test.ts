@@ -36,6 +36,7 @@ function item(over: Partial<MonitorListItem>): MonitorListItem {
     name: "Website",
     type: "http",
     notificationsEnabled: true,
+    incidentsOnStatusPage: true,
     paused: false,
     status: "up",
     statusSince: "2026-10-20T10:00:00Z",

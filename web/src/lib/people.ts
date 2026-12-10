@@ -25,11 +25,14 @@ import {
   renameAdminProject,
   renameProject,
   setAdminMember,
+  setMemberIncidentAccess,
+  setMemberSecurityAccess,
   updateMember,
   type AdminMember,
   type AdminOrganization,
   type AdminProject,
   type Member,
+  type MemberIncidentAccess,
   type MembershipRole,
   type Project,
   type ProjectMember,
@@ -56,6 +59,10 @@ export interface PeopleApi {
   /** One page of the organization's people; `nextCursor` is null on the last (the admin list is not paged). */
   listMembers: (cursor?: string) => Promise<{ items: Person[]; nextCursor: string | null }>;
   setRole: (userId: string, role: MembershipRole | null) => Promise<Person>;
+  /** The organization-wide incident access of a person without a role; the organization's own API only. */
+  setIncidentAccess?: (userId: string, access: MemberIncidentAccess | null) => Promise<Person>;
+  /** The organization-wide access to security findings and security incidents; the organization's own API only. */
+  setSecurityAccess?: (userId: string, access: MemberIncidentAccess | null) => Promise<Person>;
   removeMember: (userId: string) => Promise<unknown>;
   listProjects: () => Promise<{ items: PeopleProject[] }>;
   createProject: (name: string) => Promise<PeopleProject>;
@@ -101,6 +108,8 @@ export function useOrganizationPeople(): PeopleApi {
     related: [{ queryKey: queryKeys.permissions }, { queryKey: queryKeys.usage }],
     listMembers: listMembersPage,
     setRole: updateMember,
+    setIncidentAccess: setMemberIncidentAccess,
+    setSecurityAccess: setMemberSecurityAccess,
     removeMember,
     listProjects,
     createProject,

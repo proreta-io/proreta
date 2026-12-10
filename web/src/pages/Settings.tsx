@@ -64,6 +64,7 @@ import { useTheme } from "../lib/theme";
 import { channelScopeLabel } from "../lib/projects";
 import { useProjectScope } from "../lib/useProjectScope";
 import { countOf, useUsage } from "../lib/usage";
+import TemplateSettings from "./TemplateSettings";
 
 export default function Settings() {
   const auth = useAuth();
@@ -97,6 +98,33 @@ export default function Settings() {
           description="People with a Google Workspace account of a claimed domain join this organization on their first sign-in with Google. Only the owner manages this."
         >
           <SignInDomains />
+        </SettingsSection>
+      )}
+      {can.org("incident.settings") && (
+        <SettingsSection
+          id="postmortem-template"
+          title="Postmortem template"
+          description="New postmortems start from this text. Existing ones are not changed."
+        >
+          <TemplateSettings kind="postmortem" />
+        </SettingsSection>
+      )}
+      {can.org("incident.settings") && (
+        <SettingsSection
+          id="incident-template"
+          title="Incident template"
+          description="A new incident's summary starts from this text (Markdown). Clear it to go back to the built-in template."
+        >
+          <TemplateSettings kind="incident" />
+        </SettingsSection>
+      )}
+      {can.org("incident.settings") && (
+        <SettingsSection
+          id="finding-template"
+          title="Finding template"
+          description="A new security finding's description starts from this text (Markdown). Clear it to go back to the built-in template."
+        >
+          <TemplateSettings kind="finding" />
         </SettingsSection>
       )}
       <SettingsSection id="appearance" title="Appearance" description="Saved in this browser only.">
@@ -648,7 +676,20 @@ function ChannelForm({
               {errors.events}
             </span>
           )}
+          <span className="pt-1 text-caption text-muted-foreground">
+            The incident events are about incidents people open by hand in the channel&apos;s
+            project: opened, a public update or a status change, and resolved. Internal notes are
+            never sent, and organization-wide channels do not get these events.
+          </span>
         </fieldset>
+
+        <Checkbox
+          name="allowRestricted"
+          label="Also send restricted security incidents"
+          description="Off: this channel never hears of a restricted incident, not even its title. On: it gets their events like any other incident's, so choose a channel only the right people read."
+          checked={values.allowRestricted}
+          onChange={(e) => update("allowRestricted", e.target.checked)}
+        />
 
         {projects && projects.length > 0 && (
           <Field

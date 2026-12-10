@@ -99,6 +99,27 @@ func TestIntegrationAPIRuntimeGrants(t *testing.T) {
 		}
 	}
 
+	// Incident management: the timeline is append-only, records are closed rather than deleted,
+	// automatic incidents are opened only by the worker, and the worker reads none of it.
+	for _, stmt := range []string{
+		`UPDATE incident_events SET body = ''`,
+		`DELETE FROM incident_events`,
+		`DELETE FROM incident_followups`,
+		`DELETE FROM postmortems`,
+		`DELETE FROM security_findings`,
+		`DELETE FROM incident_deadlines`,
+		`DELETE FROM incident_counters`,
+		`INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES (gen_random_uuid(), '` + tenantA + `', '` + monitorA + `', now())`,
+		`SELECT incident_events_erase_user()`,
+	} {
+		mustFail(inTenant(api, tenantA, exec(stmt)), "permission denied")
+	}
+	for _, table := range []string{"incident_events", "incident_access", "incident_status_pages", "incident_tags", "incident_followups",
+		"postmortems", "security_findings", "incident_deadlines", "incident_counters"} {
+		mustFail(inTenant(worker, tenantA, exec(`SELECT 1 FROM `+table)), "permission denied")
+	}
+	mustFail(inTenant(worker, tenantA, exec(`SELECT incident_event_redact(gen_random_uuid(), NULL)`)), "permission denied")
+
 	reset := func(conn *pgx.Conn, tenant, monitor string) (int, error) {
 		var n int
 		err := inTenant(conn, tenant, func(tx pgx.Tx) error {

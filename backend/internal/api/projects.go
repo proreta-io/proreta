@@ -49,7 +49,7 @@ func (s *server) accessFor(r *http.Request) (authz.Actor, error) {
 			slot.err = err
 			return
 		}
-		a := authz.Actor{UserID: p.UserID, Role: authz.Role(p.Role)}
+		a := authz.Actor{UserID: p.UserID, Role: authz.Role(p.Role), IncidentAccess: p.IncidentAccess, SecurityAccess: p.SecurityAccess}
 		a.Projects, slot.err = s.projects.Access(ctx, p.TenantID, p.UserID)
 		slot.actor = a
 	})

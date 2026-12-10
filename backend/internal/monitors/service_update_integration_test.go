@@ -57,6 +57,8 @@ func TestIntegrationUpdateFieldsAndErrors(t *testing.T) {
 			URL: ptr(publicURL), ExpectedStatus: ptr("2xx"), FailureThreshold: ptr(2), IntervalSeconds: ptr(60), TimeoutSeconds: ptr(10), Method: ptr("GET")}}), want: ""},
 		{name: "name is trimmed", make: mkHTTP, in: in(monitors.UpdateInput{Name: ptr("  new  ")}), want: "name"},
 		{name: "notifications off", make: mkHTTP, in: in(monitors.UpdateInput{NotificationsEnabled: ptr(false)}), want: "notificationsEnabled"},
+		{name: "incidents off the status page", make: mkHTTP, in: in(monitors.UpdateInput{IncidentsOnStatusPage: ptr(false)}), want: "incidentsOnStatusPage"},
+		{name: "incidents on the status page, unchanged", make: mkHTTP, in: in(monitors.UpdateInput{IncidentsOnStatusPage: ptr(true)}), want: ""},
 		{name: "http everything", make: mkHTTP, in: in(monitors.UpdateInput{Name: ptr("n"), NotificationsEnabled: ptr(false), HTTP: &monitors.HTTPSettings{
 			URL: ptr(otherURL), ExpectedStatus: ptr("404"), FailureThreshold: ptr(3), Method: ptr("HEAD")}}),
 			want: "name,notificationsEnabled,http.url,http.expectedStatus,http.failureThreshold,http.method"},

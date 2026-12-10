@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { errorMessage, errorMeta } from "../api/client";
 import {
   queryKeys,
+  type MemberIncidentAccess,
   type MembershipRole,
   type ProjectMember,
   type ProjectRole,
@@ -105,6 +106,26 @@ export default function PeopleTable({
       setPending(null);
       toast(errorMessage(err), "error");
     },
+  });
+
+  const incidentAccess = useMutation({
+    mutationFn: ({ member, value }: { member: Person; value: MemberIncidentAccess | null }) =>
+      api.setIncidentAccess!(member.userId, value),
+    onSuccess: (updated) => {
+      toast(`Incident access of ${memberLabel(updated)} saved`);
+      return refresh();
+    },
+    onError: (err) => toast(errorMessage(err), "error"),
+  });
+
+  const securityAccess = useMutation({
+    mutationFn: ({ member, value }: { member: Person; value: MemberIncidentAccess | null }) =>
+      api.setSecurityAccess!(member.userId, value),
+    onSuccess: (updated) => {
+      toast(`Security access of ${memberLabel(updated)} saved`);
+      return refresh();
+    },
+    onError: (err) => toast(errorMessage(err), "error"),
   });
 
   const remove = useMutation({
@@ -273,6 +294,42 @@ export default function PeopleTable({
                       <span id={noteId} className="mt-1 block text-caption text-muted-foreground">
                         {note}
                       </span>
+                    )}
+                    {api.setIncidentAccess && roles.length > 0 && !m.role && (
+                      <Select
+                        aria-label={`Organization incidents for ${label}`}
+                        className="mt-2 w-[220px] max-w-full"
+                        value={"incidentAccess" in m ? (m.incidentAccess ?? "") : ""}
+                        disabled={incidentAccess.isPending}
+                        onChange={(e) =>
+                          incidentAccess.mutate({
+                            member: m,
+                            value: (e.target.value || null) as MemberIncidentAccess | null,
+                          })
+                        }
+                      >
+                        <option value="">No organization incidents</option>
+                        <option value="read">Read organization incidents</option>
+                        <option value="work">Read and work on organization incidents</option>
+                      </Select>
+                    )}
+                    {api.setSecurityAccess && roles.length > 0 && !m.role && (
+                      <Select
+                        aria-label={`Organization security for ${label}`}
+                        className="mt-2 w-[220px] max-w-full"
+                        value={"securityAccess" in m ? (m.securityAccess ?? "") : ""}
+                        disabled={securityAccess.isPending}
+                        onChange={(e) =>
+                          securityAccess.mutate({
+                            member: m,
+                            value: (e.target.value || null) as MemberIncidentAccess | null,
+                          })
+                        }
+                      >
+                        <option value="">No organization security</option>
+                        <option value="read">Read organization security</option>
+                        <option value="work">Read and work on organization security</option>
+                      </Select>
                     )}
                   </Td>
                   {admin && "status" in m && (

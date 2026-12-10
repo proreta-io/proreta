@@ -108,6 +108,7 @@ describe("watchdog form", () => {
       name: "AM",
       heartbeat: { expectedIntervalSeconds: 300, graceSeconds: 60 },
       notificationsEnabled: true,
+      incidentsOnStatusPage: true,
       channelIds: [],
     });
     expect(toMonitorRequest(valid)).not.toHaveProperty("type");

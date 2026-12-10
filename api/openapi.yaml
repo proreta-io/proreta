@@ -39,7 +39,7 @@ info:
       other lists may gain cursor pagination as optional parameters and response fields, without
       breaking existing clients.
     - Operations marked `x-experimental: true` (the platform admin API, the status page domain
-      operations and the Specula slot losses) may change in any release.
+      operations, the Specula slot losses and incident management) may change in any release.
 
     Roles: the same four roles exist at two levels. A role on the organization applies to every
     project of it; a direct role on a project applies to that project only; the effective role in
@@ -99,6 +99,15 @@ tags:
     description: HTTPS and heartbeat (watchdog) monitors, their status, statistics, checks and incidents
   - name: heartbeat
     description: The public ping endpoint of heartbeat monitors
+  - name: incidents
+    description: |
+      Incident management: manual and security incidents next to the automatic ones, their
+      timeline, follow-ups, tags, status page publication, postmortems, reporting deadlines,
+      access lists of restricted incidents, the security findings register and metrics. Every
+      operation of this tag is experimental (`x-experimental: true`) and needs the
+      `incident_management` feature of the plan (403 `urn:proreta:problem:feature-unavailable`
+      otherwise). A restricted incident the caller may not see is answered 404, never 403. Nothing
+      is ever deleted: incidents resolve, follow-ups end as `not_doing`, findings close.
   - name: channels
     description: Notification channels (Slack Incoming Webhooks) and their test message
   - name: status-page
@@ -950,6 +959,7 @@ paths:
                     type: http
                     name: Website
                     notificationsEnabled: true
+                    incidentsOnStatusPage: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -979,6 +989,7 @@ paths:
                     type: heartbeat
                     name: Nightly backup
                     notificationsEnabled: true
+                    incidentsOnStatusPage: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -2103,6 +2114,88 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/members/{userId}/incident-access:
+    parameters:
+      - $ref: "#/components/parameters/MemberUserId"
+    put:
+      operationId: setMemberIncidentAccess
+      x-experimental: true
+      summary: Give or take away a member's access to organization incidents
+      description: |
+        Maintainer or owner (a maintainer does not change an owner). `incidentAccess` `read` or
+        `work` gives that access to the organization's incidents without any project role, null
+        takes it away. Audited as `member.incident_access_changed`. Applies on the member's next
+        request.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberIncidentAccessUpdate"
+      responses:
+        "200":
+          description: The member after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/members/{userId}/security-access:
+    parameters:
+      - $ref: "#/components/parameters/MemberUserId"
+    put:
+      operationId: setMemberSecurityAccess
+      x-experimental: true
+      summary: Give or take away a member's access to organization security
+      description: |
+        Maintainer or owner (a maintainer does not change an owner). `securityAccess` `read` or
+        `work` gives that access to the organization's security findings and security incidents without any project role, null
+        takes it away. Audited as `member.security_access_changed`. Applies on the member's next
+        request.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberSecurityAccessUpdate"
+      responses:
+        "200":
+          description: The member after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/members/{userId}:
@@ -5090,6 +5183,1922 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incidents:
+    get:
+      operationId: listIncidents
+      x-experimental: true
+      summary: List incidents across the organization
+      description: |
+        The incidents of every project the caller sees, automatic ones (opened by a monitor or a
+        Specula) and manual and security ones, newest first by `startedAt`. A restricted incident
+        is listed only for its creator, its commander, the people on its access list and the
+        organization owners. `projectId` limits the list to one project (404 when the caller does
+        not see it); `status`, `severity` and `source` keep the matching incidents and `mine` those
+        the caller created or commands. Archived incidents are left out unless `archived` is true,
+        which lists only them. `organization` true keeps the organization incidents (no project). An
+        organization incident is listed under `projectId` only while one of its linked monitors is in
+        that project.
+
+        The list is paged: at most `limit` items (default and maximum 100) and `nextCursor`, the
+        `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
+        `cursor` that this API did not issue is 400. Needs the `incident_management` feature of the
+        plan (403 `urn:proreta:problem:feature-unavailable` otherwise).
+      tags: [incidents]
+      parameters:
+        - $ref: "#/components/parameters/ProjectFilter"
+        - $ref: "#/components/parameters/IncidentStatusFilter"
+        - $ref: "#/components/parameters/IncidentSeverityFilter"
+        - $ref: "#/components/parameters/IncidentSourceFilter"
+        - $ref: "#/components/parameters/IncidentMineFilter"
+        - $ref: "#/components/parameters/IncidentArchivedFilter"
+        - $ref: "#/components/parameters/IncidentOrganizationFilter"
+        - $ref: "#/components/parameters/IncidentPageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: The incidents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncidentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createOrganizationIncident
+      x-experimental: true
+      summary: Open an incident for the whole organization
+      description: |
+        Opens a manual incident that belongs to no project, for a failure that spans teams. It is
+        numbered `ORG-1`, `ORG-2`, ... per organization. Needs an organization role of `member` or
+        higher, or the incident access `work` (`incident.create` there). Anyone who may read
+        incidents in some project, or has the incident access, can read it; changing it needs the
+        same organization role or `work`, and publishing it or managing its access list needs an
+        organization `maintainer` or `owner`. `source` must be `manual`: a security incident
+        belongs to a project. Linked monitors may be of any project the caller sees (422
+        otherwise), and the commander needs an organization role of `member` or higher or the access
+        `work`. The organization-wide notification channels get `incident_opened`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagedIncidentCreate"
+      responses:
+        "201":
+          description: The new incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/incidents:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listProjectIncidents
+      x-experimental: true
+      summary: List the incidents of a project
+      description: |
+        `listIncidents` for one project: the same filters, order, paging and visibility rules. 404
+        when the caller does not see the project.
+      tags: [incidents]
+      parameters:
+        - $ref: "#/components/parameters/IncidentStatusFilter"
+        - $ref: "#/components/parameters/IncidentSeverityFilter"
+        - $ref: "#/components/parameters/IncidentSourceFilter"
+        - $ref: "#/components/parameters/IncidentMineFilter"
+        - $ref: "#/components/parameters/IncidentArchivedFilter"
+        - $ref: "#/components/parameters/IncidentPageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: The incidents of the project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncidentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createIncident
+      x-experimental: true
+      summary: Open a manual or security incident
+      description: |
+        Opens an incident by hand in the project (`incident.create`: `member` and up there). It gets
+        the next number of the project (`#1`, `#2`, ...), starts as `investigating` unless `status`
+        says `identified` or `mitigated`, and is acknowledged at once. A `security` incident is
+        `restricted` unless `visibility` says otherwise: only its creator, its commander, the people
+        on its access list and the organization owners see it, and to everyone else it does not
+        exist (404). Linked monitors must belong to the project and the commander must see it
+        (422 otherwise). The subscribed notification channels of the project get
+        `incident_opened`; a restricted incident goes only to channels with `allowRestricted`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagedIncidentCreate"
+      responses:
+        "201":
+          description: The new incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    get:
+      operationId: getIncident
+      x-experimental: true
+      summary: One incident
+      description: |
+        The incident with its linked monitors, the status pages it is published on and its tags.
+        404 when it does not exist or the caller may not see it (a restricted incident is never
+        answered with 403).
+      tags: [incidents]
+      responses:
+        "200":
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateIncident
+      x-experimental: true
+      summary: Edit the details of an incident
+      description: |
+        Changes title, public title, severity, summary, detection and awareness times and visibility
+        (`incident.update`; visibility needs `incident.manage`). Only the fields that are sent
+        change; an empty `publicTitle` removes it. `version` is the `version` the caller read: when
+        the incident changed since, nothing is stored and the answer is 409
+        `urn:proreta:problem:incident-conflict`. The status pages the incident is published on are
+        rebuilt.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagedIncidentUpdate"
+      responses:
+        "200":
+          description: The changed incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/events:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    get:
+      operationId: listIncidentEvents
+      x-experimental: true
+      summary: The timeline of an incident
+      description: |
+        The entries of the timeline, oldest first: status changes, public updates, internal notes,
+        evidence, links, follow-ups, deadlines, access changes and redactions. Entries are never
+        changed or deleted; a redacted entry keeps its place with an empty `body` and `data` and
+        `redactedAt` set. `public` keeps the entries written for the public. Paged like
+        `listIncidents` (at most 100 per page).
+      tags: [incidents]
+      parameters:
+        - name: public
+          in: query
+          required: false
+          description: Only the entries whose audience is `public`
+          schema:
+            type: boolean
+        - $ref: "#/components/parameters/IncidentPageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: The timeline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentEventList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: postIncidentEvent
+      x-experimental: true
+      summary: Post an update or an internal note
+      description: |
+        Adds an entry to the timeline (`incident.update`). `audience` `public` is an update: it shows
+        on the status pages the incident is published on and goes to the project's channels that
+        subscribe to `incident_updated`. `internal` (the default) is a note seen only in Proreta.
+        With `sha256` the entry records a piece of evidence by its SHA-256 (64 hexadecimal
+        characters; internal only, no file is stored). At most 1 000 entries per incident (409
+        `urn:proreta:problem:incident-limit`).
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentEventCreate"
+      responses:
+        "201":
+          description: The new entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/events/{eventId}/redact:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/IncidentEventId"
+    post:
+      operationId: redactIncidentEvent
+      x-experimental: true
+      summary: Redact a timeline entry
+      description: |
+        Replaces the text and data of an entry for good (`incident.manage`) and adds a `redacted`
+        entry with the reason; the original is not kept anywhere. An entry that is already redacted
+        or has no text is 409 `urn:proreta:problem:invalid-transition`. Status pages are rebuilt.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentEventRedaction"
+      responses:
+        "200":
+          description: The new `redacted` entry; `data.eventId` names the entry it replaced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/status:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: setIncidentStatus
+      x-experimental: true
+      summary: Change the status of an incident
+      description: |
+        Moves a manual or security incident between `investigating`, `identified`, `mitigated` and
+        `resolved` (`incident.update`). Resolving needs the creator, the commander or
+        `incident.manage`; a resolved incident does not reopen (409
+        `urn:proreta:problem:incident-resolved`), and an automatic incident follows its checks (409
+        `urn:proreta:problem:incident-automatic`). `body` is written to the timeline with
+        `audience`; a public text shows on status pages and goes with the notification. With
+        `version` the change is refused when the incident changed since (409
+        `urn:proreta:problem:incident-conflict`). Channels subscribed to `incident_resolved` or
+        `incident_updated` are notified.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentStatusChange"
+      responses:
+        "200":
+          description: The incident after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/acknowledge:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: acknowledgeIncident
+      x-experimental: true
+      summary: Acknowledge an incident
+      description: |
+        Records that a person is on it (`incident.update`), on automatic incidents too. An incident
+        that is already acknowledged or resolved is returned unchanged.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The acknowledged incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    put:
+      operationId: archiveIncident
+      x-experimental: true
+      summary: Move a resolved incident to the archive
+      description: |
+        Needs `incident.update`. Only a resolved incident can be archived (409
+        `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
+        nothing. The archive only hides the incident from the default list.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unarchiveIncident
+      x-experimental: true
+      summary: Take an incident out of the archive
+      description: Needs `incident.update`. Taking a live incident out of the archive changes nothing.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incident-archive:
+    post:
+      operationId: archiveResolvedIncidents
+      x-experimental: true
+      summary: Archive the resolved incidents of a project or monitor
+      description: |
+        Archives every resolved incident the caller may see and update (`incident.update`), of
+        one project (`projectId`; 404 when the caller may not update incidents there) and/or one
+        monitor (`monitorId`), or of every project the caller may update. Use it to clear the
+        history of a flapping monitor.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                monitorId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: How many incidents were archived
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [archived]
+                properties:
+                  archived:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/commander:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    put:
+      operationId: setIncidentCommander
+      x-experimental: true
+      summary: Set or clear the commander
+      description: |
+        Names the person who leads the incident (`incident.update`); null clears it. The person must
+        see the incident's project (422 on `userId` otherwise).
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentCommander"
+      responses:
+        "200":
+          description: The incident with its commander
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/monitors/{monitorId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/MonitorId"
+    put:
+      operationId: linkIncidentMonitor
+      x-experimental: true
+      summary: Link a monitor to an incident
+      description: |
+        Links a monitor of the incident's project (`incident.update`; 422 on `monitorId` for another
+        project's monitor). Linking a linked monitor changes nothing. The monitors of an automatic
+        incident are fixed (409 `urn:proreta:problem:incident-automatic`).
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its monitors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unlinkIncidentMonitor
+      x-experimental: true
+      summary: Unlink a monitor from an incident
+      description: Removes the link (`incident.update`); 404 when the monitor is not linked.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its monitors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/ProjectId"
+    put:
+      operationId: linkIncidentProject
+      x-experimental: true
+      summary: List a project as affected by an organization incident
+      description: |
+        For an organization incident (`incident.update`; 422 on `incidentId` for a project incident,
+        on `projectId` for a project the caller does not see). The project lists the incident, its
+        channels get `incident_opened`, and a page of the project may publish it. Linking a linked
+        project changes nothing.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its affected projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unlinkIncidentProject
+      x-experimental: true
+      summary: Take a project off an organization incident
+      description: Removes the link (`incident.update`); 404 when the project is not linked.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its affected projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/status-pages/{statusPageId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/StatusPageId"
+    put:
+      operationId: publishIncident
+      x-experimental: true
+      summary: Publish an incident on a status page
+      description: |
+        Shows a manual or security incident on a status page (`incident.manage`, plus
+        `statuspage.manage` in the incident's project for a page of that project, or the
+        organization role that manages organization pages; any other page is 404): the public title (required, 422 on `publicTitle` without one), the
+        status, the times, the public updates and, once published, the postmortem's public text.
+        Internal titles, summaries, notes and everything else stay in Proreta. The page is rebuilt
+        at once. A restricted incident is never shown on a status page (409
+        `urn:proreta:problem:incident-restricted`); one that becomes restricted after it was
+        published leaves its pages and can still be unpublished. For a public statement about a
+        security incident, open a separate incident visible to the project and publish that one.
+        The optional `impact` says what the incident does to the linked components and daily bars of
+        the page; without it a first publication takes the default of the severity (`sev1` outage,
+        `sev2` and `sev3` degraded, otherwise none) and a repeated one keeps the current value.
+        Repeating the call with an `impact` changes it.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishIncidentRequest"
+      responses:
+        "200":
+          description: The incident with its status pages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unpublishIncident
+      x-experimental: true
+      summary: Take an incident off a status page
+      description: Removes the incident from the page (the same rights as `publishIncident`; 404 when it is not on it); the page is rebuilt at once.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its status pages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/tags:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    put:
+      operationId: setIncidentTags
+      x-experimental: true
+      summary: Replace the tags of an incident
+      description: |
+        Replaces the tags (`incident.update`): at most 20, each 1 to 40 lower-case letters, digits
+        and hyphens starting with a letter or digit (lower-cased, sorted, duplicates dropped; 422
+        otherwise).
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentTags"
+      responses:
+        "200":
+          description: The incident with its tags
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/followups:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    get:
+      operationId: listIncidentFollowups
+      x-experimental: true
+      summary: The follow-ups of an incident
+      description: Every follow-up of the incident (at most 100), oldest first.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The follow-ups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowupList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createIncidentFollowup
+      x-experimental: true
+      summary: Add a follow-up
+      description: |
+        Adds a follow-up action (`incident.update`), at most 100 per incident (409
+        `urn:proreta:problem:incident-limit`). Follow-ups are never deleted: a dropped one is
+        `not_doing`. `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
+        incident's project.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentFollowupCreate"
+      responses:
+        "201":
+          description: The new follow-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/followups/{followupId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/IncidentFollowupId"
+    patch:
+      operationId: updateIncidentFollowup
+      x-experimental: true
+      summary: Edit a follow-up
+      description: |
+        Only the fields that are sent change (`incident.update`); `clear` removes the owner or the
+        due day.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentFollowupUpdate"
+      responses:
+        "200":
+          description: The changed follow-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/postmortem:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    get:
+      operationId: getPostmortem
+      x-experimental: true
+      summary: The postmortem of an incident
+      description: The postmortem (`postmortem.read`); 404 when the incident has none yet.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The postmortem
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Postmortem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putPostmortem
+      x-experimental: true
+      summary: Write the postmortem
+      description: |
+        Creates the postmortem (`version` 0 or omitted) or replaces its texts (`version` as read;
+        409 `urn:proreta:problem:incident-conflict` when it changed since) with `postmortem.write`.
+        Editing is allowed in `draft` and `in_review`; an `approved` or `published` postmortem is
+        taken back to `draft` first (409 `urn:proreta:problem:postmortem-rule`). Both texts are
+        Markdown of at most 200 KB; a link with a scheme other than `http`, `https` and `mailto` is
+        refused (422). Raw HTML is accepted as text: the web and the status page never render it,
+        they show it escaped. `publicBodyMd` is what a status page shows once published; it is written on
+        purpose and never derived from `bodyMd`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemUpdate"
+      responses:
+        "200":
+          description: The postmortem
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Postmortem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/postmortem/status:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: setPostmortemStatus
+      x-experimental: true
+      summary: Move the postmortem through review and publication
+      description: |
+        `draft` -> `in_review` -> `approved` -> `published`, and back to `draft` from `in_review`
+        (`postmortem.write`) or from `approved` and `published` (`postmortem.publish`). Approving
+        and publishing need `postmortem.publish` and a resolved incident; publishing also needs a
+        public text and the incident published on at least one status page, which then shows it.
+        A step that breaks these rules is 409 `urn:proreta:problem:postmortem-rule`; a stale
+        `version` is 409 `urn:proreta:problem:incident-conflict`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemStatusChange"
+      responses:
+        "200":
+          description: The postmortem
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Postmortem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/postmortem-template:
+    get:
+      operationId: getPostmortemTemplate
+      x-experimental: true
+      summary: The built-in postmortem template
+      description: The blameless Markdown template a new postmortem starts from, with its version.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setPostmortemTemplate
+      x-experimental: true
+      summary: Replace the postmortem template of the organization
+      description: |
+        Sets the Markdown template new postmortems start from (`incident.settings`: owner and
+        maintainer; at most 200 KB, same link rules as a postmortem, 422 otherwise). An empty
+        `bodyMd` goes back to the built-in template. Existing postmortems are not changed.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemTemplateUpdate"
+      responses:
+        "200":
+          description: The template now in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incident-template:
+    get:
+      operationId: getIncidentTemplate
+      x-experimental: true
+      summary: The text a new incident's summary starts from
+      description: The organization's own template (`custom` true), or the built-in one.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setIncidentTemplate
+      x-experimental: true
+      summary: Set the summary template of the organization
+      description: |
+        Sets the Markdown a new incident's summary starts from (`incident.settings`: owner and
+        maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
+        goes back to the built-in template.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemTemplateUpdate"
+      responses:
+        "200":
+          description: The template now in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/finding-template:
+    get:
+      operationId: getFindingTemplate
+      x-experimental: true
+      summary: The text a new finding's description starts from
+      description: The organization's own template (`custom` true), or the built-in one.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setFindingTemplate
+      x-experimental: true
+      summary: Set the description template of findings
+      description: |
+        Sets the Markdown a new finding's description starts from (`incident.settings`: owner and
+        maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
+        goes back to the built-in template.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemTemplateUpdate"
+      responses:
+        "200":
+          description: The template now in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/approvals:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: requestIncidentApproval
+      x-experimental: true
+      summary: Ask for an approval on an incident
+      description: |
+        Marks the incident as waiting for an approval of `kind` (`incident.update`), noting who the
+        request came from. One request per kind may be pending: 409 while one is. The request and
+        its decision are timeline entries.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentApprovalRequest"
+      responses:
+        "200":
+          description: The incident with its approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/approvals/{approvalId}/decision:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - name: approvalId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: decideIncidentApproval
+      x-experimental: true
+      summary: Approve or reject a request
+      description: Decides a pending request (`incident.manage`); 409 when it was decided already.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentApprovalDecision"
+      responses:
+        "200":
+          description: The incident with its approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/deadlines:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    get:
+      operationId: listIncidentDeadlines
+      x-experimental: true
+      summary: The reporting deadlines of an incident
+      description: The deadlines of the incident, soonest first.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The deadlines
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDeadlineList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: addIncidentDeadline
+      x-experimental: true
+      summary: Record a deadline
+      description: |
+        Records a deadline to remember (`incident.update`), at most 50 per incident. A preset computes
+        the due time from the incident's `awareAt` (`gdpr_72h`, `nis2_early_24h`,
+        `nis2_notification_72h`, `nis2_final_1m`, `cra_early_24h`) or from its `mitigatedAt`
+        (`cra_final_14d`); without that time the answer is 422. `custom` needs `dueAt` and a
+        `label`. Proreta records and reminds; it does not decide what must be reported and files
+        nothing.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentDeadlineCreate"
+      responses:
+        "201":
+          description: The new deadline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDeadline"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/deadlines/{deadlineId}/complete:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/IncidentDeadlineId"
+    post:
+      operationId: completeIncidentDeadline
+      x-experimental: true
+      summary: Mark a deadline done
+      description: Marks the deadline done (`incident.update`); a done deadline is 409 `urn:proreta:problem:invalid-transition`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The done deadline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDeadline"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/access:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    get:
+      operationId: listIncidentAccess
+      x-experimental: true
+      summary: The access list of an incident
+      description: The people who may read the incident while it is restricted (`incident.manage`).
+      tags: [incidents]
+      responses:
+        "200":
+          description: The access list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentAccessList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/access/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/MemberUserId"
+    put:
+      operationId: grantIncidentAccess
+      x-experimental: true
+      summary: Let a person read a restricted incident
+      description: |
+        Adds a person who sees the incident's project to its access list (`incident.manage`; 422 on
+        `userId` otherwise), at most 100 people. Granting twice changes nothing.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: The person is on the access list
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: revokeIncidentAccess
+      x-experimental: true
+      summary: Remove a person from the access list
+      description: Removes the person (`incident.manage`); 404 when not on the list.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incident-people:
+    get:
+      operationId: listIncidentPeople
+      x-experimental: true
+      summary: The people who may be named on organization incidents
+      description: |
+        The people who work on organization incidents (organization member and up, or incident access
+        `work`), or with `source` `security` on organization security (maintainer and up, or security
+        access `work`): who can be commander, follow-up owner or finding assignee there. Readable
+        by anybody who reads incidents, so it also names the commander for a person who cannot list the
+        members; the list is empty for a caller who reads no organization incident outright.
+      tags: [incidents]
+      parameters:
+        - name: source
+          in: query
+          required: false
+          description: "`security` for organization security; otherwise organization incidents"
+          schema:
+            type: string
+            enum: [manual, security]
+      responses:
+        "200":
+          description: The people
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentPersonList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incident-stats:
+    get:
+      operationId: getIncidentStats
+      x-experimental: true
+      summary: Incident metrics over a period
+      description: |
+        Metrics of the incidents that started in [`from`, `to`) (at most 366 days), of one project
+        (`projectId`; 404 when the caller does not see it) or of every project the caller sees:
+        counts by severity and source, open ones, the median and 90th percentile of the time to
+        acknowledge, to mitigate and to resolve (from detection, or from the start), and the
+        monitors with the most incidents. Restricted incidents count only for those who may see
+        them.
+      tags: [incidents]
+      parameters:
+        - $ref: "#/components/parameters/ProjectFilter"
+        - name: from
+          in: query
+          required: true
+          description: Start of the period (inclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: End of the period (exclusive), after `from` and at most 366 days later (422 otherwise)
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: The metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/security-findings:
+    get:
+      operationId: listSecurityFindings
+      x-experimental: true
+      summary: The security findings register
+      description: |
+        The findings the caller may read, newest first: those of the projects where it holds
+        `security.read` (`maintainer` and up), those it reported, and those linked to an incident it
+        may see. `projectId`, `incidentId` (404 when the caller cannot see that incident) and `status`
+        narrow the list. Paged like `listIncidents`.
+      tags: [incidents]
+      parameters:
+        - $ref: "#/components/parameters/ProjectFilter"
+        - name: incidentId
+          in: query
+          required: false
+          description: Only findings linked to this incident
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: Only findings in this state
+          schema:
+            $ref: "#/components/schemas/SecurityFindingStatus"
+        - $ref: "#/components/parameters/IncidentPageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: The findings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityFindingList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSecurityFinding
+      x-experimental: true
+      summary: Add a security finding
+      description: |
+        Adds a finding to a project's register (`security.manage`: `maintainer` and up there). The
+        CVSS vector and score are reference data the reporter supplies: validated, never computed.
+        A linked incident must be one of the project the caller may see (422 on `incidentId`).
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecurityFindingCreate"
+      responses:
+        "201":
+          description: The new finding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityFinding"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/security-finding-stats:
+    get:
+      operationId: getSecurityFindingStats
+      x-experimental: true
+      summary: Counts of the security findings
+      description: |
+        Counts the findings `listSecurityFindings` returns for the caller, of one project
+        (`projectId`; 404 when the caller does not see it) or of every project. Open means
+        `open`, `triaged` or `in_progress`.
+      tags: [incidents]
+      parameters:
+        - $ref: "#/components/parameters/ProjectFilter"
+      responses:
+        "200":
+          description: The counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityFindingStats"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/security-findings/{findingId}/followups:
+    parameters:
+      - $ref: "#/components/parameters/SecurityFindingId"
+    get:
+      operationId: listFindingFollowups
+      x-experimental: true
+      summary: The follow-ups of a security finding
+      description: Every follow-up of the finding (at most 100), oldest first.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The follow-ups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowupList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createFindingFollowup
+      x-experimental: true
+      summary: Add a follow-up to a finding
+      description: |
+        Adds a follow-up action (`security.manage`), at most 100 per finding (409
+        `urn:proreta:problem:incident-limit`). Same fields and rules as an incident's follow-up; the
+        owner must be someone who may change the finding.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentFollowupCreate"
+      responses:
+        "201":
+          description: The new follow-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/security-findings/{findingId}/followups/{followupId}:
+    parameters:
+      - $ref: "#/components/parameters/SecurityFindingId"
+      - $ref: "#/components/parameters/IncidentFollowupId"
+    patch:
+      operationId: updateFindingFollowup
+      x-experimental: true
+      summary: Edit a follow-up of a finding
+      description: Only the fields that are sent change (`security.manage`); `clear` removes the owner or the due day.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentFollowupUpdate"
+      responses:
+        "200":
+          description: The changed follow-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentFollowup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/security-findings/{findingId}:
+    parameters:
+      - $ref: "#/components/parameters/SecurityFindingId"
+    get:
+      operationId: getSecurityFinding
+      x-experimental: true
+      summary: One security finding
+      description: The finding; 404 when it does not exist or the caller may not read it.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The finding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityFinding"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateSecurityFinding
+      x-experimental: true
+      summary: Edit a security finding
+      description: |
+        Only the fields that are sent change (`security.manage`); `clear` removes optional values.
+        `version` is the one read (409 `urn:proreta:problem:incident-conflict` when it changed
+        since). Findings are never deleted: a closed one is `fixed`, `accepted` or `false_positive`.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecurityFindingUpdate"
+      responses:
+        "200":
+          description: The changed finding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityFinding"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     cookieAuth:
@@ -5272,6 +7281,98 @@ components:
         type: string
         minLength: 1
         maxLength: 256
+    IncidentId:
+      name: incidentId
+      in: path
+      required: true
+      description: Incident id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
+    IncidentEventId:
+      name: eventId
+      in: path
+      required: true
+      description: Timeline entry id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
+    IncidentFollowupId:
+      name: followupId
+      in: path
+      required: true
+      description: Follow-up id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
+    IncidentDeadlineId:
+      name: deadlineId
+      in: path
+      required: true
+      description: Deadline id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
+    SecurityFindingId:
+      name: findingId
+      in: path
+      required: true
+      description: Security finding id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
+    IncidentPageLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size of a cursor-paged incident list
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 100
+    IncidentStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Only incidents in this status
+      schema:
+        $ref: "#/components/schemas/IncidentStatus"
+    IncidentSeverityFilter:
+      name: severity
+      in: query
+      required: false
+      description: Only incidents of this severity
+      schema:
+        $ref: "#/components/schemas/IncidentSeverity"
+    IncidentSourceFilter:
+      name: source
+      in: query
+      required: false
+      description: Only incidents of this source
+      schema:
+        $ref: "#/components/schemas/IncidentSource"
+    IncidentArchivedFilter:
+      name: archived
+      in: query
+      required: false
+      description: true lists the archive (archived incidents only); the default lists the others
+      schema:
+        type: boolean
+    IncidentOrganizationFilter:
+      name: organization
+      in: query
+      required: false
+      description: true keeps the incidents of the whole organization (no project)
+      schema:
+        type: boolean
+    IncidentMineFilter:
+      name: mine
+      in: query
+      required: false
+      description: Only the incidents the caller created or commands
+      schema:
+        type: boolean
   responses:
     BadRequest:
       description: The request does not match the contract
@@ -5802,6 +7903,12 @@ components:
           type: boolean
           description: Whether incidents of the monitor notify its channels
           default: true
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         projectId:
           type: string
           format: uuid
@@ -5834,6 +7941,12 @@ components:
           maxLength: 80
         notificationsEnabled:
           type: boolean
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         projectId:
           type: string
           format: uuid
@@ -5914,7 +8027,7 @@ components:
       description: |
         A monitor in the list. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present
         and the other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
       properties:
         id:
           type: string
@@ -5930,6 +8043,12 @@ components:
         notificationsEnabled:
           type: boolean
           description: Whether incidents of the monitor notify its channels
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         paused:
           type: boolean
         status:
@@ -6109,7 +8228,7 @@ components:
       description: |
         One monitor. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present and the
         other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -6125,6 +8244,12 @@ components:
         notificationsEnabled:
           type: boolean
           description: Whether incidents of the monitor notify its channels
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         paused:
           type: boolean
         status:
@@ -6259,12 +8384,12 @@ components:
       enum: [slack_webhook, webhook]
     ChannelEvent:
       type: string
-      description: "`down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again"
-      enum: [down, recovered, tls_expiring, agent_offline, agent_online]
+      description: "`down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again; `incident_opened`, `incident_updated` (a public update or a status change) and `incident_resolved`: a manual or security incident of the channel's project (organization-wide channels do not get them)"
+      enum: [down, recovered, tls_expiring, agent_offline, agent_online, incident_opened, incident_updated, incident_resolved]
     ChannelEvents:
       type: array
       minItems: 1
-      maxItems: 5
+      maxItems: 8
       uniqueItems: true
       items:
         $ref: "#/components/schemas/ChannelEvent"
@@ -6285,7 +8410,7 @@ components:
     Channel:
       type: object
       additionalProperties: false
-      required: [id, projectId, name, type, configHidden, events, mention, reminderMinutes, status, createdAt, updatedAt]
+      required: [id, projectId, name, type, configHidden, events, mention, reminderMinutes, allowRestricted, status, createdAt, updatedAt]
       description: "A notification channel. Its webhook URL is a secret and is never returned. For an organization-wide channel the callers without the organization role get no settings: `configHidden` is true, `events` and `mention` are empty and `reminderMinutes` is 0."
       properties:
         id:
@@ -6317,6 +8442,9 @@ components:
         bodyTemplate:
           type: string
           description: The message template of a `webhook` channel (not a secret); absent for Slack channels and when `configHidden` is true
+        allowRestricted:
+          type: boolean
+          description: The channel also gets restricted (security) incidents of its project; others never hear of them. False when `configHidden` is true
         status:
           type: string
           enum: [active, failed]
@@ -6336,13 +8464,18 @@ components:
       description: |
         The body of the message a `webhook` channel sends, with placeholders written `{{name}}`.
         Known names: `event` (`opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`,
-        `agent_online`, `test`), `status` (`down`, `up`, `offline` or `online`), `monitor.id`, `monitor.name`, `monitor.url`, `monitor.type`,
+        `agent_online`, `incident_opened`, `incident_updated`, `incident_resolved`, `test`), `status` (`down`, `up`, `offline` or `online`;
+        the incident status for the `incident_*` events), `monitor.id`, `monitor.name`, `monitor.url`, `monitor.type`,
         `project.name`, `organization.name`, `incident.id`, `incident.startedAt` and
         `incident.resolvedAt` (RFC 3339, UTC), `incident.duration` (for example `5m`),
         `specula.id` and `specula.name` (the Specula events only; `monitor.*` is empty for them),
         `error.kind`, `tls.expiresAt`, `tls.daysLeft`, `late` (`true` or `false`: the result was replayed late),
-        `observedAt` (RFC 3339, UTC: when Proreta received a late result, empty otherwise) and `link`
-        (the monitor in the dashboard, the Specula page for the Specula events). A
+        `observedAt` (RFC 3339, UTC: when Proreta received a late result, empty otherwise),
+        `incident.title`, `incident.severity`, `incident.status`, `incident.url` and `update.body`
+        (the `incident_*` events: the incident's title, severity, status, its page in the dashboard
+        and the text of a public update) and `link`
+        (the monitor in the dashboard, the Specula page for the Specula events, the incident for the
+        `incident_*` events). A
         value that does not exist for the event is empty. An unknown name is 422. With `json` the
         template rendered with sample data must be one valid JSON document.
       maxLength: 8192
@@ -6627,6 +8760,9 @@ components:
           $ref: "#/components/schemas/ChannelMention"
         reminderMinutes:
           $ref: "#/components/schemas/ReminderMinutes"
+        allowRestricted:
+          type: boolean
+          description: Also send restricted (security) incidents to this channel (false by default)
     ChannelUpdate:
       type: object
       additionalProperties: false
@@ -6659,6 +8795,9 @@ components:
           $ref: "#/components/schemas/ChannelMention"
         reminderMinutes:
           $ref: "#/components/schemas/ReminderMinutes"
+        allowRestricted:
+          type: boolean
+          description: Also send restricted (security) incidents to this channel (false by default)
     PermissionsInfo:
       type: object
       additionalProperties: false
@@ -6675,6 +8814,16 @@ components:
             type: string
           description: Permissions held through the organization role (every project permission of the role applies in every project), plus the account permissions of anybody who belongs
           example: [account.use, organization.members.read]
+        incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to incidents given without a project role (see `setMemberIncidentAccess`); null when none. It grants the incident permissions for organization incidents only.
+        securityAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to security findings and security incidents (see `setMemberSecurityAccess`); null when none.
         projects:
           type: array
           items:
@@ -7511,6 +9660,41 @@ components:
         isSystemAdmin:
           type: boolean
           description: The system admin; its role cannot be changed and it cannot be removed
+        incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to incidents given without a project role; null when none
+        securityAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to security findings and security incidents given without a project role; null when none
+    MemberIncidentAccess:
+      type: string
+      description: |
+        `read` reads, `work` also opens and changes. As `incidentAccess` it covers the organization's
+        incidents, as `securityAccess` its security findings and security incidents; neither reaches
+        projects or monitors.
+      enum: [read, work]
+    MemberIncidentAccessUpdate:
+      type: object
+      additionalProperties: false
+      required: [incidentAccess]
+      properties:
+        incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+    MemberSecurityAccessUpdate:
+      type: object
+      additionalProperties: false
+      required: [securityAccess]
+      properties:
+        securityAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
     NextCursor:
       type: string
       nullable: true
@@ -8464,6 +10648,1124 @@ components:
           $ref: "#/components/schemas/AuthDomainRole"
         enabled:
           type: boolean
+    IncidentReferences:
+      type: object
+      additionalProperties: false
+      description: |
+        What the incident is about, by name, whatever the reader may see: its linked monitors with their
+        project, its affected projects and the published status pages it is on. A person who reads an
+        organization incident without a role in those projects is shown the names, nothing else.
+      required: [monitors, projects, statusPages]
+      properties:
+        monitors:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentMonitorReference"
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentReference"
+        statusPages:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentReference"
+    IncidentMonitorReference:
+      type: object
+      additionalProperties: false
+      required: [id, name, projectId, projectName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        projectId:
+          type: string
+          format: uuid
+        projectName:
+          type: string
+    IncidentReference:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    IncidentPersonList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentPerson"
+    IncidentPerson:
+      type: object
+      additionalProperties: false
+      required: [userId, name]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+    IncidentSource:
+      type: string
+      description: "`monitor` and `specula`: opened and resolved by checks (automatic); `manual`: opened by a person; `security`: a security incident, restricted by default"
+      enum: [monitor, specula, manual, security]
+    IncidentStatus:
+      type: string
+      description: "`open` is the only status of an automatic incident before it resolves; manual and security incidents go through `investigating`, `identified` and `mitigated` to `resolved`"
+      enum: [open, investigating, identified, mitigated, resolved]
+    IncidentSeverity:
+      type: string
+      description: "`sev1` is the most severe"
+      enum: [sev1, sev2, sev3, sev4]
+    IncidentVisibility:
+      type: string
+      description: "`tenant`: everyone who sees the project; `restricted`: only the creator, the commander, the access list and the organization owners"
+      enum: [tenant, restricted]
+    IncidentAudience:
+      type: string
+      description: "`internal`: seen only in Proreta; `public`: also on the status pages the incident is published on and in notifications"
+      enum: [internal, public]
+    ManagedIncident:
+      type: object
+      additionalProperties: false
+      description: |
+        An incident: automatic (opened by a monitor or a Specula) or manual and security ones
+        opened by people. `monitorIds`, `statusPageIds` and `tags` are returned by the operations
+        on one incident and left out of lists.
+      required: [id, source, status, projectId, number, numberKind, title, publicTitle, severity, summary, commanderUserId, createdBy, startedAt, detectedAt,
+        acknowledgedAt, mitigatedAt, resolvedAt, resolveReason, awareAt, visibility, reason, monitorId, speculaId, createdAt, updatedAt, version]
+      properties:
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the resolved incident was archived; null while it is live
+        id:
+          type: string
+          format: uuid
+        source:
+          $ref: "#/components/schemas/IncidentSource"
+        status:
+          $ref: "#/components/schemas/IncidentStatus"
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Null for a Specula incident, which belongs to the organization
+        number:
+          type: integer
+          nullable: true
+          description: |
+            The number in the project; null for automatic incidents. Restricted incidents (security
+            source or restricted visibility when opened) are numbered by their own counter, so the
+            pair (`numberKind`, `number`) is unique in the project and the numbers of tenant-wide
+            incidents have no gaps. The web shows `INC-12` and `SEC-3`.
+        numberKind:
+          type: string
+          enum: [incident, restricted]
+          nullable: true
+          description: The counter of `number`; null when `number` is null. It does not change when the visibility does
+        title:
+          type: string
+          description: Internal title; empty for an automatic incident nobody named
+        publicTitle:
+          type: string
+          nullable: true
+          description: The title a status page shows; null when none was given
+        severity:
+          allOf:
+            - $ref: "#/components/schemas/IncidentSeverity"
+          nullable: true
+        summary:
+          type: string
+        commanderUserId:
+          type: string
+          format: uuid
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+          description: The person who opened it; null for automatic incidents and after the account was deleted
+        startedAt:
+          type: string
+          format: date-time
+        detectedAt:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledgedAt:
+          type: string
+          format: date-time
+          nullable: true
+        mitigatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        resolveReason:
+          type: string
+          nullable: true
+          description: How it was resolved (for example `recovered` by checks or `manual`); null while open
+        awareAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the organization became aware (the start of reporting deadlines)
+        visibility:
+          $ref: "#/components/schemas/IncidentVisibility"
+        reason:
+          type: string
+          nullable: true
+          description: The error kind that opened an automatic incident; null for the others
+        monitorId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The monitor of an automatic monitor incident
+        speculaId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The Specula of an automatic Specula incident
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          description: Changes with every edit; send it back to `updateIncident` and `setIncidentStatus`
+        monitorIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        references:
+          $ref: "#/components/schemas/IncidentReferences"
+        postmortemStatus:
+          allOf:
+            - $ref: "#/components/schemas/PostmortemStatus"
+          description: The state of the postmortem; absent while there is none, so a list can show one waiting for review
+        pendingApprovals:
+          type: array
+          description: The kinds of approval still asked for; present in lists and on one incident
+          items:
+            $ref: "#/components/schemas/IncidentApprovalKind"
+        approvals:
+          type: array
+          description: Every approval request of the incident, newest first (on one incident only)
+          items:
+            $ref: "#/components/schemas/IncidentApproval"
+        affectedProjectIds:
+          type: array
+          description: The projects an organization incident was linked to by hand (see `linkIncidentProject`)
+          items:
+            type: string
+            format: uuid
+        statusPageIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        statusPageImpacts:
+          type: object
+          description: For each status page the incident is published on, what it does to the linked components and daily bars
+          additionalProperties:
+            $ref: "#/components/schemas/StatusPageImpact"
+        tags:
+          type: array
+          items:
+            type: string
+    StatusPageImpact:
+      type: string
+      enum: [none, degraded, outage]
+      description: |
+        What a published incident does to the status page: `none` only lists it, `degraded` or
+        `outage` also mark the linked monitors' components, and the days the incident covered in
+        their bars, orange or red (the component itself while the incident is open).
+    PublishIncidentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        impact:
+          $ref: "#/components/schemas/StatusPageImpact"
+    ManagedIncidentList:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManagedIncident"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    ManagedIncidentCreate:
+      type: object
+      additionalProperties: false
+      required: [title, severity]
+      properties:
+        source:
+          type: string
+          enum: [manual, security]
+          description: "`manual` when omitted"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        publicTitle:
+          type: string
+          maxLength: 200
+          description: Needed before the incident can be published on a status page
+        severity:
+          $ref: "#/components/schemas/IncidentSeverity"
+        summary:
+          type: string
+          maxLength: 100000
+          description: Markdown, internal; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
+        status:
+          type: string
+          enum: [investigating, identified, mitigated]
+          description: "`investigating` when omitted"
+        startedAt:
+          type: string
+          format: date-time
+          description: Now when omitted
+        detectedAt:
+          type: string
+          format: date-time
+        awareAt:
+          type: string
+          format: date-time
+          description: For security incidents, when the organization became aware; now when omitted
+        commanderUserId:
+          type: string
+          format: uuid
+        visibility:
+          $ref: "#/components/schemas/IncidentVisibility"
+        monitorIds:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        projectIds:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          description: The projects an organization incident affects (422 on `projectIds` for a project incident)
+          items:
+            type: string
+            format: uuid
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 40
+    ManagedIncidentUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      description: Only the given fields change.
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The `version` of the incident the change is based on
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        publicTitle:
+          type: string
+          maxLength: 200
+          description: An empty string removes it
+        severity:
+          $ref: "#/components/schemas/IncidentSeverity"
+        summary:
+          type: string
+          maxLength: 100000
+          description: Markdown, internal; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
+        detectedAt:
+          type: string
+          format: date-time
+        awareAt:
+          type: string
+          format: date-time
+        visibility:
+          $ref: "#/components/schemas/IncidentVisibility"
+    IncidentEvent:
+      type: object
+      additionalProperties: false
+      required: [id, incidentId, at, kind, audience, actorUserId, actorLabel, body, data, redactedAt, redactedBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        kind:
+          type: string
+          description: |
+            What happened, for example `created`, `status_changed`, `update_posted`, `note_added`,
+            `evidence_added`, `acknowledged`, `commander_changed`, `monitor_linked`,
+            `page_published`, `followup_added`, `deadline_added`, `access_granted`, `redacted` or
+            `resolved`; new kinds may be added
+        audience:
+          $ref: "#/components/schemas/IncidentAudience"
+        actorUserId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Null for entries of the system and after the author's account was deleted
+        actorLabel:
+          type: string
+          description: The author's name when the entry was written; empty for the system and after the account was deleted
+        body:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+          description: Details of the kind (for example `from` and `to` of a status change, `sha256` of evidence)
+        redactedAt:
+          type: string
+          format: date-time
+          nullable: true
+        redactedBy:
+          type: string
+          format: uuid
+          nullable: true
+    IncidentEventList:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentEvent"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    IncidentEventCreate:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        audience:
+          $ref: "#/components/schemas/IncidentAudience"
+        sha256:
+          type: string
+          pattern: "^[0-9a-fA-F]{64}$"
+          description: Records the entry as evidence with this SHA-256; internal only (422 with `audience` `public`)
+    IncidentEventRedaction:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    IncidentStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [investigating, identified, mitigated, resolved]
+        version:
+          type: integer
+          minimum: 1
+          description: When given, the change is refused if the incident changed since
+        body:
+          type: string
+          maxLength: 20000
+          description: Text written to the timeline with the change
+        audience:
+          $ref: "#/components/schemas/IncidentAudience"
+    IncidentCommander:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          nullable: true
+    IncidentTags:
+      type: object
+      additionalProperties: false
+      required: [tags]
+      properties:
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 40
+    IncidentFollowupStatus:
+      type: string
+      enum: [outstanding, completed, not_doing]
+    IncidentFollowup:
+      type: object
+      additionalProperties: false
+      required: [id, incidentId, findingId, title, ownerUserId, status, dueOn, externalUrl, notes, createdBy, createdAt, updatedAt, completedAt]
+      description: A follow-up of an incident (`incidentId`) or of a security finding (`findingId`); one of them is null.
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+          nullable: true
+        findingId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        ownerUserId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          $ref: "#/components/schemas/IncidentFollowupStatus"
+        dueOn:
+          type: string
+          format: date
+          nullable: true
+        externalUrl:
+          type: string
+          nullable: true
+        notes:
+          type: string
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+    IncidentFollowupList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentFollowup"
+    IncidentFollowupCreate:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        ownerUserId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/IncidentFollowupStatus"
+        dueOn:
+          type: string
+          format: date
+        externalUrl:
+          type: string
+          maxLength: 2000
+          description: An https URL (422 otherwise)
+        notes:
+          type: string
+          maxLength: 4000
+    IncidentFollowupUpdate:
+      type: object
+      additionalProperties: false
+      description: Only the given fields change.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        ownerUserId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/IncidentFollowupStatus"
+        dueOn:
+          type: string
+          format: date
+        externalUrl:
+          type: string
+          maxLength: 2000
+          description: An https URL; an empty string removes it
+        notes:
+          type: string
+          maxLength: 4000
+        clear:
+          type: array
+          uniqueItems: true
+          description: Removes these values
+          items:
+            type: string
+            enum: [ownerUserId, dueOn]
+    PostmortemStatus:
+      type: string
+      enum: [draft, in_review, approved, published]
+    Postmortem:
+      type: object
+      additionalProperties: false
+      required: [id, incidentId, status, bodyMd, publicBodyMd, templateVersion, publishedAt, createdBy, updatedBy, createdAt, updatedAt, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/PostmortemStatus"
+        bodyMd:
+          type: string
+          description: The internal postmortem, Markdown
+        publicBodyMd:
+          type: string
+          description: The text a status page shows once published, Markdown (shown as plain text)
+        templateVersion:
+          type: integer
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        updatedBy:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    PostmortemUpdate:
+      type: object
+      additionalProperties: false
+      required: [bodyMd]
+      properties:
+        version:
+          type: integer
+          minimum: 0
+          description: 0 or omitted creates the postmortem; otherwise the `version` read
+        bodyMd:
+          type: string
+          maxLength: 204800
+        publicBodyMd:
+          type: string
+          maxLength: 204800
+    PostmortemStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status, version]
+      properties:
+        status:
+          $ref: "#/components/schemas/PostmortemStatus"
+        version:
+          type: integer
+          minimum: 1
+    PostmortemTemplate:
+      type: object
+      additionalProperties: false
+      required: [version, bodyMd, custom]
+      properties:
+        version:
+          type: integer
+          description: The built-in template's version; 0 for the organization's own
+        bodyMd:
+          type: string
+        custom:
+          type: boolean
+          description: true when the organization replaced the built-in template
+    IncidentTemplate:
+      type: object
+      additionalProperties: false
+      required: [bodyMd, custom]
+      properties:
+        bodyMd:
+          type: string
+        custom:
+          type: boolean
+    PostmortemTemplateUpdate:
+      type: object
+      additionalProperties: false
+      required: [bodyMd]
+      properties:
+        bodyMd:
+          type: string
+          description: The new template; empty resets to the built-in one
+    IncidentApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/IncidentApprovalKind"
+        requestedFrom:
+          type: string
+          maxLength: 200
+          description: Who or what the request came from (a team, a person outside, an integration)
+        note:
+          type: string
+          maxLength: 2000
+    IncidentApprovalDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approved, rejected]
+        note:
+          type: string
+          maxLength: 2000
+    IncidentApprovalKind:
+      type: string
+      description: "What is to be approved. `incident`: the incident itself; more kinds can follow."
+      enum: [incident]
+    IncidentApproval:
+      type: object
+      additionalProperties: false
+      required: [id, kind, status, requestedFrom, note, requestedAt, decisionNote]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/IncidentApprovalKind"
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        requestedFrom:
+          type: string
+        note:
+          type: string
+        requestedBy:
+          type: string
+          format: uuid
+          nullable: true
+        requestedByName:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+          format: uuid
+          nullable: true
+        decidedByName:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+          nullable: true
+        decisionNote:
+          type: string
+    IncidentDeadlinePreset:
+      type: string
+      enum: [gdpr_72h, nis2_early_24h, nis2_notification_72h, nis2_final_1m, cra_early_24h, cra_final_14d, custom]
+    IncidentDeadline:
+      type: object
+      additionalProperties: false
+      required: [id, incidentId, label, preset, dueAt, doneAt, doneBy, createdBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        preset:
+          $ref: "#/components/schemas/IncidentDeadlinePreset"
+        dueAt:
+          type: string
+          format: date-time
+        doneAt:
+          type: string
+          format: date-time
+          nullable: true
+        doneBy:
+          type: string
+          format: uuid
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    IncidentDeadlineList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentDeadline"
+    IncidentDeadlineCreate:
+      type: object
+      additionalProperties: false
+      required: [preset]
+      properties:
+        preset:
+          $ref: "#/components/schemas/IncidentDeadlinePreset"
+        label:
+          type: string
+          maxLength: 120
+          description: The preset's name when omitted; required for `custom`
+        dueAt:
+          type: string
+          format: date-time
+          description: Required for `custom`, ignored otherwise
+    IncidentAccessEntry:
+      type: object
+      additionalProperties: false
+      required: [userId, grantedBy]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        grantedBy:
+          type: string
+          format: uuid
+          nullable: true
+    IncidentAccessList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentAccessEntry"
+    IncidentDurations:
+      type: object
+      additionalProperties: false
+      description: Seconds from detection (or the start) to the milestone; null when no incident of the period reached it
+      required: [p50Seconds, p90Seconds]
+      properties:
+        p50Seconds:
+          type: integer
+          nullable: true
+        p90Seconds:
+          type: integer
+          nullable: true
+    IncidentStats:
+      type: object
+      additionalProperties: false
+      required: [from, to, total, open, bySeverity, bySource, acknowledge, mitigate, resolve, recurrence]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        total:
+          type: integer
+        open:
+          type: integer
+        bySeverity:
+          type: object
+          description: Counts by severity; `none` counts incidents without one (automatic ones)
+          additionalProperties:
+            type: integer
+        bySource:
+          type: object
+          description: Counts by source
+          additionalProperties:
+            type: integer
+        acknowledge:
+          $ref: "#/components/schemas/IncidentDurations"
+        mitigate:
+          $ref: "#/components/schemas/IncidentDurations"
+        resolve:
+          $ref: "#/components/schemas/IncidentDurations"
+        recurrence:
+          type: array
+          description: The monitors with the most incidents in the period, most first (at most 10)
+          items:
+            $ref: "#/components/schemas/IncidentMonitorCount"
+    IncidentMonitorCount:
+      type: object
+      additionalProperties: false
+      required: [monitorId, incidents]
+      properties:
+        monitorId:
+          type: string
+          format: uuid
+        incidents:
+          type: integer
+    SecurityFindingSeverity:
+      type: string
+      enum: [critical, high, medium, low, info]
+    SecurityFindingStatus:
+      type: string
+      enum: [open, triaged, in_progress, fixed, accepted, false_positive]
+    SecurityFindingStats:
+      type: object
+      additionalProperties: false
+      required: [total, open, overdue, unassigned, fixedLast30Days, openBySeverity, oldestOpenSeconds]
+      properties:
+        total:
+          type: integer
+        open:
+          type: integer
+          description: Findings that are open, triaged or in progress
+        overdue:
+          type: integer
+          description: Open findings whose due day has passed
+        unassigned:
+          type: integer
+          description: Open findings with no responsible person
+        fixedLast30Days:
+          type: integer
+        openBySeverity:
+          type: object
+          additionalProperties: false
+          required: [critical, high, medium, low, info]
+          properties:
+            critical: {type: integer}
+            high: {type: integer}
+            medium: {type: integer}
+            low: {type: integer}
+            info: {type: integer}
+        oldestOpenSeconds:
+          type: integer
+          nullable: true
+          description: Age of the oldest open finding; null when none is open
+    SecurityFinding:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, number, title, description, severity, cvssVector, cvssScore, status, component, incidentId, dueOn, reportedBy,
+        createdBy, assigneeUserId, createdAt, updatedAt, version, openFollowups, overdueFollowups]
+      properties:
+        openFollowups:
+          type: integer
+          minimum: 0
+          description: Outstanding follow-ups of the finding
+        overdueFollowups:
+          type: integer
+          minimum: 0
+          description: Outstanding follow-ups past their due day
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The project of the finding; null for a finding of the whole organization
+        number:
+          type: integer
+          description: The number in the project's register (the organization's for a finding without a project)
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          $ref: "#/components/schemas/SecurityFindingSeverity"
+        cvssVector:
+          type: string
+          nullable: true
+        cvssScore:
+          type: number
+          format: double
+          nullable: true
+        status:
+          $ref: "#/components/schemas/SecurityFindingStatus"
+        component:
+          type: string
+          nullable: true
+        incidentId:
+          type: string
+          format: uuid
+          nullable: true
+        dueOn:
+          type: string
+          format: date
+          nullable: true
+        reportedBy:
+          type: string
+          description: Who reported it, as free text (a person, a scanner, a researcher)
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        assigneeUserId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The person responsible for the finding
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    SecurityFindingList:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityFinding"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    SecurityFindingCreate:
+      type: object
+      additionalProperties: false
+      required: [title, severity]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+          description: The project of the finding; omit it for a finding of the whole organization (`security.manage` there, or the security access `work`)
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 100000
+          description: Markdown; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
+        severity:
+          $ref: "#/components/schemas/SecurityFindingSeverity"
+        cvssVector:
+          type: string
+          maxLength: 200
+          description: A CVSS vector such as `CVSS:3.1/AV:N/AC:L/...`
+        cvssScore:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 10
+          description: 0.0 to 10.0 with at most one decimal
+        status:
+          $ref: "#/components/schemas/SecurityFindingStatus"
+        component:
+          type: string
+          maxLength: 200
+        incidentId:
+          type: string
+          format: uuid
+        dueOn:
+          type: string
+          format: date
+        reportedBy:
+          type: string
+          maxLength: 200
+        assigneeUserId:
+          type: string
+          format: uuid
+          description: A person who sees the project
+    SecurityFindingUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      description: Only the given fields change.
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 100000
+          description: Markdown; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
+        severity:
+          $ref: "#/components/schemas/SecurityFindingSeverity"
+        cvssVector:
+          type: string
+          maxLength: 200
+        cvssScore:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 10
+        status:
+          $ref: "#/components/schemas/SecurityFindingStatus"
+        component:
+          type: string
+          maxLength: 200
+        incidentId:
+          type: string
+          format: uuid
+        dueOn:
+          type: string
+          format: date
+        reportedBy:
+          type: string
+          maxLength: 200
+        assigneeUserId:
+          type: string
+          format: uuid
+          description: A person who sees the project
+        clear:
+          type: array
+          uniqueItems: true
+          description: Removes these values
+          items:
+            type: string
+            enum: [cvssVector, cvssScore, component, incidentId, dueOn, assigneeUserId]
     FieldError:
       type: object
       additionalProperties: false
@@ -8522,6 +11824,13 @@ components:
         | `urn:proreta:problem:last-login-method` | 409 | Unlinking would leave the user without a way to sign in |
         | `urn:proreta:problem:domain-unavailable` | 409 | The host cannot be taken for a status page now; the same answer whoever holds it |
         | `urn:proreta:problem:domain-taken` | 409 | Another organization claimed the sign-in domain |
+        | `urn:proreta:problem:incident-conflict` | 409 | The incident, postmortem or finding changed since it was read (`version` differs); read it again |
+        | `urn:proreta:problem:incident-automatic` | 409 | The change is not possible on an automatic incident, which follows its checks |
+        | `urn:proreta:problem:incident-resolved` | 409 | The incident is resolved and does not reopen |
+        | `urn:proreta:problem:invalid-transition` | 409 | The status change or step is not allowed from the current state |
+        | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
+        | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
+        | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
         | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
         | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
         | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |

@@ -35,18 +35,25 @@ var expectedMinimum = map[Role][]string{
 		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorIncidents",
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
+		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",
+		"getIncidentStats", "listFindingFollowups", "listIncidentPeople", "getIncidentTemplate", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
 	},
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
 		"regenerateHeartbeatToken",
+		"createIncident", "createOrganizationIncident", "updateIncident", "postIncidentEvent", "setIncidentStatus", "acknowledgeIncident", "setIncidentCommander", "archiveIncident", "unarchiveIncident", "archiveResolvedIncidents",
+		"linkIncidentMonitor", "unlinkIncidentMonitor", "linkIncidentProject", "unlinkIncidentProject", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup",
+		"requestIncidentApproval", "addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
 		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
-		"listInvitations", "createInvitation", "revokeInvitation", "updateMember", "removeMember",
+		"decideIncidentApproval", "setPostmortemTemplate", "setIncidentTemplate", "setFindingTemplate", "getFindingTemplate", "listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 		"createProject", "updateProject", "putProjectMember", "removeProjectMember",
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
 		"createSpecula", "updateSpecula", "revokeSpecula",
+		"publishIncident", "unpublishIncident", "redactIncidentEvent", "listIncidentAccess", "grantIncidentAccess", "revokeIncidentAccess",
+		"createSecurityFinding", "updateSecurityFinding", "createFindingFollowup", "updateFindingFollowup",
 	},
 	Owner: {
 		"deleteProject", "deleteOrganization", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
@@ -239,6 +246,14 @@ var expectedInProject = map[Permission][]Role{
 	"specula.read":           {Owner, Maintainer, Member, Viewer},
 	"monitor.read":           {Owner, Maintainer, Member, Viewer},
 	"incident.read":          {Owner, Maintainer, Member, Viewer},
+	"incident.create":        {Owner, Maintainer, Member},
+	"incident.update":        {Owner, Maintainer, Member},
+	"incident.manage":        {Owner, Maintainer},
+	"postmortem.read":        {Owner, Maintainer, Member, Viewer},
+	"postmortem.write":       {Owner, Maintainer, Member},
+	"postmortem.publish":     {Owner, Maintainer},
+	"security.read":          {Owner, Maintainer},
+	"security.manage":        {Owner, Maintainer},
 	"channel.read":           {Owner, Maintainer, Member, Viewer},
 	"monitor.create":         {Owner, Maintainer, Member},
 	"monitor.update":         {Owner, Maintainer, Member},
@@ -260,6 +275,7 @@ var expectedInOrganization = map[Permission][]Role{
 	"project.create":                  {Owner, Maintainer},
 	"organization.members.manage":     {Owner, Maintainer},
 	"organization.statuspages.manage": {Owner, Maintainer},
+	"incident.settings":               {Owner, Maintainer},
 	"specula.manage":                  {Owner, Maintainer},
 	"organization.delete":             {Owner},
 	"organization.domains.manage":     {Owner},
@@ -393,7 +409,7 @@ func TestProjectOnlyReachesOperations(t *testing.T) {
 			}
 		}
 		// Operations of the organization level stay closed, whatever the project role.
-		for _, op := range []string{"updateMember", "removeMember",
+		for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 			"createProject", "getUsage", "deleteOrganization", "listAuthDomains"} {
 			if Can(a, op) {
 				t.Errorf("project-only %s can call %s", r, op)
@@ -492,8 +508,8 @@ func TestHeldAndRolesWith(t *testing.T) {
 	if got := (Actor{}).Held(); len(got) != 0 {
 		t.Errorf("nobody holds %v", got)
 	}
-	if got := (Actor{UserID: uuid.New(), Role: Member}).Held(); len(got) != 14 {
-		t.Errorf("member holds %v, want 14 permissions", got)
+	if got := (Actor{UserID: uuid.New(), Role: Member}).Held(); len(got) != 18 {
+		t.Errorf("member holds %v, want 18 permissions", got)
 	}
 	if got := ProjectPermissions("nobody"); len(got) != 0 {
 		t.Errorf("unknown role holds %v in a project", got)

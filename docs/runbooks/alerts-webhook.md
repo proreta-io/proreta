@@ -14,7 +14,7 @@ This applies to Slack and webhook channels alike.
 - Only channels that were sent the `down` message of an incident get its reminders and `recovered` message (see Delivery below).
 
 ## What is sent
-A channel subscribes to events: `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online` (a new channel gets the first three). The `{{event}}` placeholder uses another vocabulary: `down` is sent as `opened`, `recovered` as `resolved`, and the Specula events keep their names. Reminders are not an event: a channel with `reminderMinutes` of 5 to 1440 that subscribes to `down` gets an `event` of `reminder` every that many minutes while the incident stays open. For each such message Proreta renders the template and sends:
+A channel subscribes to events: `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online` (a new channel gets the first three), and the incident management events `incident_opened`, `incident_updated` and `incident_resolved` (see [Incident management](incidents.md)). The `{{event}}` placeholder uses another vocabulary: `down` is sent as `opened`, `recovered` as `resolved`, and the Specula events keep their names. Reminders are not an event: a channel with `reminderMinutes` of 5 to 1440 that subscribes to `down` gets an `event` of `reminder` every that many minutes while the incident stays open. For each such message Proreta renders the template and sends:
 
 - `POST <your URL>`
 - `Content-Type: application/json` for the content type **JSON**, `text/plain; charset=utf-8` for **Plain text**
@@ -28,8 +28,8 @@ Write a placeholder as `{{name}}` (spaces inside the braces are ignored). A name
 
 | Name | Value |
 |---|---|
-| `event` | `opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`, `agent_online` or `test` |
-| `status` | `down` (opened, reminder, test), `up` (resolved, tls_expiring), `offline` or `online` (the Specula events) |
+| `event` | `opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`, `agent_online`, `incident_opened`, `incident_updated`, `incident_resolved` or `test` |
+| `status` | `down` (opened, reminder, test), `up` (resolved, tls_expiring), `offline` or `online` (the Specula events), the incident status for the incident management events |
 | `monitor.id`, `monitor.name`, `monitor.type` | The monitor's id, name and type (`http`, `tcp` or `heartbeat`) |
 | `monitor.url` | The monitor URL without query string or fragment (they often carry tokens) |
 | `project.name`, `organization.name` | Names of the monitor's project and of the organization |
@@ -41,7 +41,8 @@ Write a placeholder as `{{name}}` (spaces inside the braces are ignored). A name
 | `tls.expiresAt`, `tls.daysLeft` | `tls_expiring` only |
 | `late` | `true` when the alert is for a result that reached Proreta long after it was checked (a Specula replaying after an outage), else `false` |
 | `observedAt` | RFC 3339, UTC; when Proreta received that late result. Empty unless `late` is `true` |
-| `link` | The monitor in the dashboard, built from the public URL of the installation |
+| `link` | The monitor in the dashboard, built from the public URL of the installation (the incident for the incident management events) |
+| `incident.title`, `incident.severity`, `incident.status`, `incident.url`, `update.body` | Incident management events only: the title, severity (`sev1` to `sev4`) and status of a manual or security incident, its link in the dashboard, and the public update text (empty for internal changes). `monitor.*` is empty for these events |
 
 A late alert is one raised by a result that a Specula reported long after its slot (see [Specula](specula.md)); its text says "reported late", `incident.startedAt` and `incident.resolvedAt` are the real times, and `observedAt` is when Proreta heard about it. For other alerts `late` is `false`.
 

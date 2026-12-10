@@ -13,10 +13,19 @@ import (
 )
 
 const dailyCounts = `-- name: DailyCounts :many
-SELECT monitor_id, to_char(hour AT TIME ZONE 'UTC', 'YYYY-MM-DD')::text AS day,
-       sum(total)::bigint AS total, sum(ok_count)::bigint AS ok
-FROM result_rollups_hourly
-WHERE tenant_id = $1 AND monitor_id = ANY($2::uuid[]) AND hour >= $3
+SELECT monitor_id, day, sum(total)::bigint AS total, sum(ok)::bigint AS ok
+FROM (
+    SELECT h.monitor_id, to_char(h.hour AT TIME ZONE 'UTC', 'YYYY-MM-DD')::text AS day, h.total, h.ok_count AS ok
+    FROM result_rollups_hourly AS h
+    WHERE h.tenant_id = $1 AND h.monitor_id = ANY($2::uuid[]) AND h.hour >= $3
+    UNION ALL
+    SELECT c.monitor_id, to_char(c.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')::text, 1, c.ok::int
+    FROM check_results AS c
+    WHERE c.tenant_id = $1 AND c.monitor_id = ANY($2::uuid[]) AND c.checked_at >= date_trunc('hour', now(), 'UTC') - interval '2 hours'
+      AND NOT EXISTS (SELECT 1 FROM result_rollups_hourly AS r
+                      WHERE r.tenant_id = c.tenant_id AND r.monitor_id = c.monitor_id AND r.location_id = c.location_id
+                        AND r.hour = date_trunc('hour', c.checked_at, 'UTC'))
+) AS u
 GROUP BY monitor_id, day
 `
 
@@ -33,7 +42,9 @@ type DailyCountsRow struct {
 	Ok        int64
 }
 
-// Checks per UTC day of the given monitors from the hourly rollups (all locations together).
+// Checks per UTC day of the given monitors (all locations together): the hourly rollups, plus the
+// raw results of the last two hours that no rollup row covers yet (the hour still open, and the
+// one just closed until compute_rollups has run), so a failure of the last minutes shows at once.
 func (q *Queries) DailyCounts(ctx context.Context, arg DailyCountsParams) ([]DailyCountsRow, error) {
 	rows, err := q.db.Query(ctx, dailyCounts, arg.TenantID, arg.MonitorIds, arg.Since)
 	if err != nil {
@@ -239,7 +250,7 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) error {
 
 const listComponents = `-- name: ListComponents :many
 SELECT c.monitor_id, c.public_name, c.group_name, c.position, m.name AS monitor_name, m.type AS monitor_type,
-       m.project_id, m.paused, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
+       m.project_id, m.paused, m.incidents_on_status_page, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
        (SELECT count(*) FROM monitor_location_state AS l
         WHERE l.tenant_id = c.tenant_id AND l.monitor_id = c.monitor_id AND l.status <> 'down' AND l.consecutive_failures > 0)::integer AS failing_locations,
        (SELECT count(*) FROM monitor_location_state AS l
@@ -257,18 +268,19 @@ type ListComponentsParams struct {
 }
 
 type ListComponentsRow struct {
-	MonitorID        uuid.UUID
-	PublicName       string
-	GroupName        *string
-	Position         int32
-	MonitorName      string
-	MonitorType      string
-	ProjectID        uuid.UUID
-	Paused           bool
-	MonitorCreatedAt time.Time
-	MonitorStatus    string
-	FailingLocations int32
-	DownLocations    int32
+	MonitorID             uuid.UUID
+	PublicName            string
+	GroupName             *string
+	Position              int32
+	MonitorName           string
+	MonitorType           string
+	ProjectID             uuid.UUID
+	Paused                bool
+	IncidentsOnStatusPage bool
+	MonitorCreatedAt      time.Time
+	MonitorStatus         string
+	FailingLocations      int32
+	DownLocations         int32
 }
 
 // Components whose monitor is live (a deleted monitor's component is gone), in order.
@@ -290,6 +302,7 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 			&i.MonitorType,
 			&i.ProjectID,
 			&i.Paused,
+			&i.IncidentsOnStatusPage,
 			&i.MonitorCreatedAt,
 			&i.MonitorStatus,
 			&i.FailingLocations,

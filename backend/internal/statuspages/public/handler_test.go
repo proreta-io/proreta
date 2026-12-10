@@ -71,7 +71,8 @@ func payload(t *testing.T, mutate func(*statuspages.Snapshot)) string {
 		days[i] = statuspages.Day{Date: d.Format(time.DateOnly), Status: statuspages.NoData}
 	}
 	up := 99.5
-	days[89] = statuspages.Day{Date: "2026-11-06", Status: statuspages.Degraded, Uptime: &up}
+	days[88] = statuspages.Day{Date: "2026-11-05", Status: statuspages.Operational, Uptime: &up}
+	days[89] = statuspages.Day{Date: "2026-11-06", Status: statuspages.Degraded, Uptime: &up, Notes: []string{"Checkout slow " + xss}}
 	s := statuspages.Snapshot{Version: 1, Page: statuspages.PublicPage{Slug: "acme", Title: "Acme " + xss, Description: "Line one\n" + xss, LogoURL: &logo, AccentColor: &accent},
 		Status: statuspages.PartialOutage, GeneratedAt: now,
 		Components: []statuspages.Component{
@@ -185,7 +186,7 @@ func TestPageRendersEscapedWithStrictPolicy(t *testing.T) {
 		t.Fatalf("page: %d %v", r.code, r.header)
 	}
 	for _, want := range []string{"Partial outage", "Core ", "API ", "Database is unavailable", "Outage", "No data", "Since <time", "resolved after 30 min",
-		"99.50 % uptime", "A day without data is not downtime", `href="/status/acme/feed.rss"`, `href="/status/acme.json"`, `referrerpolicy="no-referrer"`, "Line one\n"} {
+		"99.50 % uptime", "Checkout slow &lt;script&gt;", "Fri, Nov 6, 2026", "No incidents", "A day without data is not downtime", `href="/status/acme/feed.rss"`, `href="/status/acme.json"`, `referrerpolicy="no-referrer"`, "Line one\n"} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -562,5 +563,73 @@ func TestLastGoodSnapshotIsServedWhileTheSourceIsDown(t *testing.T) {
 	h.clk.Advance(CacheTTL + time.Second)
 	if r := h.get("/status/acme"); r.code != http.StatusOK {
 		t.Errorf("expired snapshot not served during an outage: %d", r.code)
+	}
+}
+
+// Public updates and the postmortem of a published incident are shown as escaped text, in the page
+// and in the feed.
+func TestPublishedIncidentTextIsEscaped(t *testing.T) {
+	h := newHarness(t)
+	h.src.pages["acme"] = stored{payload: payload(t, func(s *statuspages.Snapshot) {
+		pm := "## Cause\n" + xss
+		inc := &s.PastIncidents[0]
+		inc.Status, inc.Postmortem = "resolved", &pm
+		inc.Updates = []statuspages.Update{{At: *inc.ResolvedAt, Status: "resolved", Body: "Fixed " + xss}, {At: inc.StartedAt, Status: "identified", Body: "[x](javascript:alert(3))"}}
+	})}
+	r := h.get("/status/acme")
+	for _, want := range []string{"Postmortem", "## Cause", "Fixed &lt;script&gt;", "[x](javascript:alert(3))", "Identified"} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"<script>", "<img src=x", `href="javascript`} {
+		if strings.Contains(r.body, bad) {
+			t.Errorf("unescaped %q in page", bad)
+		}
+	}
+	f := h.get("/status/acme/feed.rss")
+	var feed rss
+	if err := xml.Unmarshal([]byte(f.body), &feed); err != nil {
+		t.Fatalf("rss is not XML: %v", err)
+	}
+	var guids []string
+	for _, it := range feed.Channel.Items {
+		guids = append(guids, it.GUID.Value)
+	}
+	if got := strings.Join(guids, " "); !strings.Contains(got, "bbbbbbbbbbbbbbbbbbbbbbbb-postmortem") || strings.Count(got, "bbbbbbbbbbbbbbbbbbbbbbbb-update-") != 2 {
+		t.Fatalf("feed items: %s", got)
+	}
+	if strings.Contains(f.body, "<script>") {
+		t.Fatal("rss not escaped")
+	}
+}
+
+// Feed readers render <description> as HTML, so XML escaping alone would let an update inject
+// markup once the reader decodes the XML: the decoded text must still hold no markup.
+func TestRSSDescriptionsArePlainText(t *testing.T) {
+	h := newHarness(t)
+	hostile := `<img src=x onerror=alert(1)> & <a href="javascript:alert(2)">x</a>`
+	h.src.pages["acme"] = stored{payload: payload(t, func(s *statuspages.Snapshot) {
+		pm := "Cause: " + hostile
+		inc := &s.PastIncidents[0]
+		inc.Status, inc.Postmortem = "resolved", &pm
+		inc.Updates = []statuspages.Update{{At: *inc.ResolvedAt, Status: "resolved", Body: "Fixed " + hostile}}
+	})}
+	f := h.get("/status/acme/feed.rss")
+	var feed rss
+	if err := xml.Unmarshal([]byte(f.body), &feed); err != nil {
+		t.Fatalf("rss is not XML: %v", err)
+	}
+	seen := 0
+	for _, it := range feed.Channel.Items {
+		if strings.ContainsAny(it.Description, `<>"`) || strings.Contains(strings.ReplaceAll(it.Description, "&amp;", ""), "& ") {
+			t.Errorf("description of %s is not plain text: %q", it.GUID.Value, it.Description)
+		}
+		if strings.Contains(it.Description, "img src=x") {
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("the update and the postmortem text should still be readable, found %d", seen)
 	}
 }

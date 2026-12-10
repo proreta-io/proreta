@@ -29,7 +29,7 @@ func TestIntegrationOutbox(t *testing.T) {
 	pgtest.MustExec(t, admin,
 		`INSERT INTO notification_channels (id, tenant_id, type, config_encrypted) VALUES
 			('`+channelA+`', '`+tenantA+`', 'slack_webhook', '\x01'), ('`+channelB+`', '`+tenantB+`', 'slack_webhook', '\x01')`,
-		`INSERT INTO incidents (id, tenant_id, started_at, reason) VALUES ('`+incident+`', '`+tenantA+`', now(), 'timeout')`)
+		`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, reason) VALUES ('`+incident+`', '`+tenantA+`', '`+m1+`', now(), 'timeout')`)
 
 	// Deliveries are created in order: opened then resolved for m1, opened for m2.
 	deliver := func(tenant, monitor, channel, kind string, incidentID *string) string {
@@ -237,9 +237,9 @@ func TestIntegrationOutbox(t *testing.T) {
 		if _, err := execInTenant(t, worker, tenantA, `UPDATE notification_deliveries SET status = 'sent'`); err == nil || !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("worker updates deliveries directly: err = %v", err)
 		}
-		if _, err := execInTenant(t, api, tenantA, `INSERT INTO incidents (id, tenant_id, started_at) VALUES (gen_random_uuid(), '`+tenantA+`', now())`); err == nil ||
+		if _, err := execInTenant(t, api, tenantA, `INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES (gen_random_uuid(), '`+tenantA+`', '`+m1+`', now())`); err == nil ||
 			!strings.Contains(err.Error(), "permission denied") {
-			t.Errorf("api opens an incident: err = %v", err)
+			t.Errorf("api opens an automatic incident: err = %v", err)
 		}
 		if _, err := execInTenant(t, worker, tenantA, `UPDATE notification_channels SET config_encrypted = '\x02'`); err == nil ||
 			!strings.Contains(err.Error(), "permission denied") {

@@ -36,7 +36,8 @@
     <ul class="incidents">
       {{range .Active}}<li id="incident-{{.Ref}}">
         <div class="title"><span class="shape s-outage" aria-hidden="true"></span>{{.Title}}</div>
-        <div class="when mono">Since <time datetime="{{.StartISO}}">{{.Start}}</time> · ongoing for {{.Duration}}</div>
+        <div class="when mono">{{if .StatusText}}{{.StatusText}} · {{end}}Since <time datetime="{{.StartISO}}">{{.Start}}</time> · ongoing for {{.Duration}}</div>
+        {{template "updates" .}}
       </li>{{end}}
     </ul>
   </section>
@@ -55,7 +56,7 @@
           <span class="state"><span class="shape s-{{.Status}}" aria-hidden="true"></span><span class="word s-{{.Status}}">{{.StatusText}}</span></span>
         </div>
         <ol class="bars" role="img" aria-label="{{.Summary}}">
-          {{range .Bars}}<li class="s-{{.Status}}" title="{{.Title}}"></li>{{end}}
+          {{range .Bars}}<li class="s-{{.Status}}" tabindex="0"><div class="tip"><span class="tip-date">{{.Date}}</span>{{$s := .Status}}{{range .Rows}}<span class="tip-row"><span class="shape s-{{$s}}" aria-hidden="true"></span>{{.}}</span>{{end}}</div></li>{{end}}
         </ol>
         <div class="axis mono" aria-hidden="true">
           <span><span class="d90">90 days ago</span><span class="d30">30 days ago</span></span>
@@ -76,6 +77,7 @@
       {{range .Past}}<li id="incident-{{.Ref}}">
         <div class="title">{{.Title}}</div>
         <div class="when mono"><time datetime="{{.StartISO}}">{{.Start}}</time> to <time datetime="{{.EndISO}}">{{.End}}</time> · resolved after {{.Duration}}</div>
+        {{template "updates" .}}
       </li>{{end}}
     </ul>
     {{else}}<p class="empty">No incidents in the last 90 days.</p>{{end}}
@@ -91,6 +93,12 @@
 </body>
 </html>
 {{end}}
+
+{{define "updates"}}{{if .Updates}}
+        <ol class="updates">
+          {{range .Updates}}<li><div class="when mono">{{if .StatusText}}{{.StatusText}} · {{end}}<time datetime="{{.AtISO}}">{{.At}}</time></div><p class="text">{{.Body}}</p></li>{{end}}
+        </ol>{{end}}{{if .Postmortem}}
+        <details class="postmortem"><summary>Postmortem</summary><p class="text">{{.Postmortem}}</p></details>{{end}}{{end}}
 
 {{define "lock"}}{{template "head" .}}
 </head>

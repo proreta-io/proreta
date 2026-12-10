@@ -78,6 +78,7 @@ func newRegistrationServerWithSlack(t *testing.T, env *pgtest.Env, opts auth.Opt
 			Channels: notify.NewService(pool, keys, sender, "https://proreta.example.com"), Plans: plans.NewService(pool), Projects: projects.NewService(pool), Specula: specula.NewService(pool), Logger: log,
 			StatusPages:  statuspages.NewService(pool, pageOpts),
 			Entitlements: entitlements.NewService(pool),
+			Incidents:    incidents.NewManager(pool),
 		})
 	if err != nil {
 		t.Fatal(err)

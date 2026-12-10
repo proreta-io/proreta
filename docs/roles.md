@@ -27,7 +27,15 @@ Permissions of the `organization` level are held only through an organization ro
 | `monitor.create` | project | Create monitors | yes | yes | yes | |
 | `monitor.update` | project | Change, pause and resume monitors | yes | yes | yes | |
 | `monitor.delete` | project | Delete monitors | yes | yes | yes | |
-| `incident.read` | project | Read the incidents of a monitor | yes | yes | yes | yes |
+| `incident.read` | project | Read incidents, their timeline and follow-ups (restricted ones only as creator, commander, on the access list or as organization owner) | yes | yes | yes | yes |
+| `incident.create` | project | Open manual and security incidents | yes | yes | yes | |
+| `incident.update` | project | Post updates, change status, severity and commander, add follow-ups, tags and deadlines | yes | yes | yes | |
+| `incident.manage` | project | Publish incidents on status pages, manage access lists, redact timeline entries, resolve any incident | yes | yes | | |
+| `postmortem.read` | project | Read postmortems | yes | yes | yes | yes |
+| `postmortem.write` | project | Write postmortems and send them to review | yes | yes | yes | |
+| `postmortem.publish` | project | Approve and publish postmortems | yes | yes | | |
+| `security.read` | project | Read the security findings register | yes | yes | | |
+| `security.manage` | project | Add and change security findings | yes | yes | | |
 | `heartbeat.manage` | project | Regenerate heartbeat tokens | yes | yes | yes | |
 | `channel.read` | project | List and read notification channels | yes | yes | yes | yes |
 | `channel.manage` | project | Create, change, test and delete notification channels | yes | yes | | |
@@ -36,6 +44,7 @@ Permissions of the `organization` level are held only through an organization ro
 | `organization.statuspages.read` | organization | Read the organization-level status pages | yes | yes | yes | yes |
 | `organization.statuspages.manage` | organization | Configure, protect and publish organization-level status pages | yes | yes | | |
 | `specula.read` | project | List the Specula executors the project may use | yes | yes | yes | yes |
+| `incident.settings` | organization | Set the postmortem template of the organization | yes | yes | | |
 | `specula.manage` | organization | Register, rename, share and revoke Specula executors | yes | yes | | |
 
 ## Operations
@@ -123,9 +132,49 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `GetChannel` | `GET /api/v1/channels/{channelId}` | `channel.read` |
 | `UpdateChannel` | `PATCH /api/v1/channels/{channelId}` | `channel.manage` |
 | `TestChannel` | `POST /api/v1/channels/{channelId}/test` | `channel.manage` |
+| `GetFindingTemplate` | `GET /api/v1/finding-template` | `security.manage` |
+| `SetFindingTemplate` | `PUT /api/v1/finding-template` | `incident.settings` |
 | `GetHealth` | `GET /api/v1/health` | `public` |
 | `PingHeartbeat` | `GET /api/v1/heartbeat/{token}` | `public` |
 | `PingHeartbeatPost` | `POST /api/v1/heartbeat/{token}` | `public` |
+| `ArchiveResolvedIncidents` | `POST /api/v1/incident-archive` | `incident.update` |
+| `ListIncidentPeople` | `GET /api/v1/incident-people` | `incident.read` |
+| `GetIncidentStats` | `GET /api/v1/incident-stats` | `incident.read` |
+| `GetIncidentTemplate` | `GET /api/v1/incident-template` | `incident.read` |
+| `SetIncidentTemplate` | `PUT /api/v1/incident-template` | `incident.settings` |
+| `ListIncidents` | `GET /api/v1/incidents` | `incident.read` |
+| `CreateOrganizationIncident` | `POST /api/v1/incidents` | `incident.create` |
+| `GetIncident` | `GET /api/v1/incidents/{incidentId}` | `incident.read` |
+| `UpdateIncident` | `PATCH /api/v1/incidents/{incidentId}` | `incident.update` |
+| `ListIncidentAccess` | `GET /api/v1/incidents/{incidentId}/access` | `incident.manage` |
+| `RevokeIncidentAccess` | `DELETE /api/v1/incidents/{incidentId}/access/{userId}` | `incident.manage` |
+| `GrantIncidentAccess` | `PUT /api/v1/incidents/{incidentId}/access/{userId}` | `incident.manage` |
+| `AcknowledgeIncident` | `POST /api/v1/incidents/{incidentId}/acknowledge` | `incident.update` |
+| `RequestIncidentApproval` | `POST /api/v1/incidents/{incidentId}/approvals` | `incident.update` |
+| `DecideIncidentApproval` | `POST /api/v1/incidents/{incidentId}/approvals/{approvalId}/decision` | `incident.manage` |
+| `UnarchiveIncident` | `DELETE /api/v1/incidents/{incidentId}/archive` | `incident.update` |
+| `ArchiveIncident` | `PUT /api/v1/incidents/{incidentId}/archive` | `incident.update` |
+| `SetIncidentCommander` | `PUT /api/v1/incidents/{incidentId}/commander` | `incident.update` |
+| `ListIncidentDeadlines` | `GET /api/v1/incidents/{incidentId}/deadlines` | `incident.read` |
+| `AddIncidentDeadline` | `POST /api/v1/incidents/{incidentId}/deadlines` | `incident.update` |
+| `CompleteIncidentDeadline` | `POST /api/v1/incidents/{incidentId}/deadlines/{deadlineId}/complete` | `incident.update` |
+| `ListIncidentEvents` | `GET /api/v1/incidents/{incidentId}/events` | `incident.read` |
+| `PostIncidentEvent` | `POST /api/v1/incidents/{incidentId}/events` | `incident.update` |
+| `RedactIncidentEvent` | `POST /api/v1/incidents/{incidentId}/events/{eventId}/redact` | `incident.manage` |
+| `ListIncidentFollowups` | `GET /api/v1/incidents/{incidentId}/followups` | `incident.read` |
+| `CreateIncidentFollowup` | `POST /api/v1/incidents/{incidentId}/followups` | `incident.update` |
+| `UpdateIncidentFollowup` | `PATCH /api/v1/incidents/{incidentId}/followups/{followupId}` | `incident.update` |
+| `UnlinkIncidentMonitor` | `DELETE /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
+| `LinkIncidentMonitor` | `PUT /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
+| `GetPostmortem` | `GET /api/v1/incidents/{incidentId}/postmortem` | `postmortem.read` |
+| `PutPostmortem` | `PUT /api/v1/incidents/{incidentId}/postmortem` | `postmortem.write` |
+| `SetPostmortemStatus` | `POST /api/v1/incidents/{incidentId}/postmortem/status` | `postmortem.write` |
+| `UnlinkIncidentProject` | `DELETE /api/v1/incidents/{incidentId}/projects/{projectId}` | `incident.update` |
+| `LinkIncidentProject` | `PUT /api/v1/incidents/{incidentId}/projects/{projectId}` | `incident.update` |
+| `SetIncidentStatus` | `POST /api/v1/incidents/{incidentId}/status` | `incident.update` |
+| `UnpublishIncident` | `DELETE /api/v1/incidents/{incidentId}/status-pages/{statusPageId}` | `incident.manage` |
+| `PublishIncident` | `PUT /api/v1/incidents/{incidentId}/status-pages/{statusPageId}` | `incident.manage` |
+| `SetIncidentTags` | `PUT /api/v1/incidents/{incidentId}/tags` | `incident.update` |
 | `ListInvitations` | `GET /api/v1/invitations` | `project.members.manage` |
 | `CreateInvitation` | `POST /api/v1/invitations` | `project.members.manage` |
 | `AcceptInvitation` | `POST /api/v1/invitations/accept` | `account.use` |
@@ -134,6 +183,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ListMembers` | `GET /api/v1/members` | `project.members.read` |
 | `RemoveMember` | `DELETE /api/v1/members/{userId}` | `organization.members.manage` |
 | `UpdateMember` | `PATCH /api/v1/members/{userId}` | `organization.members.manage` |
+| `SetMemberIncidentAccess` | `PUT /api/v1/members/{userId}/incident-access` | `organization.members.manage` |
+| `SetMemberSecurityAccess` | `PUT /api/v1/members/{userId}/security-access` | `organization.members.manage` |
 | `ListMonitors` | `GET /api/v1/monitors` | `monitor.read` |
 | `CreateMonitor` | `POST /api/v1/monitors` | `monitor.create` |
 | `DeleteMonitor` | `DELETE /api/v1/monitors/{monitorId}` | `monitor.delete` |
@@ -152,15 +203,27 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `UpdateAuthDomain` | `PATCH /api/v1/organization/auth-domains/{domainId}` | `organization.domains.manage` |
 | `LeaveOrganization` | `POST /api/v1/organization/leave` | `account.use` |
 | `GetPermissions` | `GET /api/v1/permissions` | `account.use` |
+| `GetPostmortemTemplate` | `GET /api/v1/postmortem-template` | `postmortem.read` |
+| `SetPostmortemTemplate` | `PUT /api/v1/postmortem-template` | `incident.settings` |
 | `ListProjects` | `GET /api/v1/projects` | `project.read` |
 | `CreateProject` | `POST /api/v1/projects` | `project.create` |
 | `DeleteProject` | `DELETE /api/v1/projects/{projectId}` | `project.delete` |
 | `GetProject` | `GET /api/v1/projects/{projectId}` | `project.read` |
 | `UpdateProject` | `PATCH /api/v1/projects/{projectId}` | `project.update` |
+| `ListProjectIncidents` | `GET /api/v1/projects/{projectId}/incidents` | `incident.read` |
+| `CreateIncident` | `POST /api/v1/projects/{projectId}/incidents` | `incident.create` |
 | `ListProjectMembers` | `GET /api/v1/projects/{projectId}/members` | `project.members.read` |
 | `RemoveProjectMember` | `DELETE /api/v1/projects/{projectId}/members/{userId}` | `project.members.manage` |
 | `PutProjectMember` | `PUT /api/v1/projects/{projectId}/members/{userId}` | `project.members.manage` |
 | `GetPublicConfig` | `GET /api/v1/public/config` | `public` |
+| `GetSecurityFindingStats` | `GET /api/v1/security-finding-stats` | `incident.read` |
+| `ListSecurityFindings` | `GET /api/v1/security-findings` | `incident.read` |
+| `CreateSecurityFinding` | `POST /api/v1/security-findings` | `security.manage` |
+| `GetSecurityFinding` | `GET /api/v1/security-findings/{findingId}` | `incident.read` |
+| `UpdateSecurityFinding` | `PATCH /api/v1/security-findings/{findingId}` | `security.manage` |
+| `ListFindingFollowups` | `GET /api/v1/security-findings/{findingId}/followups` | `incident.read` |
+| `CreateFindingFollowup` | `POST /api/v1/security-findings/{findingId}/followups` | `security.manage` |
+| `UpdateFindingFollowup` | `PATCH /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
 | `ListSpecula` | `GET /api/v1/specula` | `specula.read` |
 | `CreateSpecula` | `POST /api/v1/specula` | `specula.manage` |
 | `RevokeSpecula` | `DELETE /api/v1/specula/{speculaId}` | `specula.manage` |

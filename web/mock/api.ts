@@ -12,6 +12,7 @@ import type { Plugin } from "vite";
 import type { components } from "../src/api/generated/schema";
 import { RANK } from "../src/lib/roles";
 import { permissionsBody } from "../src/test/permissions";
+import { incidentRoutes } from "./incidents";
 
 type S = components["schemas"];
 type Role = S["MembershipRole"];
@@ -308,6 +309,7 @@ const channels: (S["Channel"] & { orgId: string })[] = [
   name: name as string,
   type: type as S["ChannelType"],
   configHidden: false,
+  allowRestricted: false,
   events: events as S["ChannelEvents"],
   mention: mention as string[],
   reminderMinutes: reminderMinutes as number,
@@ -339,6 +341,7 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
     type: "http",
     name,
     notificationsEnabled: true,
+    incidentsOnStatusPage: true,
     paused,
     status: paused ? "unknown" : status,
     statusSince: ago(status === "down" ? 42 : 60 * 24 * (i + 1)),
@@ -465,7 +468,7 @@ function sessionInfo(): S["SessionInfo"] {
     emailInvitations: false,
     csrfToken: "mock-csrf",
     expiresAt: day(-7),
-    features: [],
+    features: ["incident_management"],
   };
 }
 
@@ -550,7 +553,7 @@ interface Req {
   body: Record<string, unknown>;
 }
 type Result = { status?: number; body?: unknown } | undefined;
-type Route = [method: string, pattern: string, handle: (r: Req) => Result];
+export type Route = [method: string, pattern: string, handle: (r: Req) => Result];
 
 const ok = (body: unknown): Result => ({ body });
 const created = (body: unknown): Result => ({ status: 201, body });
@@ -1354,6 +1357,21 @@ const routes: Route[] = [
       }),
   ],
 ];
+
+routes.push(
+  ...incidentRoutes({
+    userId: () => session.userId,
+    nameOf: (uid) => {
+      const u = users.find((x) => x.id === uid);
+      return u ? u.displayName || u.login : "";
+    },
+    projectIds: () =>
+      projectsOf(session.orgId)
+        .filter((p) => myRoleIn(p))
+        .map((p) => p.id),
+    monitorProject: (mid) => monitors.find((m) => m.id === mid)?.projectId,
+  }),
+);
 
 const compiled = routes.map(([method, pattern, handle]) => {
   const names: string[] = [];

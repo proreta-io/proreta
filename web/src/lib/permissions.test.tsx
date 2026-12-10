@@ -10,6 +10,58 @@ import { Can, canManageChannelOf, canManageStatusPageOf, permissionsFrom } from 
 const alpha = { id: "alpha", name: "Alpha", role: "maintainer" as const };
 const beta = { id: "beta", name: "Beta", role: "viewer" as const };
 
+describe("incident access", () => {
+  const withAccess = (incidentAccess: "read" | "work" | null) =>
+    permissionsFrom({ ...permissionsBody(null), incidentAccess });
+
+  it("lets a person without a role or project read, or work on, organization incidents only", () => {
+    const none = withAccess(null);
+    expect(none.anywhere("incident.read")).toBe(false);
+    expect(none.orgIncident("incident.read")).toBe(false);
+
+    const read = withAccess("read");
+    expect(read.anywhere("incident.read")).toBe(true);
+    expect(read.orgIncident("incident.read")).toBe(true);
+    expect(read.orgIncident("incident.create")).toBe(false);
+
+    const work = withAccess("work");
+    expect(work.orgIncident("incident.create")).toBe(true);
+    expect(work.orgIncident("incident.update")).toBe(true);
+    expect(work.orgIncident("incident.manage")).toBe(false);
+    // Nothing reaches projects, monitors or findings.
+    expect(work.inProject("alpha", "incident.read")).toBe(false);
+    expect(work.anywhere("monitor.read")).toBe(false);
+    expect(work.anywhere("security.read")).toBe(false);
+  });
+
+  it("gives a project-only person no blanket right to organization incidents", () => {
+    const can = permissionsFrom(permissionsBody(null, [beta]));
+    expect(can.orgIncident("incident.read")).toBe(false);
+    expect(can.orgIncident("incident.update")).toBe(false);
+  });
+});
+
+describe("security access", () => {
+  const withSecurity = (securityAccess: "read" | "work" | null) =>
+    permissionsFrom({ ...permissionsBody(null), securityAccess });
+
+  it("lets a person without a role read, or work on, organization security only", () => {
+    expect(withSecurity(null).anywhere("security.read")).toBe(false);
+    const read = withSecurity("read");
+    expect(read.anywhere("security.read")).toBe(true);
+    expect(read.orgSecurity("security.read")).toBe(true);
+    expect(read.orgSecurity("security.manage")).toBe(false);
+    const work = withSecurity("work");
+    expect(work.orgSecurity("security.manage")).toBe(true);
+    expect(work.orgSecurity("incident.create")).toBe(true);
+    expect(work.orgSecurity("incident.manage")).toBe(false);
+    // It does not open ordinary organization incidents, projects or monitors.
+    expect(work.orgIncident("incident.read")).toBe(false);
+    expect(work.inProject("alpha", "security.read")).toBe(false);
+    expect(work.anywhere("monitor.read")).toBe(false);
+  });
+});
+
 describe("permissionsFrom", () => {
   it("grants nothing before the server has answered", () => {
     const can = permissionsFrom(undefined);

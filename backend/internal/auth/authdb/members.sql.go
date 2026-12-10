@@ -166,7 +166,8 @@ func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams
 
 const listMembers = `-- name: ListMembers :many
 
-SELECT m.user_id, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin, coalesce(m.role, '')::text AS role, m.created_at
+SELECT m.user_id, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin, coalesce(m.role, '')::text AS role, m.created_at,
+       coalesce(m.incident_access, '')::text AS incident_access, coalesce(m.security_access, '')::text AS security_access
 FROM memberships AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.tenant_id = $1
@@ -191,6 +192,8 @@ type ListMembersRow struct {
 	IsSystemAdmin   bool
 	Role            string
 	CreatedAt       time.Time
+	IncidentAccess  string
+	SecurityAccess  string
 }
 
 // Members and invitations. Every query runs in a tenant transaction.
@@ -218,6 +221,8 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.IsSystemAdmin,
 			&i.Role,
 			&i.CreatedAt,
+			&i.IncidentAccess,
+			&i.SecurityAccess,
 		); err != nil {
 			return nil, err
 		}
@@ -230,7 +235,8 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 }
 
 const listMembersInProjects = `-- name: ListMembersInProjects :many
-SELECT m.user_id, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin, coalesce(m.role, '')::text AS role, m.created_at
+SELECT m.user_id, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin, coalesce(m.role, '')::text AS role, m.created_at,
+       ''::text AS incident_access, ''::text AS security_access
 FROM memberships AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.tenant_id = $1
@@ -259,6 +265,8 @@ type ListMembersInProjectsRow struct {
 	IsSystemAdmin   bool
 	Role            string
 	CreatedAt       time.Time
+	IncidentAccess  string
+	SecurityAccess  string
 }
 
 // The people a project-only person may see: only those with a direct role in one of the projects
@@ -288,6 +296,8 @@ func (q *Queries) ListMembersInProjects(ctx context.Context, arg ListMembersInPr
 			&i.IsSystemAdmin,
 			&i.Role,
 			&i.CreatedAt,
+			&i.IncidentAccess,
+			&i.SecurityAccess,
 		); err != nil {
 			return nil, err
 		}
@@ -372,7 +382,8 @@ func (q *Queries) LockInvitationByHash(ctx context.Context, arg LockInvitationBy
 }
 
 const lockMember = `-- name: LockMember :one
-SELECT coalesce(m.role, '')::text AS role, m.created_at, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin
+SELECT coalesce(m.role, '')::text AS role, m.created_at, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin,
+       coalesce(m.incident_access, '')::text AS incident_access, coalesce(m.security_access, '')::text AS security_access
 FROM memberships AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.tenant_id = $1 AND m.user_id = $2
@@ -392,6 +403,8 @@ type LockMemberRow struct {
 	Status          string
 	IsPlatformAdmin bool
 	IsSystemAdmin   bool
+	IncidentAccess  string
+	SecurityAccess  string
 }
 
 // The membership a role change or removal acts on, locked until the end of the transaction.
@@ -406,6 +419,8 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.Status,
 		&i.IsPlatformAdmin,
 		&i.IsSystemAdmin,
+		&i.IncidentAccess,
+		&i.SecurityAccess,
 	)
 	return i, err
 }
@@ -456,6 +471,26 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 	return result.RowsAffected(), nil
 }
 
+const updateMembershipIncidentAccess = `-- name: UpdateMembershipIncidentAccess :execrows
+UPDATE memberships
+SET incident_access = nullif($1::text, '')
+WHERE tenant_id = $2 AND user_id = $3
+`
+
+type UpdateMembershipIncidentAccessParams struct {
+	IncidentAccess string
+	TenantID       uuid.UUID
+	UserID         uuid.UUID
+}
+
+func (q *Queries) UpdateMembershipIncidentAccess(ctx context.Context, arg UpdateMembershipIncidentAccessParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMembershipIncidentAccess, arg.IncidentAccess, arg.TenantID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateMembershipRole = `-- name: UpdateMembershipRole :execrows
 UPDATE memberships
 SET role = nullif($1::text, '')
@@ -470,6 +505,26 @@ type UpdateMembershipRoleParams struct {
 
 func (q *Queries) UpdateMembershipRole(ctx context.Context, arg UpdateMembershipRoleParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateMembershipRole, arg.Role, arg.TenantID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateMembershipSecurityAccess = `-- name: UpdateMembershipSecurityAccess :execrows
+UPDATE memberships
+SET security_access = nullif($1::text, '')
+WHERE tenant_id = $2 AND user_id = $3
+`
+
+type UpdateMembershipSecurityAccessParams struct {
+	SecurityAccess string
+	TenantID       uuid.UUID
+	UserID         uuid.UUID
+}
+
+func (q *Queries) UpdateMembershipSecurityAccess(ctx context.Context, arg UpdateMembershipSecurityAccessParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMembershipSecurityAccess, arg.SecurityAccess, arg.TenantID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

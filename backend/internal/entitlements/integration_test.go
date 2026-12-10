@@ -25,8 +25,8 @@ func TestIntegrationFeatures(t *testing.T) {
 
 	for _, id := range []uuid.UUID{capped, internalOrg} {
 		got, err := svc.Features(ctx, id)
-		if err != nil || got == nil || len(got) != 0 {
-			t.Fatalf("seeded plan features of %s = %#v (%v), want empty", id, got, err)
+		if err != nil || !slices.Equal(got, []string{"incident_management"}) {
+			t.Fatalf("seeded plan features of %s = %#v (%v), want incident_management", id, got, err)
 		}
 	}
 

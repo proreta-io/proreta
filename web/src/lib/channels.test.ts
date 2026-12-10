@@ -25,6 +25,7 @@ describe("channel form", () => {
       events: ["down", "recovered", "tls_expiring"],
       mention: ["@here", "<@U0ABC>"],
       reminderMinutes: 15,
+      allowRestricted: false,
     });
     // Editing without a new URL keeps the stored webhook.
     expect(toChannelUpdate({ ...valid, webhookUrl: "" })).not.toHaveProperty("webhookUrl");

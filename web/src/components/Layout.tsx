@@ -1,6 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { listSecurityFindings } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
+import { INCIDENT_FEATURE } from "../lib/incidents";
 import { usePermissions } from "../lib/permissions";
 import ErrorBoundary from "./ErrorBoundary";
 import ProjectSwitcher from "./ProjectSwitcher";
@@ -27,12 +30,33 @@ export default function Layout({ children }: { children?: ReactNode }) {
   const menuOpen = menuFor === location.pathname;
   const isAdmin = auth.session?.user.isPlatformAdmin === true;
   const can = usePermissions();
+  const incidents =
+    can.anywhere("incident.read") && !!auth.session?.features.includes(INCIDENT_FEATURE);
+  // Without security.read the register shows only the findings assigned to the person (or opened
+  // by them); the entry appears when there is one.
+  const ownFindings = useQuery({
+    queryKey: ["security-findings", "menu"],
+    queryFn: () => listSecurityFindings(undefined, undefined),
+    enabled: incidents && !can.anywhere("security.read"),
+    staleTime: 60_000,
+  });
+  const findings = can.anywhere("security.read") || (ownFindings.data?.items.length ?? 0) > 0;
 
   const links = (
     <>
       <NavLink to="/" end className={navClass}>
         Monitors
       </NavLink>
+      {incidents && (
+        <NavLink to="/incidents" className={navClass}>
+          Incidents
+        </NavLink>
+      )}
+      {incidents && findings && (
+        <NavLink to="/security-findings" className={navClass}>
+          Security findings
+        </NavLink>
+      )}
       {can.anywhere("statuspage.read") && (
         <NavLink to="/status-page" className={navClass}>
           Status pages

@@ -710,6 +710,7 @@ describe("role-aware pages", () => {
     name: "Website",
     type: "http",
     notificationsEnabled: true,
+    incidentsOnStatusPage: true,
     paused: false,
     status: "up",
     statusSince: "2026-11-01T00:00:00Z",

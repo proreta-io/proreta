@@ -59,7 +59,7 @@ func (s *server) ListMonitors(ctx context.Context, req gen.ListMonitorsRequestOb
 		http, tcp, heartbeat := monitorSettings(m)
 		items[i] = gen.MonitorListItem{
 			Id: m.ID, ProjectId: m.ProjectID, Type: gen.MonitorType(m.Type), Name: m.Name,
-			NotificationsEnabled: m.NotificationsEnabled, Paused: m.Paused,
+			NotificationsEnabled: m.NotificationsEnabled, IncidentsOnStatusPage: m.IncidentsOnStatusPage, Paused: m.Paused,
 			Status: gen.MonitorStatus(m.Status), StatusSince: m.StatusSince, LastErrorKind: m.LastErrorKind,
 			LastCheckedAt: m.LastCheckedAt, OngoingIncident: toOngoing(m.Ongoing),
 			Uptime24h: m.Uptime24h, Location: locationFrom(m), Http: http, Tcp: tcp, Heartbeat: heartbeat,
@@ -79,7 +79,7 @@ func (s *server) CreateMonitor(ctx context.Context, req gen.CreateMonitorRequest
 	}
 	b := req.Body
 	in := monitors.CreateInput{
-		Type: string(b.Type), Name: b.Name, NotificationsEnabled: b.NotificationsEnabled,
+		Type: string(b.Type), Name: b.Name, NotificationsEnabled: b.NotificationsEnabled, IncidentsOnStatusPage: b.IncidentsOnStatusPage,
 		ChannelIDs: b.ChannelIds, ProjectID: b.ProjectId,
 	}
 	if b.Location != nil {
@@ -130,7 +130,7 @@ func (s *server) UpdateMonitor(ctx context.Context, req gen.UpdateMonitorRequest
 		return nil, err
 	}
 	b := req.Body
-	in := monitors.UpdateInput{Name: b.Name, NotificationsEnabled: b.NotificationsEnabled, ChannelIDs: b.ChannelIds, ProjectID: b.ProjectId}
+	in := monitors.UpdateInput{Name: b.Name, NotificationsEnabled: b.NotificationsEnabled, IncidentsOnStatusPage: b.IncidentsOnStatusPage, ChannelIDs: b.ChannelIds, ProjectID: b.ProjectId}
 	if b.Location != nil {
 		loc, err := locationOf(*b.Location)
 		if err != nil {
@@ -292,7 +292,7 @@ func (s *server) detail(ctx context.Context, id uuid.UUID) (gen.MonitorDetail, e
 	http, tcp, heartbeat := monitorSettings(m)
 	return gen.MonitorDetail{
 		Id: m.ID, ProjectId: m.ProjectID, Type: gen.MonitorType(m.Type), Name: m.Name,
-		NotificationsEnabled: m.NotificationsEnabled, Paused: m.Paused,
+		NotificationsEnabled: m.NotificationsEnabled, IncidentsOnStatusPage: m.IncidentsOnStatusPage, Paused: m.Paused,
 		Status: gen.MonitorStatus(m.Status), StatusSince: m.StatusSince, LastErrorKind: m.LastErrorKind,
 		LastCheckedAt: m.LastCheckedAt, OngoingIncident: toOngoing(m.Ongoing),
 		Uptime:     gen.Uptime{H24: m.Uptime24h, D7: d.Uptime7d, D30: d.Uptime30d},

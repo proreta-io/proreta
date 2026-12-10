@@ -10,6 +10,7 @@ const webhook = (over: Partial<Channel> = {}): Channel => ({
   name: "Incident tool",
   type: "webhook",
   configHidden: false,
+  allowRestricted: false,
   events: ["down"],
   mention: [],
   reminderMinutes: 0,
@@ -71,6 +72,7 @@ describe("webhook channels in settings", () => {
       webhookUrl: "https://example.com/hook",
       events: ["down", "recovered", "tls_expiring"],
       reminderMinutes: 0,
+      allowRestricted: false,
       contentType: "json",
       bodyTemplate: defaultTemplates.json,
     });
@@ -178,6 +180,7 @@ describe("webhook channels in settings", () => {
       name: "Incident tool",
       events: ["down"],
       reminderMinutes: 0,
+      allowRestricted: false,
       contentType: "text",
       bodyTemplate: "{{event}}",
     });

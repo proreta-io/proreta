@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/proreta-io/proreta/backend/internal/safehttp"
 )
@@ -70,6 +71,9 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, ErrBadPayload
 	}
+	if IncidentKind(kind) {
+		return incidentValues(kind, p, publicURL)
+	}
 	v := map[string]string{
 		"monitor.id":        p.MonitorID.String(),
 		"monitor.name":      p.MonitorName,
@@ -126,6 +130,57 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 		v["incident.resolvedAt"] = p.ResolvedAt.UTC().Format(time.RFC3339)
 	}
 	return v, nil
+}
+
+// incidentValues are the placeholder values of a manual or security incident; monitor.* and the
+// check values are empty.
+func incidentValues(kind string, p Payload, publicURL string) (map[string]string, error) {
+	if p.IncidentID == nil {
+		return nil, ErrBadPayload
+	}
+	u := IncidentURL(publicURL, *p.IncidentID)
+	v := map[string]string{
+		"event": kind, "status": p.Status, "late": "false",
+		"project.name": p.ProjectName, "organization.name": p.OrganizationName,
+		"incident.id": p.IncidentID.String(), "incident.title": p.Title, "incident.severity": p.Severity,
+		"incident.status": p.Status, "incident.url": u, "update.body": fitEscaped(p.Body, maxWebhookUpdateBody), "link": u,
+	}
+	if p.StartedAt != nil {
+		v["incident.startedAt"] = p.StartedAt.UTC().Format(time.RFC3339)
+	}
+	if p.ResolvedAt != nil {
+		v["incident.resolvedAt"] = p.ResolvedAt.UTC().Format(time.RFC3339)
+		if p.StartedAt != nil {
+			v["incident.duration"] = HumanDuration(p.ResolvedAt.Sub(*p.StartedAt))
+		}
+	}
+	return v, nil
+}
+
+// maxWebhookUpdateBody is how many bytes the text of an update may take once escaped for JSON
+// (up to six bytes per character): with a template of MaxTemplateBytes and the other values the
+// body stays under MaxRenderedBytes.
+const maxWebhookUpdateBody = 4 << 10
+
+// fitEscaped cuts s at a character boundary, with an ellipsis, so that its JSON-escaped form takes
+// at most n bytes; text bodies are never longer than that.
+func fitEscaped(s string, n int) string {
+	if len(jsonEscape(s)) <= n {
+		return s
+	}
+	const ellipsis = "…"
+	size := len(ellipsis)
+	for i, r := range s {
+		w := len(jsonEscape(string(r)))
+		if r == utf8.RuneError {
+			w = len(`\ufffd`)
+		}
+		if size+w > n {
+			return s[:i] + ellipsis
+		}
+		size += w
+	}
+	return s
 }
 
 func trimSlash(s string) string {

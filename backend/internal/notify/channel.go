@@ -16,10 +16,16 @@ const (
 	// EventAgentOffline and EventAgentOnline are sent when a Specula goes silent and when it is back.
 	EventAgentOffline = "agent_offline"
 	EventAgentOnline  = "agent_online"
+	// EventIncidentOpened, EventIncidentUpdated and EventIncidentResolved are the lifecycle of a
+	// manual or security incident: opened, a public update or a status change, resolved.
+	EventIncidentOpened   = "incident_opened"
+	EventIncidentUpdated  = "incident_updated"
+	EventIncidentResolved = "incident_resolved"
 )
 
 // AllEvents lists every event a channel can subscribe to, in display order.
-var AllEvents = []string{EventDown, EventRecovered, EventTLSExpiring, EventAgentOffline, EventAgentOnline}
+var AllEvents = []string{EventDown, EventRecovered, EventTLSExpiring, EventAgentOffline, EventAgentOnline,
+	EventIncidentOpened, EventIncidentUpdated, EventIncidentResolved}
 
 // DefaultEvents is what a new channel receives when it names no events.
 var DefaultEvents = []string{EventDown, EventRecovered, EventTLSExpiring}
@@ -63,7 +69,7 @@ func ValidateEvents(events []string) ([]string, string) {
 	}
 	for _, e := range events {
 		if !slices.Contains(AllEvents, e) {
-			return nil, `must be "down", "recovered", "tls_expiring", "agent_offline" or "agent_online"`
+			return nil, `must be "down", "recovered", "tls_expiring", "agent_offline", "agent_online", "incident_opened", "incident_updated" or "incident_resolved"`
 		}
 	}
 	var out []string

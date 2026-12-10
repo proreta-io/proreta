@@ -164,7 +164,7 @@ func TestIntegrationCreateResultsAndDefaults(t *testing.T) {
 	w := newWorld(t, "mon_create_defaults")
 	m := w.must(w.svc.Create(w.ctx, w.owner, monitors.CreateInput{Name: "  web  ", HTTP: &monitors.HTTPSettings{URL: ptr("HTTPS://Example.COM/health")}}))
 	if m.Name != "web" || m.URL != publicURL || m.ExpectedStatus != "2xx" || m.Method != "GET" || m.IntervalSeconds != 60 || m.TimeoutSeconds != 10 ||
-		m.FailureThreshold != 2 || !m.NotificationsEnabled || m.Paused || m.Status != monitors.StatusUnknown || m.ProjectID != w.def || m.HeartbeatToken != "" ||
+		m.FailureThreshold != 2 || !m.NotificationsEnabled || !m.IncidentsOnStatusPage || m.Paused || m.Status != monitors.StatusUnknown || m.ProjectID != w.def || m.HeartbeatToken != "" ||
 		m.Type != monitors.TypeHTTP || len(m.HeaderNames) != 0 || m.BodySet {
 		t.Fatalf("http defaults: %+v", m)
 	}
@@ -176,10 +176,10 @@ func TestIntegrationCreateResultsAndDefaults(t *testing.T) {
 	}
 
 	m2 := w.must(w.svc.Create(w.ctx, w.owner, monitors.CreateInput{
-		Name: "api", NotificationsEnabled: ptr(false), ProjectID: &w.other,
+		Name: "api", NotificationsEnabled: ptr(false), IncidentsOnStatusPage: ptr(false), ProjectID: &w.other,
 		HTTP: &monitors.HTTPSettings{URL: ptr(publicURL), ExpectedStatus: ptr("200"), FailureThreshold: ptr(3), Method: ptr("HEAD")},
 	}))
-	if m2.NotificationsEnabled || m2.ExpectedStatus != "200" || m2.FailureThreshold != 3 || m2.Method != "HEAD" || m2.ProjectID != w.other {
+	if m2.NotificationsEnabled || m2.IncidentsOnStatusPage || m2.ExpectedStatus != "200" || m2.FailureThreshold != 3 || m2.Method != "HEAD" || m2.ProjectID != w.other {
 		t.Fatalf("http explicit: %+v", m2)
 	}
 

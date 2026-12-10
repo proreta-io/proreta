@@ -222,7 +222,7 @@ func (r *Deliverer) claim(ctx context.Context, n int) ([]delivery, error) {
 // contains the webhook URL or a raw transport error.
 func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	ctx, _ = logging.WithFields(ctx)
-	log := r.d.Log.With("delivery_id", dl.ID, "monitor_id", dl.MonitorID, "specula_id", dl.SpeculaID, "kind", dl.Kind)
+	log := r.d.Log.With("delivery_id", dl.ID, "monitor_id", dl.MonitorID, "specula_id", dl.SpeculaID, "incident_id", dl.IncidentID, "kind", dl.Kind)
 
 	var target notify.Target
 	stillDown, routed := true, true
@@ -238,6 +238,17 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 			}
 			target.Hook = hook
 			return nil
+		}
+		if notify.IncidentKind(dl.Kind) {
+			// A manual incident's message carries its names in the payload; no monitor to load.
+			if dl.IncidentID == nil {
+				return fmt.Errorf("jobs: incident delivery %s without incident", dl.ID)
+			}
+			if target, err = r.d.Channels.DeliveryTarget(ctx, tx, dl.TenantID, dl.ChannelID); err != nil {
+				return err
+			}
+			routed, err = incidents.IncidentDeliveryRouted(ctx, tx, dl.TenantID, *dl.IncidentID, dl.ChannelID)
+			return err
 		}
 		if (dl.Kind == notify.DeliveryReminder || dl.Kind == notify.DeliveryOpened && lateAlert(dl.Payload)) && dl.IncidentID != nil {
 			// A reminder queued before the incident resolved (or the monitor was paused or

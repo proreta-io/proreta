@@ -63,6 +63,73 @@ type Actor struct {
 	// PlatformAdmin is the user's platform-admin flag (users.is_platform_admin). It is not a role:
 	// only Can looks at it, for the operations marked PlatformAdmin.
 	PlatformAdmin bool
+	// IncidentAccess is the organization-wide access to incidents given to a person without a role
+	// (IncidentRead or IncidentWork); it never reaches projects, monitors or findings.
+	IncidentAccess string
+	// SecurityAccess is the organization-wide access to security findings and security incidents
+	// given to a person without a role (IncidentRead or IncidentWork).
+	SecurityAccess string
+}
+
+// Values of Actor.IncidentAccess.
+const (
+	IncidentRead = "read"
+	IncidentWork = "work"
+)
+
+// incidentAccessGrants are the permissions the incident access gives, for organization incidents.
+func incidentAccessGrants(access string, p Permission) bool {
+	switch p {
+	case "incident.read", "postmortem.read":
+		return access == IncidentRead || access == IncidentWork
+	case "incident.create", "incident.update", "postmortem.write":
+		return access == IncidentWork
+	}
+	return false
+}
+
+// securityAccessGrants are the permissions the security access gives at the door of an operation:
+// the service then limits them to organization findings and security incidents.
+func securityAccessGrants(access string, p Permission) bool {
+	switch p {
+	case "security.read", "incident.read", "postmortem.read":
+		return access == IncidentRead || access == IncidentWork
+	case "security.manage", "incident.create", "incident.update", "postmortem.write":
+		return access == IncidentWork
+	}
+	return false
+}
+
+// HoldsOrgSecurity reports whether the actor holds p for organization security findings and
+// security incidents: through the organization role or the security access.
+func (a Actor) HoldsOrgSecurity(p Permission) bool {
+	return a.Holds(p) || securityAccessGrants(a.SecurityAccess, p)
+}
+
+// HoldsOrgWide reports whether the actor holds p for every organization incident: through the
+// organization role or the incident access, not through a project role.
+func (a Actor) HoldsOrgWide(p Permission) bool {
+	return a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p)
+}
+
+// HoldsAnywhereIncident is HoldsAnywhere without the security access: whether the actor holds p
+// for ordinary incidents, in the organization or in at least one project.
+func (a Actor) HoldsAnywhereIncident(p Permission) bool {
+	if a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p) {
+		return true
+	}
+	for _, r := range a.Projects {
+		if Has(r, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// HoldsIncident reports whether the actor holds p for organization incidents: through the
+// organization role or through the incident access.
+func (a Actor) HoldsIncident(p Permission) bool {
+	return a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p)
 }
 
 // ErrProjectForbidden means the actor sees the project but its role there does not allow the
@@ -128,14 +195,7 @@ func (a Actor) HoldsAnywhere(p Permission) bool {
 	case LevelOrganization:
 		return a.Holds(p)
 	case LevelProject:
-		if a.Holds(p) {
-			return true
-		}
-		for _, r := range a.Projects {
-			if Has(r, p) {
-				return true
-			}
-		}
+		return a.HoldsAnywhereIncident(p) || securityAccessGrants(a.SecurityAccess, p)
 	}
 	return false
 }
@@ -242,7 +302,15 @@ var permissions = []Definition{
 	{"monitor.create", LevelProject, "Create monitors"},
 	{"monitor.update", LevelProject, "Change, pause and resume monitors"},
 	{"monitor.delete", LevelProject, "Delete monitors"},
-	{"incident.read", LevelProject, "Read the incidents of a monitor"},
+	{"incident.read", LevelProject, "Read incidents, their timeline and follow-ups (restricted ones only as creator, commander, on the access list or as organization owner)"},
+	{"incident.create", LevelProject, "Open manual and security incidents"},
+	{"incident.update", LevelProject, "Post updates, change status, severity and commander, add follow-ups, tags and deadlines"},
+	{"incident.manage", LevelProject, "Publish incidents on status pages, manage access lists, redact timeline entries, resolve any incident"},
+	{"postmortem.read", LevelProject, "Read postmortems"},
+	{"postmortem.write", LevelProject, "Write postmortems and send them to review"},
+	{"postmortem.publish", LevelProject, "Approve and publish postmortems"},
+	{"security.read", LevelProject, "Read the security findings register"},
+	{"security.manage", LevelProject, "Add and change security findings"},
 	{"heartbeat.manage", LevelProject, "Regenerate heartbeat tokens"},
 	{"channel.read", LevelProject, "List and read notification channels"},
 	{"channel.manage", LevelProject, "Create, change, test and delete notification channels"},
@@ -251,6 +319,7 @@ var permissions = []Definition{
 	{"organization.statuspages.read", LevelOrganization, "Read the organization-level status pages"},
 	{"organization.statuspages.manage", LevelOrganization, "Configure, protect and publish organization-level status pages"},
 	{"specula.read", LevelProject, "List the Specula executors the project may use"},
+	{"incident.settings", LevelOrganization, "Set the postmortem template of the organization"},
 	{"specula.manage", LevelOrganization, "Register, rename, share and revoke Specula executors"},
 }
 
@@ -260,32 +329,35 @@ var grants = map[Role][]Permission{
 		"account.use", "organization.delete", "organization.domains.manage",
 		"organization.members.read", "organization.members.manage", "usage.read", "project.create",
 		"project.read", "project.update", "project.delete", "project.members.read", "project.members.manage",
-		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "incident.read", "heartbeat.manage",
+		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
+		"incident.read", "incident.create", "incident.update", "incident.manage", "postmortem.read", "postmortem.write", "postmortem.publish", "security.read", "security.manage",
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
-		"organization.statuspages.read", "organization.statuspages.manage",
+		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings",
 		"specula.read", "specula.manage",
 	},
 	Maintainer: {
 		"account.use",
 		"organization.members.read", "organization.members.manage", "usage.read", "project.create",
 		"project.read", "project.update", "project.members.read", "project.members.manage",
-		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "incident.read", "heartbeat.manage",
+		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
+		"incident.read", "incident.create", "incident.update", "incident.manage", "postmortem.read", "postmortem.write", "postmortem.publish", "security.read", "security.manage",
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
-		"organization.statuspages.read", "organization.statuspages.manage",
+		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings",
 		"specula.read", "specula.manage",
 	},
 	Member: {
 		"account.use",
 		"organization.members.read",
 		"project.read", "project.members.read",
-		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "incident.read", "heartbeat.manage",
+		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
+		"incident.read", "incident.create", "incident.update", "postmortem.read", "postmortem.write",
 		"channel.read", "statuspage.read", "organization.statuspages.read", "specula.read",
 	},
 	Viewer: {
 		"account.use",
 		"organization.members.read",
 		"project.read", "project.members.read",
-		"monitor.read", "incident.read",
+		"monitor.read", "incident.read", "postmortem.read",
 		"channel.read", "statuspage.read", "organization.statuspages.read", "specula.read",
 	},
 }
@@ -405,6 +477,67 @@ var operations = map[string]Permission{
 	"setprimarystatuspagedomain": "statuspage.manage",
 	"removestatuspagedomain":     "statuspage.manage",
 	"verifystatuspagedomain":     "statuspage.manage",
+
+	// Incident management. Reads are judged again per incident by the incidents service: a
+	// restricted incident is seen only by its creator, commander, access list and the owners.
+	"listincidents":              "incident.read",
+	"listprojectincidents":       "incident.read",
+	"getincident":                "incident.read",
+	"listincidentevents":         "incident.read",
+	"listincidentfollowups":      "incident.read",
+	"listincidentdeadlines":      "incident.read",
+	"getincidentstats":           "incident.read",
+	"createincident":             "incident.create",
+	"createorganizationincident": "incident.create",
+	"listincidentpeople":         "incident.read",
+	"setpostmortemtemplate":      "incident.settings",
+	"getincidenttemplate":        "incident.read",
+	"getfindingtemplate":         "security.manage",
+	"setfindingtemplate":         "incident.settings",
+	"setincidenttemplate":        "incident.settings",
+	"requestincidentapproval":    "incident.update",
+	"decideincidentapproval":     "incident.manage",
+	"linkincidentproject":        "incident.update",
+	"unlinkincidentproject":      "incident.update",
+	"setmemberincidentaccess":    "organization.members.manage",
+	"setmembersecurityaccess":    "organization.members.manage",
+	"updateincident":             "incident.update",
+	"postincidentevent":          "incident.update",
+	"setincidentstatus":          "incident.update",
+	"archiveincident":            "incident.update",
+	"unarchiveincident":          "incident.update",
+	"archiveresolvedincidents":   "incident.update",
+	"acknowledgeincident":        "incident.update",
+	"setincidentcommander":       "incident.update",
+	"linkincidentmonitor":        "incident.update",
+	"unlinkincidentmonitor":      "incident.update",
+	"setincidenttags":            "incident.update",
+	"createincidentfollowup":     "incident.update",
+	"updateincidentfollowup":     "incident.update",
+	"addincidentdeadline":        "incident.update",
+	"completeincidentdeadline":   "incident.update",
+	"publishincident":            "incident.manage",
+	"unpublishincident":          "incident.manage",
+	"redactincidentevent":        "incident.manage",
+	"listincidentaccess":         "incident.manage",
+	"grantincidentaccess":        "incident.manage",
+	"revokeincidentaccess":       "incident.manage",
+	"getpostmortem":              "postmortem.read",
+	"getpostmortemtemplate":      "postmortem.read",
+	"putpostmortem":              "postmortem.write",
+	// Moving to review needs postmortem.write; approving and publishing postmortem.publish (the
+	// service decides per step).
+	"setpostmortemstatus": "postmortem.write",
+	// The register is read by security.read holders and, per finding, by its reporter and those who
+	// see its incident: the service narrows the list.
+	"listsecurityfindings":    "incident.read",
+	"getsecurityfindingstats": "incident.read",
+	"getsecurityfinding":      "incident.read",
+	"createsecurityfinding":   "security.manage",
+	"updatesecurityfinding":   "security.manage",
+	"listfindingfollowups":    "incident.read",
+	"createfindingfollowup":   "security.manage",
+	"updatefindingfollowup":   "security.manage",
 
 	// The organization itself.
 	"deleteorganization": "organization.delete",

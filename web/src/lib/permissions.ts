@@ -26,6 +26,17 @@ export interface Permissions {
   inProject: (projectId: string, permission: string) => boolean;
   /** Held through the organization role or in at least one project. */
   anywhere: (permission: string) => boolean;
+  /**
+   * Held for every organization incident (no project): through the organization role or the
+   * incident access; managing (publishing, the access list) is the organization role alone. A
+   * project role reads only the organization incidents that list its project (decided by the server).
+   */
+  orgIncident: (permission: string) => boolean;
+  /**
+   * Held for the organization's own security findings and security incidents: through the
+   * organization role or the security access.
+   */
+  orgSecurity: (permission: string) => boolean;
   /** The projects in which the permission is held. */
   projectsWith: (permission: string) => ProjectPermissions[];
   /** Every project the person sees, with the role and permissions there. */
@@ -40,13 +51,40 @@ export function permissionsFrom(info: PermissionsInfo | undefined): Permissions 
   const byId = new Map(projects.map((p) => [p.projectId, new Set(p.permissions)]));
   const projectsWith = (permission: string) =>
     projects.filter((p) => p.permissions.includes(permission));
+  const access = info?.incidentAccess ?? null;
+  // The incident access grants these for organization incidents (mirrors internal/authz).
+  const byAccess = (permission: string) =>
+    permission === "incident.read" || permission === "postmortem.read"
+      ? access !== null
+      : access === "work" &&
+        (permission === "incident.create" ||
+          permission === "incident.update" ||
+          permission === "postmortem.write");
+  const security = info?.securityAccess ?? null;
+  // The security access grants these for organization security findings and incidents.
+  const bySecurity = (permission: string) =>
+    permission === "security.read" ||
+    permission === "incident.read" ||
+    permission === "postmortem.read"
+      ? security !== null
+      : security === "work" &&
+        (permission === "security.manage" ||
+          permission === "incident.create" ||
+          permission === "incident.update" ||
+          permission === "postmortem.write");
+  const anywhereIncident = (permission: string) =>
+    org.has(permission) || byAccess(permission) || projectsWith(permission).length > 0;
+  const anywhere = (permission: string) => anywhereIncident(permission) || bySecurity(permission);
   return {
     ready: info !== undefined,
     organizationRole: info?.organizationRole ?? null,
     org: (permission) => org.has(permission),
     inProject: (projectId, permission) =>
       org.has(permission) || (byId.get(projectId)?.has(permission) ?? false),
-    anywhere: (permission) => org.has(permission) || projectsWith(permission).length > 0,
+    anywhere,
+    orgIncident: (permission) =>
+      org.has(permission) || (permission !== "incident.manage" && byAccess(permission)),
+    orgSecurity: (permission) => org.has(permission) || bySecurity(permission),
     projectsWith,
     projects,
     catalogue: info?.catalogue ?? [],
