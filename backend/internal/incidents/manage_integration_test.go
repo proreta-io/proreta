@@ -539,6 +539,8 @@ func TestIntegrationIncidentEventsAppendOnly(t *testing.T) {
 	}
 	inTenant := func(url, stmt string) error {
 		conn := f.env.Conn(t, url)
+		// proreta_owner has a connection limit of 3, so do not hold one until the test ends.
+		defer func() { _ = conn.Close(f.ctx) }()
 		tx, err := conn.Begin(f.ctx)
 		if err != nil {
 			t.Fatal(err)

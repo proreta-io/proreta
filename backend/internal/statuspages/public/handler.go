@@ -1112,14 +1112,6 @@ func formatDay(d string) string {
 	return t.Format("Mon, Jan 2, 2006")
 }
 
-func formatDate(d string) string {
-	t, err := time.Parse(time.DateOnly, d)
-	if err != nil {
-		return d
-	}
-	return t.Format("2 Jan 2006")
-}
-
 func formatPercent(p float64) string {
 	s := strconv.FormatFloat(p, 'f', 2, 64)
 	if p >= 99.995 && p < 100 {
