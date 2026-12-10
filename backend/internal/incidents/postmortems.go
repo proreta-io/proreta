@@ -226,3 +226,50 @@ func getPostmortem(ctx context.Context, q *incidentsdb.Queries, tenantID, incide
 		TemplateVersion: int(r.TemplateVersion), PublishedAt: r.PublishedAt, CreatedBy: r.CreatedBy, UpdatedBy: r.UpdatedBy,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: int(r.Version)}, nil
 }
+
+// IncidentTemplate is the built-in text a new incident's summary starts from, unless the
+// organization set its own.
+const IncidentTemplate = `## What happened
+
+Two or three sentences: what broke and what people noticed.
+
+## Impact
+
+* Services and users affected:
+* Figures (error rate, latency, failed bookings or payments):
+* Links to dashboards or screenshots:
+
+## Detection
+
+* How it was found (alert, status check, a user, the team):
+* Who noticed it, and when:
+
+## Timeline (UTC)
+
+Add a line as things happen.
+
+* HH:MM Detected
+* HH:MM Investigation started
+* HH:MM Mitigation applied
+* HH:MM Service restored
+
+## Mitigation
+
+What was done to stop the impact.
+
+## Root cause
+
+Fill in once things are stable. Write "under investigation" if it is not known yet.
+
+## Action items
+
+Concrete follow-ups with an owner. Add them as follow-ups of this incident.
+
+## Before closing
+
+* Severity is set
+* Timeline is filled in
+* Root cause is described, or explicitly unknown
+* Action items are created
+* A postmortem is written, or it is decided that none is needed
+`

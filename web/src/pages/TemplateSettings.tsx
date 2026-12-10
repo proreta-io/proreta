@@ -25,8 +25,8 @@ const KINDS = {
     key: incidentKeys.incidentTemplate,
     get: getIncidentTemplate,
     set: setIncidentTemplate,
-    builtIn: "Remove the template",
-    reset: "Template removed",
+    builtIn: "Use the built-in template",
+    reset: "Back to the built-in template",
   },
 } as const;
 

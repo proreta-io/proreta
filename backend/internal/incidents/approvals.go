@@ -220,9 +220,9 @@ func isUnique(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// IncidentTemplateText returns the text a new incident's summary starts from (empty when unset).
+// IncidentTemplateText returns the text a new incident's summary starts from: the organization's own, or the built-in one.
 func (m *Manager) IncidentTemplateText(ctx context.Context, a Actor) (string, bool, error) {
-	body, custom := "", false
+	body, custom := IncidentTemplate, false
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
 		t, err := q.GetIncidentTemplateText(ctx, a.TenantID)
 		switch {
@@ -237,7 +237,7 @@ func (m *Manager) IncidentTemplateText(ctx context.Context, a Actor) (string, bo
 	return body, custom, err
 }
 
-// SetIncidentTemplate sets the summary template of the organization; an empty body unsets it.
+// SetIncidentTemplate replaces the built-in summary template for the organization; an empty body goes back to it.
 func (m *Manager) SetIncidentTemplate(ctx context.Context, a Actor, body string) error {
 	body = strings.TrimSpace(body)
 	if body != "" {

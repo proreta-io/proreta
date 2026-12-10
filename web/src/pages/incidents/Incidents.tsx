@@ -54,7 +54,7 @@ import {
 import { usePermissions } from "../../lib/permissions";
 import { useNow } from "../../lib/useNow";
 import { useProjectScope } from "../../lib/useProjectScope";
-import CreateIncidentDialog from "./CreateIncidentDialog";
+import CreateIncidentForm from "./CreateIncidentForm";
 import {
   FeatureUnavailable,
   IncidentStatusBadge,
@@ -143,18 +143,30 @@ function IncidentList() {
           <h1 className="text-headline leading-[1.1] font-semibold tracking-[-0.02em] sm:text-display">
             Incidents
           </h1>
-          <p className="text-caption text-muted-foreground">
-            {projectName ? `Project ${projectName}` : "Every project you can see"}
+          <p className="max-w-[640px] text-caption text-muted-foreground">
+            Outages found by your checks and incidents your team opens by hand, with their timeline,
+            follow-ups and postmortems.{" "}
+            {projectName ? `Project ${projectName}.` : "Every project you can see."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {canCreate && <Button onClick={() => setCreating(true)}>Open incident</Button>}
+          {canCreate && !creating && (
+            <Button onClick={() => setCreating(true)}>Open incident</Button>
+          )}
         </div>
       </div>
       {can.ready && !canCreate && (
         <p className="text-caption text-muted-foreground">
           Viewers can read incidents. Ask a maintainer for the member role to open one.
         </p>
+      )}
+
+      {creating && (
+        <CreateIncidentForm
+          projectId={projectId}
+          onClose={() => setCreating(false)}
+          onCreated={(i) => void navigate(`/incidents/${i.id}`)}
+        />
       )}
 
       <Stats projectId={projectId} now={now} />
@@ -394,14 +406,6 @@ function IncidentList() {
           )}
         </div>
       ) : null}
-
-      {creating && (
-        <CreateIncidentDialog
-          projectId={projectId}
-          onClose={() => setCreating(false)}
-          onCreated={(i) => void navigate(`/incidents/${i.id}`)}
-        />
-      )}
     </section>
   );
 }

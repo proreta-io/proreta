@@ -874,7 +874,7 @@ security_findings security_findings_component_check CHECK (((char_length(compone
 security_findings security_findings_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id)
 security_findings security_findings_cvss_score_check CHECK (((cvss_score >= (0)::numeric) AND (cvss_score <= (10)::numeric)))
 security_findings security_findings_cvss_vector_check CHECK ((cvss_vector ~ '^CVSS:[34]\.[0-9]/[A-Za-z:/]{1,200}$'::text))
-security_findings security_findings_description_check CHECK ((char_length(description) <= 20000))
+security_findings security_findings_description_check CHECK ((char_length(description) <= 100000))
 security_findings security_findings_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 security_findings security_findings_number_check CHECK ((number >= 1))
 security_findings security_findings_number_key UNIQUE (tenant_id, project_id, number)

@@ -100,9 +100,11 @@ Anybody who may change an incident can mark it as waiting for an approval (`POST
 
 An incident whose postmortem was sent to review (`postmortemStatus` `in_review`) shows a "Postmortem in review" badge in the list and on its page, so the review is found without opening every incident. A reader who cannot list status pages is not asked to: the page names come with the incident (`references`).
 
+The description of a security finding is Markdown too (up to 100 000 characters, same link rule), so a full write-up with headings, code and tables can be kept on the finding.
+
 ### Incident template
 
-An owner or maintainer may set the text a new incident's summary starts from under Settings, Incident template (`PUT /api/v1/incident-template`, Markdown, empty removes it). The Open incident dialog fills an empty summary with it, and the person edits it from there: severity guide, impact, detection, timeline, mitigation, root cause, action items and a closing checklist, for example. Nothing is filled while the organization has no template.
+An owner or maintainer may replace the text a new incident's summary starts from under Settings, Incident template (`PUT /api/v1/incident-template`, Markdown, empty goes back to the built-in one). The Open incident form fills the empty summary with it, and the person edits it from there. The built-in template has sections for what happened, impact, detection, timeline, mitigation, root cause, action items and a closing checklist.
 
 ### Postmortem template
 

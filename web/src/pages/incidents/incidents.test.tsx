@@ -181,7 +181,7 @@ describe("incidents list", () => {
       "GET /api/v1/projects/gone/incidents": () => problem(404, "Not found"),
     });
     const { unmount } = renderApp("/projects/p1/incidents");
-    expect(await screen.findByText("Project Payments")).toBeInTheDocument();
+    expect(await screen.findByText(/Project Payments/)).toBeInTheDocument();
     expect(await screen.findByRole("row", { name: /Card payments/ })).toBeInTheDocument();
     unmount();
 
@@ -225,7 +225,7 @@ describe("organization incidents", () => {
     });
     renderApp("/incidents");
     await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
-    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
     await userEvent.selectOptions(within(dialog).getByLabelText("Project"), "Whole organization");
     // An owner may open either kind for the whole organization.
     expect(within(dialog).getByText("Security incident")).toBeInTheDocument();
@@ -249,7 +249,7 @@ describe("organization security", () => {
     mockApi({ ...listRoutes("member"), "GET /api/v1/incidents": () => page([]) });
     renderApp("/incidents");
     await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
-    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
     expect(within(dialog).getByText("Security incident")).toBeInTheDocument();
     await userEvent.selectOptions(within(dialog).getByLabelText("Project"), "Whole organization");
     expect(within(dialog).queryByText("Security incident")).not.toBeInTheDocument();
@@ -302,7 +302,7 @@ describe("open incident dialog", () => {
     });
     renderApp("/incidents");
     await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
-    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
     expect(within(dialog).getByLabelText("Title")).toHaveFocus();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
@@ -348,7 +348,7 @@ describe("open incident dialog", () => {
     });
     renderApp("/incidents");
     await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
-    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
     await userEvent.click(within(dialog).getByLabelText("Security incident"));
     expect(dialog).toHaveTextContent(/Restricted: only you, its commander/);
     await userEvent.type(within(dialog).getByLabelText("Title"), "Token leaked");
@@ -377,7 +377,7 @@ describe("open incident dialog", () => {
     });
     renderApp("/incidents");
     await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
-    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
     await waitFor(() =>
       expect(within(dialog).getByLabelText("Summary (optional)")).toHaveValue(
         "Severity\n\n* SEV1: production is down",

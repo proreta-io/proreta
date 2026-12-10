@@ -3515,14 +3515,14 @@ export interface paths {
     };
     /**
      * The text a new incident's summary starts from
-     * @description The organization's own template (`custom` true), or an empty text while it has none.
+     * @description The organization's own template (`custom` true), or the built-in one.
      */
     get: operations["getIncidentTemplate"];
     /**
      * Set the summary template of the organization
      * @description Sets the Markdown a new incident's summary starts from (`incident.settings`: owner and
      *     maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
-     *     removes it.
+     *     goes back to the built-in template.
      */
     put: operations["setIncidentTemplate"];
     post?: never;
@@ -6288,6 +6288,7 @@ export interface components {
        */
       projectId?: string;
       title: string;
+      /** @description Markdown; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422) */
       description?: string;
       severity: components["schemas"]["SecurityFindingSeverity"];
       /** @description A CVSS vector such as `CVSS:3.1/AV:N/AC:L/...` */
@@ -6314,6 +6315,7 @@ export interface components {
     SecurityFindingUpdate: {
       version: number;
       title?: string;
+      /** @description Markdown; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422) */
       description?: string;
       severity?: components["schemas"]["SecurityFindingSeverity"];
       cvssVector?: string;

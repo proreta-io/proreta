@@ -17,6 +17,7 @@ import {
 } from "../../lib/incidents";
 import { usePermissions } from "../../lib/permissions";
 import { useProjectScope } from "../../lib/useProjectScope";
+import { Markdown } from "../../lib/markdown";
 import { useNow } from "../../lib/useNow";
 import { FindingForm, FindingSeverity } from "./SecurityFindings";
 import { FeatureUnavailable, useIncidentFeature, usePeople } from "./shared";
@@ -167,9 +168,7 @@ function Details() {
       <section aria-label="Description" className="flex max-w-[720px] flex-col gap-2">
         <h2 className="eyebrow">Description</h2>
         {f.description ? (
-          <p className="text-[15px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {f.description}
-          </p>
+          <Markdown source={f.description} />
         ) : (
           <p className="text-muted-foreground">No description.</p>
         )}

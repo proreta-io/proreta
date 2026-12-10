@@ -113,7 +113,7 @@ export default function Settings() {
         <SettingsSection
           id="incident-template"
           title="Incident template"
-          description="A new incident's summary starts from this text (Markdown). Leave it empty to start from nothing."
+          description="A new incident's summary starts from this text (Markdown). Clear it to go back to the built-in template."
         >
           <TemplateSettings kind="incident" />
         </SettingsSection>

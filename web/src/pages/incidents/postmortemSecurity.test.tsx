@@ -688,6 +688,18 @@ describe("security findings register", () => {
     expect(within(select).queryByRole("option", { name: "Di" })).not.toBeInTheDocument();
   });
 
+  it("writes and shows a finding description as Markdown", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/security-findings/sf1": () =>
+        json(finding({ description: "## Root cause\n\nRun `id`.\n\n[x](javascript:alert(1))" })),
+    });
+    renderApp("/security-findings/sf1");
+    expect(await screen.findByRole("heading", { name: "Root cause" })).toBeInTheDocument();
+    expect(screen.getByText("id").tagName).toBe("CODE");
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
   it("shows an empty register and no editing to people without security.manage", async () => {
     mockApi({
       ...base("member"),

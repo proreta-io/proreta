@@ -6342,7 +6342,7 @@ paths:
       operationId: getIncidentTemplate
       x-experimental: true
       summary: The text a new incident's summary starts from
-      description: The organization's own template (`custom` true), or an empty text while it has none.
+      description: The organization's own template (`custom` true), or the built-in one.
       tags: [incidents]
       responses:
         "200":
@@ -6364,7 +6364,7 @@ paths:
       description: |
         Sets the Markdown a new incident's summary starts from (`incident.settings`: owner and
         maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
-        removes it.
+        goes back to the built-in template.
       tags: [incidents]
       security:
         - cookieAuth: []
@@ -11495,7 +11495,8 @@ components:
           maxLength: 200
         description:
           type: string
-          maxLength: 20000
+          maxLength: 100000
+          description: Markdown; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
         severity:
           $ref: "#/components/schemas/SecurityFindingSeverity"
         cvssVector:
@@ -11541,7 +11542,8 @@ components:
           maxLength: 200
         description:
           type: string
-          maxLength: 20000
+          maxLength: 100000
+          description: Markdown; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422)
         severity:
           $ref: "#/components/schemas/SecurityFindingSeverity"
         cvssVector:

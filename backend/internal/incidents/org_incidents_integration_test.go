@@ -580,7 +580,7 @@ func TestIntegrationApprovalsAndTemplate(t *testing.T) {
 	}
 
 	// The incident template is separate: setting one does not touch the postmortem template.
-	if b, c, err := f.m.IncidentTemplateText(f.ctx, maint); err != nil || c || b != "" {
+	if b, c, err := f.m.IncidentTemplateText(f.ctx, maint); err != nil || c || b != incidents.IncidentTemplate {
 		t.Fatalf("default incident template: %q %v %v", b, c, err)
 	}
 	if err := f.m.SetPostmortemTemplate(f.ctx, maint, "# Pm"); err != nil {
@@ -598,7 +598,7 @@ func TestIntegrationApprovalsAndTemplate(t *testing.T) {
 	if err := f.m.SetIncidentTemplate(f.ctx, maint, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, c, _ := f.m.IncidentTemplateText(f.ctx, maint); c {
+	if b, c, _ := f.m.IncidentTemplateText(f.ctx, maint); c || b != incidents.IncidentTemplate {
 		t.Fatal("reset left the incident template")
 	}
 	if _, c, _ := f.m.PostmortemTemplateText(f.ctx, maint); !c {
@@ -621,5 +621,19 @@ func TestIntegrationSummaryMarkdown(t *testing.T) {
 	}
 	if _, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Too long", Severity: "sev2", ProjectID: f.project, Summary: strings.Repeat("x", incidents.MaxSummary+1)}); err == nil {
 		t.Fatal("over-long summary accepted")
+	}
+}
+
+// A finding's description is Markdown: a long write-up is accepted, a script link is not.
+func TestIntegrationFindingDescriptionMarkdown(t *testing.T) {
+	f := newMgr(t, "incfinddesc")
+	owner := f.actor(f.owner)
+	long := "# Finding\n\n" + strings.Repeat("A line of the write-up.\n", 2000)
+	if _, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "RCE", Severity: "critical", Description: long}); err != nil {
+		t.Fatalf("long description: %v", err)
+	}
+	_, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "RCE", Severity: "critical", Description: "[x](javascript:alert(1))"})
+	if err == nil || !strings.Contains(err.Error(), "description") {
+		t.Fatalf("script link accepted: %v", err)
 	}
 }

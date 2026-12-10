@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   createManagedIncident,
@@ -12,15 +12,7 @@ import {
 } from "../../api/endpoints";
 import MarkdownField from "../../components/MarkdownField";
 import { useToast } from "../../components/Toasts";
-import {
-  Alert,
-  Checkbox,
-  ConfirmDialog,
-  Field,
-  Input,
-  Segmented,
-  Select,
-} from "../../components/ui";
+import { Alert, Button, Checkbox, Field, Input, Segmented, Select } from "../../components/ui";
 import {
   fromLocalInput,
   incidentErrorMessage,
@@ -44,7 +36,7 @@ type Errors = Partial<
 >;
 
 /** Opens a manual or security incident in a project the person may open incidents in. */
-export default function CreateIncidentDialog({
+export default function CreateIncidentForm({
   projectId,
   onClose,
   onCreated,
@@ -97,6 +89,7 @@ export default function CreateIncidentDialog({
   const [errors, setErrors] = useState<Errors>({});
   const [general, setGeneral] = useState<string>();
   const titleInput = useRef<HTMLInputElement>(null);
+  useEffect(() => titleInput.current?.focus(), []);
 
   const monitors = useQuery({
     queryKey: queryKeys.monitorPages(wholeOrg ? undefined : project || undefined, "", "picker"),
@@ -161,14 +154,14 @@ export default function CreateIncidentDialog({
 
   const monitorList = monitors.data?.items ?? [];
   return (
-    <ConfirmDialog
-      title="Open an incident"
-      confirmLabel="Open incident"
-      confirmVariant="primary"
-      busy={create.isPending}
-      initialFocus={titleInput}
-      onConfirm={submit}
-      onCancel={onClose}
+    <form
+      aria-label="Open an incident"
+      noValidate
+      className="flex max-w-[720px] flex-col gap-4 surface p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
     >
       {general && <Alert title="Could not open it.">{general}</Alert>}
       {choices.length + (orgChoice ? 1 : 0) > 1 && (
@@ -337,6 +330,14 @@ export default function CreateIncidentDialog({
           )}
         </fieldset>
       )}
-    </ConfirmDialog>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="submit" busy={create.isPending}>
+          Open incident
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

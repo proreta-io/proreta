@@ -215,8 +215,10 @@ func validateFinding(verr *validation.Error, in *FindingInput) {
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 200 {
 		verr.Add("title", "1 to 200 characters")
 	}
-	if utf8.RuneCountInString(in.Description) > 20000 {
-		verr.Add("description", "at most 20000 characters")
+	if utf8.RuneCountInString(in.Description) > MaxFindingDescription {
+		verr.Add("description", fmt.Sprintf("at most %d characters", MaxFindingDescription))
+	} else if err := validateMarkdown(in.Description); err != nil {
+		verr.Add("description", err.Error())
 	}
 	if !slices.Contains(findingSeverities, in.Severity) {
 		verr.Add("severity", "must be critical, high, medium, low or info")

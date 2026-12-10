@@ -15,6 +15,7 @@ import {
   type SecurityFindingStatus,
   type SecurityFindingUpdate,
 } from "../../api/endpoints";
+import MarkdownField from "../../components/MarkdownField";
 import { useToast } from "../../components/Toasts";
 import {
   Alert,
@@ -31,7 +32,6 @@ import {
   Skeleton,
   Table,
   Td,
-  Textarea,
   Th,
   Tr,
   TriangleShape,
@@ -622,17 +622,16 @@ export function FindingForm({
             )}
           </Field>
         </div>
-        <Field label="Description (optional)" error={errors.description}>
-          {(c) => (
-            <Textarea
-              {...c}
-              rows={4}
-              maxLength={20_000}
-              value={values.description}
-              onChange={(e) => set("description", e.target.value)}
-            />
-          )}
-        </Field>
+        <MarkdownField
+          label="Description (optional)"
+          hint="Internal."
+          value={values.description}
+          onChange={(v) => set("description", v)}
+          editable
+          error={errors.description}
+          rows={12}
+          max={100_000}
+        />
       </fieldset>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button type="submit" busy={save.isPending}>
