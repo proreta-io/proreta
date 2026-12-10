@@ -385,3 +385,23 @@ func TestIntegrationOrganizationSecurity(t *testing.T) {
 		t.Fatal("read archived an incident")
 	}
 }
+
+// The access "work" writes the postmortem of an organization incident, "read" only reads it.
+func TestIntegrationOrganizationPostmortemAccess(t *testing.T) {
+	f := newMgr(t, "incpm")
+	qaRead, qaWork := f.qa("read"), f.qa("work")
+	inc, err := f.m.Create(f.ctx, f.actor(f.maintainer), incidents.CreateInput{Title: "Outage", Severity: "sev2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := incidents.PostmortemInput{BodyMD: "What happened"}
+	if _, err := f.m.PutPostmortem(f.ctx, qaRead, inc.ID, in); err == nil {
+		t.Fatal("read wrote a postmortem")
+	}
+	if _, err := f.m.PutPostmortem(f.ctx, qaWork, inc.ID, in); err != nil {
+		t.Fatalf("work: %v", err)
+	}
+	if _, err := f.m.GetPostmortem(f.ctx, qaRead, inc.ID); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+}

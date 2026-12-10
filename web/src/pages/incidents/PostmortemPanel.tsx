@@ -29,6 +29,7 @@ import {
   POSTMORTEM_STATUS_LABELS,
   postmortemEditable,
   postmortemMoves,
+  incidentCan,
 } from "../../lib/incidents";
 import { Markdown } from "../../lib/markdown";
 import { usePermissions } from "../../lib/permissions";
@@ -40,7 +41,7 @@ const BODY_MAX = 204_800;
 export default function PostmortemPanel({ ctx }: { ctx: IncidentContext }) {
   const { incident: i } = ctx;
   const can = usePermissions();
-  const has = (p: string) => (i.projectId ? can.inProject(i.projectId, p) : can.org(p));
+  const has = (p: string) => incidentCan(can, i, p);
   const canWrite = has("postmortem.write");
   const postmortem = useQuery({
     queryKey: incidentKeys.postmortem(i.id),

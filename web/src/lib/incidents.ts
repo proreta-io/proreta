@@ -84,6 +84,17 @@ export function scopeLabel(
   return isOrganizationIncident(i) ? "Whole organization" : "Organization";
 }
 
+/** Whether the person holds a permission for this incident: in its project, or for an organization incident through the organization role or the matching access. */
+export function incidentCan(
+  can: Pick<Permissions, "org" | "inProject" | "orgIncident" | "orgSecurity">,
+  i: Pick<ManagedIncident, "source" | "projectId">,
+  permission: string,
+): boolean {
+  if (i.projectId) return can.inProject(i.projectId, permission);
+  if (!isOrganizationIncident(i)) return can.org(permission);
+  return i.source === "security" ? can.orgSecurity(permission) : can.orgIncident(permission);
+}
+
 /** Whether the person changes a finding: in its project, or for the organization's own through the organization role or security access. */
 export function canManageFinding(
   can: Pick<Permissions, "inProject" | "orgSecurity">,

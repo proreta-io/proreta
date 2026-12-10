@@ -371,9 +371,17 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
 
   const published = i.statusPageIds ?? [];
   // Pages of the incident's project and the organization's own pages can show it.
-  const candidates = (pages.data?.items ?? []).filter(
-    (p) => p.projectId === null || p.projectId === i.projectId,
+  // The pages of its affected projects and every page it is already on are shown too.
+  const affected = i.affectedProjectIds ?? [];
+  const known = pages.data?.items ?? [];
+  const candidates = known.filter(
+    (p) =>
+      p.projectId === null ||
+      p.projectId === i.projectId ||
+      affected.includes(p.projectId) ||
+      published.includes(p.id),
   );
+  const unseen = published.filter((id) => !known.some((p) => p.id === id)).length;
   const manages = (p: StatusPage) => canManage && canManageStatusPageOf(can, p.projectId);
   const blocked = !i.publicTitle
     ? "Add a public title (Edit details) before publishing it."
@@ -387,6 +395,12 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
         A status page shows {PUBLIC_PARTS}. The internal title, summary, notes, follow-ups and
         everything else stay in Proreta.
       </p>
+      {unseen > 0 && (
+        <p className="text-caption">
+          {candidates.some((c) => published.includes(c.id)) ? "Also published" : "Published"} on{" "}
+          {unseen} status {unseen === 1 ? "page" : "pages"} you cannot see.
+        </p>
+      )}
       {pages.isPending ? (
         <Loading label="Loading status pages…" />
       ) : pages.isError ? (

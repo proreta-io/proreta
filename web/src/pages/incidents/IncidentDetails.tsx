@@ -36,6 +36,7 @@ import { formatAgo, formatDateTime } from "../../lib/format";
 import {
   fromLocalInput,
   incidentErrorMessage,
+  incidentCan,
   incidentRef,
   incidentTitle,
   isAutomatic,
@@ -148,15 +149,7 @@ function Details({ section }: { section: Section }) {
   }
 
   const i = incident.data;
-  const projectId = i.projectId;
-  const has = (permission: string) =>
-    projectId
-      ? can.inProject(projectId, permission)
-      : isOrganizationIncident(i)
-        ? i.source === "security"
-          ? can.orgSecurity(permission)
-          : can.orgIncident(permission)
-        : can.org(permission);
+  const has = (permission: string) => incidentCan(can, i, permission);
   const ctx: IncidentContext = {
     incident: i,
     canUpdate: has("incident.update"),

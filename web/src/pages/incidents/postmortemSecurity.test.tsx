@@ -10,7 +10,7 @@ import {
   postmortem,
   sent,
 } from "../../test/incidents";
-import { json, mockApi, problem, renderApp } from "../../test/utils";
+import { json, mockApi, permissionsBody, problem, renderApp } from "../../test/utils";
 import { DEADLINE_DISCLAIMER } from "./SecurityPanel";
 
 const routes = (inc: Partial<ManagedIncident> = {}, role = "owner") => ({
@@ -21,6 +21,27 @@ const routes = (inc: Partial<ManagedIncident> = {}, role = "owner") => ({
 });
 
 describe("postmortem", () => {
+  it("lets a person with the incident access work write the postmortem of an organization incident", async () => {
+    mockApi({
+      ...routes({ projectId: null, number: 1 }),
+      "GET /api/v1/permissions": () => json({ ...permissionsBody(null), incidentAccess: "work" }),
+      "GET /api/v1/incidents/i1/postmortem": () => problem(404, "Not found"),
+    });
+    renderApp("/incidents/i1/postmortem");
+    expect(await screen.findByRole("button", { name: "Write the postmortem" })).toBeInTheDocument();
+  });
+
+  it("shows an organization incident's status page even when the person cannot list it", async () => {
+    mockApi({
+      ...routes({ projectId: null, number: 1, statusPageIds: ["sp-hidden"] }, "viewer"),
+      "GET /api/v1/status-pages": () => json({ items: [] }),
+    });
+    renderApp("/incidents/i1");
+    expect(
+      await screen.findByText(/Published on 1 status page you cannot see/),
+    ).toBeInTheDocument();
+  });
+
   it("starts from the template, previews safely and creates it", async () => {
     const mock = mockApi({
       ...routes({ status: "resolved", resolvedAt: "2026-12-04T12:00:00Z" }),
