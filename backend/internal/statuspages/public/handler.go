@@ -893,9 +893,13 @@ type componentView struct {
 	Bars                              []barView
 }
 
+// barView is one day of a component's bar: its tip shows the date, what the day holds (one line
+// per incident, or "No incidents") and the uptime.
 type barView struct {
 	Status statuspages.Status
-	Title  string
+	Date   string
+	Rows   []string
+	Uptime string
 }
 
 type incidentView struct {
@@ -981,14 +985,21 @@ func (h *handler) pageView(r *http.Request, slug string, s statuspages.Snapshot,
 		}
 		cv.Summary = "Last 90 days: " + cv.Uptime + "."
 		for _, d := range c.Days {
-			title := formatDate(d.Date) + ": no data"
+			bar := barView{Status: d.Status, Date: formatDay(d.Date), Rows: d.Notes, Uptime: "No data"}
 			if d.Uptime != nil {
-				title = formatDate(d.Date) + ": " + formatPercent(*d.Uptime) + " uptime"
+				bar.Uptime = formatPercent(*d.Uptime) + " uptime"
 			}
-			if len(d.Notes) > 0 {
-				title += ". " + strings.Join(d.Notes, "; ")
+			if len(bar.Rows) == 0 {
+				switch d.Status {
+				case statuspages.Operational:
+					bar.Rows = []string{"No incidents"}
+				case statuspages.NoData:
+					bar.Rows = []string{"No data"}
+				default:
+					bar.Rows = []string{componentText(d.Status)}
+				}
 			}
-			cv.Bars = append(cv.Bars, barView{Status: d.Status, Title: title})
+			cv.Bars = append(cv.Bars, bar)
 			if d.Status == statuspages.NoData {
 				v.HasNoData = true
 			}
@@ -1037,6 +1048,15 @@ func componentText(s statuspages.Status) string {
 }
 
 func formatTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04") + " UTC" }
+
+// formatDay is the date of a bar's tip: "Thu, Dec 10, 2026".
+func formatDay(d string) string {
+	t, err := time.Parse(time.DateOnly, d)
+	if err != nil {
+		return d
+	}
+	return t.Format("Mon, Jan 2, 2006")
+}
 
 func formatDate(d string) string {
 	t, err := time.Parse(time.DateOnly, d)

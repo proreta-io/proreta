@@ -93,10 +93,14 @@ section > h2 { margin: 0 0 10px; }
 /* A native title waits a second and never shows on touch; the tip appears at once on hover and on tap or focus. */
 .bars li { position: relative; }
 .bars li:focus { outline: none; }
-.bars li::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 10; width: max-content; max-width: min(260px, 70vw); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; line-height: 1.4; white-space: normal; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; }
-.bars li:hover::after, .bars li:focus::after { opacity: 1; visibility: visible; }
-.bars li:nth-child(-n + 12)::after { left: 0; transform: none; }
-.bars li:nth-last-child(-n + 12)::after { left: auto; right: 0; transform: none; }
+.tip { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 10; display: flex; flex-direction: column; gap: 8px; width: max-content; min-width: 150px; max-width: min(300px, 80vw); padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 14px; line-height: 1.35; text-align: left; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); pointer-events: none; opacity: 0; visibility: hidden; }
+.bars li:hover .tip, .bars li:focus .tip { opacity: 1; visibility: visible; }
+.bars li:nth-child(-n + 12) .tip { left: 0; transform: none; }
+.bars li:nth-last-child(-n + 12) .tip { left: auto; right: 0; transform: none; }
+.tip-date { color: var(--muted-foreground); font-size: 13px; }
+.tip-row { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.tip-row .shape { margin-top: 4px; width: 12px; height: 12px; }
+.tip-uptime { color: var(--subtle-foreground); font-size: 12px; }
 .axis { display: flex; justify-content: space-between; gap: 8px; color: var(--subtle-foreground); }
 .axis .uptime { color: var(--muted-foreground); }
 
