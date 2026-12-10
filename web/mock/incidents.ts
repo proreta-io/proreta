@@ -431,7 +431,8 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
           (!query.get("status") || i.status === query.get("status")) &&
           (!query.get("severity") || i.severity === query.get("severity")) &&
           (!query.get("source") || i.source === query.get("source")) &&
-          (query.get("mine") !== "true" || i.createdBy === me() || i.commanderUserId === me()),
+          (query.get("mine") !== "true" || i.createdBy === me() || i.commanderUserId === me()) &&
+          Boolean(i.archivedAt) === (query.get("archived") === "true"),
       )
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
       .map(bare);
@@ -608,6 +609,38 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
           log(i, "acknowledged");
         }
         return { body: i };
+      },
+    ],
+    [
+      "PUT",
+      "/api/v1/incidents/:id/archive",
+      ({ params }) => {
+        const i = find(params.id!);
+        if (!i) return notFound();
+        if (i.status !== "resolved") return problem(409, "invalid-transition", "Not resolved");
+        i.archivedAt = new Date().toISOString();
+        return { body: i };
+      },
+    ],
+    [
+      "DELETE",
+      "/api/v1/incidents/:id/archive",
+      ({ params }) => {
+        const i = find(params.id!);
+        if (!i) return notFound();
+        i.archivedAt = null;
+        return { body: i };
+      },
+    ],
+    [
+      "POST",
+      "/api/v1/incident-archive",
+      () => {
+        const done = incidents.filter(
+          (i) => i.status === "resolved" && !i.archivedAt && visible(i),
+        );
+        for (const i of done) i.archivedAt = new Date().toISOString();
+        return { body: { archived: done.length } };
       },
     ],
     [
@@ -949,6 +982,42 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
             mitigate: { p50Seconds: 2700, p90Seconds: 9000 },
             resolve: { p50Seconds: 5400, p90Seconds: 86_400 },
             recurrence: [{ monitorId: "m-3", incidents: 3 }],
+          },
+        };
+      },
+    ],
+    [
+      "GET",
+      "/api/v1/security-findings/:id",
+      ({ params }) => {
+        const f = findings.find((x) => x.id === params.id);
+        return f ? { body: f } : notFound();
+      },
+    ],
+    [
+      "GET",
+      "/api/v1/security-finding-stats",
+      ({ query }) => {
+        const pid = query.get("projectId");
+        const mine = findings.filter((f) => !pid || f.projectId === pid);
+        const open = mine.filter((f) => ["open", "triaged", "in_progress"].includes(f.status));
+        const today = new Date().toISOString().slice(0, 10);
+        const count = (sev: string) => open.filter((f) => f.severity === sev).length;
+        return {
+          body: {
+            total: mine.length,
+            open: open.length,
+            overdue: open.filter((f) => f.dueOn && f.dueOn < today).length,
+            unassigned: open.filter((f) => !f.assigneeUserId).length,
+            fixedLast30Days: mine.filter((f) => f.status === "fixed").length,
+            openBySeverity: {
+              critical: count("critical"),
+              high: count("high"),
+              medium: count("medium"),
+              low: count("low"),
+              info: count("info"),
+            },
+            oldestOpenSeconds: open.length ? 86400 : null,
           },
         };
       },

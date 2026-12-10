@@ -29,6 +29,49 @@ func (q *Queries) AcknowledgeIncident(ctx context.Context, arg AcknowledgeIncide
 	return err
 }
 
+const archiveResolvedIncidents = `-- name: ArchiveResolvedIncidents :execrows
+UPDATE incidents AS u SET archived_at = now()
+WHERE u.tenant_id = $1 AND u.status = 'resolved' AND u.archived_at IS NULL
+  AND u.id IN (
+    SELECT i.id FROM incidents AS i
+    LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
+    WHERE i.tenant_id = $1
+      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]))
+      AND (i.visibility = 'tenant' OR $4::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $5::uuid))
+      AND ($6::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $6::uuid)
+      AND ($7::uuid IS NULL OR i.monitor_id = $7::uuid)
+  )
+`
+
+type ArchiveResolvedIncidentsParams struct {
+	TenantID    uuid.UUID
+	AllProjects bool
+	ProjectIds  []uuid.UUID
+	OrgOwner    bool
+	UserID      uuid.UUID
+	ProjectID   *uuid.UUID
+	MonitorID   *uuid.UUID
+}
+
+// Archives the resolved, unarchived incidents the actor may see and update, optionally of one
+// project or one monitor.
+func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResolvedIncidentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, archiveResolvedIncidents,
+		arg.TenantID,
+		arg.AllProjects,
+		arg.ProjectIds,
+		arg.OrgOwner,
+		arg.UserID,
+		arg.ProjectID,
+		arg.MonitorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const completeDeadline = `-- name: CompleteDeadline :execrows
 UPDATE incident_deadlines SET done_at = now(), done_by = $1
 WHERE tenant_id = $2 AND id = $3 AND done_at IS NULL
@@ -144,6 +187,82 @@ type DeleteTagsParams struct {
 func (q *Queries) DeleteTags(ctx context.Context, arg DeleteTagsParams) error {
 	_, err := q.db.Exec(ctx, deleteTags, arg.TenantID, arg.IncidentID)
 	return err
+}
+
+const findingStats = `-- name: FindingStats :one
+SELECT count(*)::int AS total,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress'))::int AS open,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.due_on < CURRENT_DATE)::int AS overdue,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.assignee_user_id IS NULL)::int AS unassigned,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'critical')::int AS critical,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'high')::int AS high,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'medium')::int AS medium,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'low')::int AS low,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'info')::int AS info,
+       count(*) FILTER (WHERE f.status = 'fixed' AND f.updated_at >= now() - interval '30 days')::int AS fixed_30d,
+       COALESCE(max(extract(epoch FROM now() - f.created_at)) FILTER (WHERE f.status IN ('open','triaged','in_progress')), -1)::float8 AS oldest_open_seconds
+FROM security_findings AS f
+LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
+WHERE f.tenant_id = $1
+  AND ($2::boolean OR f.project_id = ANY($3::uuid[]))
+  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid
+       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $7::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))))
+  AND ($8::uuid IS NULL OR f.project_id = $8::uuid)
+`
+
+type FindingStatsParams struct {
+	TenantID           uuid.UUID
+	AllProjects        bool
+	ProjectIds         []uuid.UUID
+	SecurityAll        bool
+	SecurityProjectIds []uuid.UUID
+	UserID             uuid.UUID
+	OrgOwner           bool
+	ProjectID          *uuid.UUID
+}
+
+type FindingStatsRow struct {
+	Total             int32
+	Open              int32
+	Overdue           int32
+	Unassigned        int32
+	Critical          int32
+	High              int32
+	Medium            int32
+	Low               int32
+	Info              int32
+	Fixed30d          int32
+	OldestOpenSeconds float64
+}
+
+// The same findings ListFindings returns, counted. Open: open, triaged and in progress.
+func (q *Queries) FindingStats(ctx context.Context, arg FindingStatsParams) (FindingStatsRow, error) {
+	row := q.db.QueryRow(ctx, findingStats,
+		arg.TenantID,
+		arg.AllProjects,
+		arg.ProjectIds,
+		arg.SecurityAll,
+		arg.SecurityProjectIds,
+		arg.UserID,
+		arg.OrgOwner,
+		arg.ProjectID,
+	)
+	var i FindingStatsRow
+	err := row.Scan(
+		&i.Total,
+		&i.Open,
+		&i.Overdue,
+		&i.Unassigned,
+		&i.Critical,
+		&i.High,
+		&i.Medium,
+		&i.Low,
+		&i.Info,
+		&i.Fixed30d,
+		&i.OldestOpenSeconds,
+	)
+	return i, err
 }
 
 const getDeadline = `-- name: GetDeadline :one
@@ -310,7 +429,7 @@ const getIncident = `-- name: GetIncident :one
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version,
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at,
        EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $1::uuid)::boolean AS has_access
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
@@ -351,6 +470,7 @@ type GetIncidentRow struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int32
+	ArchivedAt      *time.Time
 	HasAccess       bool
 }
 
@@ -390,6 +510,7 @@ func (q *Queries) GetIncident(ctx context.Context, arg GetIncidentParams) (GetIn
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.ArchivedAt,
 		&i.HasAccess,
 	)
 	return i, err
@@ -530,7 +651,7 @@ func (q *Queries) IncidentRecurrence(ctx context.Context, arg IncidentRecurrence
 const incidentStats = `-- name: IncidentStats :one
 
 WITH v AS (
-    SELECT i.id, i.tenant_id, i.started_at, i.resolved_at, i.resolve_reason, i.reason, i.created_at, i.monitor_id, i.specula_id, i.opened_late, i.resolved_late, i.source, i.status, i.project_id, i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by, i.detected_at, i.acknowledged_at, i.mitigated_at, i.aware_at, i.visibility, i.updated_at, i.version, COALESCE(i.detected_at, i.started_at) AS t0
+    SELECT i.id, i.tenant_id, i.started_at, i.resolved_at, i.resolve_reason, i.reason, i.created_at, i.monitor_id, i.specula_id, i.opened_late, i.resolved_late, i.source, i.status, i.project_id, i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by, i.detected_at, i.acknowledged_at, i.mitigated_at, i.aware_at, i.visibility, i.updated_at, i.version, i.archived_at, COALESCE(i.detected_at, i.started_at) AS t0
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
@@ -1311,7 +1432,7 @@ const listIncidents = `-- name: ListIncidents :many
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = $1
@@ -1323,25 +1444,27 @@ WHERE i.tenant_id = $1
   AND ($8::text IS NULL OR i.severity = $8::text)
   AND ($9::text IS NULL OR i.source = $9::text)
   AND (NOT $10::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid)
-  AND ($11::timestamptz IS NULL OR (i.started_at, i.id) < ($11::timestamptz, $12::uuid))
+  AND ($11::boolean = (i.archived_at IS NOT NULL))
+  AND ($12::timestamptz IS NULL OR (i.started_at, i.id) < ($12::timestamptz, $13::uuid))
 ORDER BY i.started_at DESC, i.id DESC
-LIMIT $13::int
+LIMIT $14::int
 `
 
 type ListIncidentsParams struct {
-	TenantID    uuid.UUID
-	AllProjects bool
-	ProjectIds  []uuid.UUID
-	OrgOwner    bool
-	UserID      uuid.UUID
-	ProjectID   *uuid.UUID
-	Status      *string
-	Severity    *string
-	Source      *string
-	Mine        bool
-	AfterAt     *time.Time
-	AfterID     *uuid.UUID
-	MaxRows     int32
+	TenantID     uuid.UUID
+	AllProjects  bool
+	ProjectIds   []uuid.UUID
+	OrgOwner     bool
+	UserID       uuid.UUID
+	ProjectID    *uuid.UUID
+	Status       *string
+	Severity     *string
+	Source       *string
+	Mine         bool
+	ArchivedOnly bool
+	AfterAt      *time.Time
+	AfterID      *uuid.UUID
+	MaxRows      int32
 }
 
 type ListIncidentsRow struct {
@@ -1372,6 +1495,7 @@ type ListIncidentsRow struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int32
+	ArchivedAt      *time.Time
 }
 
 func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]ListIncidentsRow, error) {
@@ -1386,6 +1510,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 		arg.Severity,
 		arg.Source,
 		arg.Mine,
+		arg.ArchivedOnly,
 		arg.AfterAt,
 		arg.AfterID,
 		arg.MaxRows,
@@ -1425,6 +1550,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Version,
+			&i.ArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1672,6 +1798,22 @@ type SetCommanderParams struct {
 
 func (q *Queries) SetCommander(ctx context.Context, arg SetCommanderParams) error {
 	_, err := q.db.Exec(ctx, setCommander, arg.CommanderUserID, arg.TenantID, arg.ID)
+	return err
+}
+
+const setIncidentArchived = `-- name: SetIncidentArchived :exec
+UPDATE incidents SET archived_at = CASE WHEN $1::boolean THEN now() ELSE NULL END
+WHERE tenant_id = $2 AND id = $3
+`
+
+type SetIncidentArchivedParams struct {
+	Archive  bool
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetIncidentArchived(ctx context.Context, arg SetIncidentArchivedParams) error {
+	_, err := q.db.Exec(ctx, setIncidentArchived, arg.Archive, arg.TenantID, arg.ID)
 	return err
 }
 

@@ -7,6 +7,7 @@ import {
   getManagedIncident,
   incidentKeys,
   POLL_MS,
+  setIncidentArchived,
   setIncidentCommander,
   setIncidentStatus,
   updateManagedIncident,
@@ -251,6 +252,7 @@ function Header({ ctx }: { ctx: IncidentContext }) {
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={i.severity} />
         <IncidentStatusBadge status={i.status} />
+        {i.archivedAt && <Badge>Archived</Badge>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-caption sm:grid-cols-[auto_1fr_auto_1fr]">
         <dt className="text-muted-foreground">Started</dt>
@@ -330,6 +332,14 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
       refresh();
     },
   });
+  const archive = useMutation({
+    mutationFn: (archived: boolean) => setIncidentArchived(i.id, archived),
+    onSuccess: (incident) => {
+      after(incident);
+      toast(incident.archivedAt ? "Archived" : "Taken out of the archive");
+    },
+    onError: (err) => fail(err, "Could not change the archive."),
+  });
   const statuses = nextStatuses(i).filter(
     (s) => s !== "resolved" || mayResolve(i, userId, canManage),
   );
@@ -351,6 +361,15 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
         <Button variant="ghost" onClick={onEdit}>
           Edit details
         </Button>
+        {resolved && (
+          <Button
+            variant="ghost"
+            busy={archive.isPending}
+            onClick={() => archive.mutate(!i.archivedAt)}
+          >
+            {i.archivedAt ? "Take out of archive" : "Archive"}
+          </Button>
+        )}
       </div>
       {!isAutomatic(i) && !resolved && !statuses.includes("resolved") && (
         <p className="text-caption text-muted-foreground">

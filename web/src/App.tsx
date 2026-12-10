@@ -24,6 +24,7 @@ import StatusPageSettings from "./pages/StatusPage";
 import VerifyEmail from "./pages/VerifyEmail";
 import IncidentDetails from "./pages/incidents/IncidentDetails";
 import Incidents from "./pages/incidents/Incidents";
+import FindingDetails from "./pages/incidents/FindingDetails";
 import SecurityFindings from "./pages/incidents/SecurityFindings";
 import AdminDomains from "./pages/admin/AdminDomains";
 import AdminEmail from "./pages/admin/AdminEmail";
@@ -72,6 +73,7 @@ export default function App() {
               element={<IncidentDetails section="security" />}
             />
             <Route path="/security-findings" element={<SecurityFindings />} />
+            <Route path="/security-findings/:findingId" element={<FindingDetails />} />
           </Route>
           <Route element={<RequirePermission permission="channel.read" />}>
             <Route path="/channels" element={<Channels />} />

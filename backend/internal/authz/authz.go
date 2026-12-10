@@ -430,6 +430,9 @@ var operations = map[string]Permission{
 	"updateincident":           "incident.update",
 	"postincidentevent":        "incident.update",
 	"setincidentstatus":        "incident.update",
+	"archiveincident":          "incident.update",
+	"unarchiveincident":        "incident.update",
+	"archiveresolvedincidents": "incident.update",
 	"acknowledgeincident":      "incident.update",
 	"setincidentcommander":     "incident.update",
 	"linkincidentmonitor":      "incident.update",
@@ -453,10 +456,11 @@ var operations = map[string]Permission{
 	"setpostmortemstatus": "postmortem.write",
 	// The register is read by security.read holders and, per finding, by its reporter and those who
 	// see its incident: the service narrows the list.
-	"listsecurityfindings":  "incident.read",
-	"getsecurityfinding":    "incident.read",
-	"createsecurityfinding": "security.manage",
-	"updatesecurityfinding": "security.manage",
+	"listsecurityfindings":    "incident.read",
+	"getsecurityfindingstats": "incident.read",
+	"getsecurityfinding":      "incident.read",
+	"createsecurityfinding":   "security.manage",
+	"updatesecurityfinding":   "security.manage",
 
 	// The organization itself.
 	"deleteorganization": "organization.delete",

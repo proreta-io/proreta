@@ -8,7 +8,7 @@
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version,
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at,
        EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid)::boolean AS has_access
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
@@ -23,7 +23,7 @@ SELECT i.version FROM incidents AS i WHERE i.tenant_id = @tenant_id AND i.id = @
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = @tenant_id
@@ -35,9 +35,30 @@ WHERE i.tenant_id = @tenant_id
   AND (sqlc.narg(severity)::text IS NULL OR i.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(source)::text IS NULL OR i.source = sqlc.narg(source)::text)
   AND (NOT @mine::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid)
+  AND (@archived_only::boolean = (i.archived_at IS NOT NULL))
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (i.started_at, i.id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::uuid))
 ORDER BY i.started_at DESC, i.id DESC
 LIMIT @max_rows::int;
+
+-- name: SetIncidentArchived :exec
+UPDATE incidents SET archived_at = CASE WHEN @archive::boolean THEN now() ELSE NULL END
+WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: ArchiveResolvedIncidents :execrows
+-- Archives the resolved, unarchived incidents the actor may see and update, optionally of one
+-- project or one monitor.
+UPDATE incidents AS u SET archived_at = now()
+WHERE u.tenant_id = @tenant_id AND u.status = 'resolved' AND u.archived_at IS NULL
+  AND u.id IN (
+    SELECT i.id FROM incidents AS i
+    LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
+    WHERE i.tenant_id = @tenant_id
+      AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]))
+      AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
+      AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid)
+      AND (sqlc.narg(monitor_id)::uuid IS NULL OR i.monitor_id = sqlc.narg(monitor_id)::uuid)
+  );
 
 -- name: NextNumber :one
 -- Race-free per-project sequence: the counter row is locked until the transaction ends.
@@ -271,6 +292,28 @@ WHERE f.tenant_id = @tenant_id
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (f.created_at, f.id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::uuid))
 ORDER BY f.created_at DESC, f.id DESC
 LIMIT @max_rows::int;
+
+-- name: FindingStats :one
+-- The same findings ListFindings returns, counted. Open: open, triaged and in progress.
+SELECT count(*)::int AS total,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress'))::int AS open,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.due_on < CURRENT_DATE)::int AS overdue,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.assignee_user_id IS NULL)::int AS unassigned,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'critical')::int AS critical,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'high')::int AS high,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'medium')::int AS medium,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'low')::int AS low,
+       count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress') AND f.severity = 'info')::int AS info,
+       count(*) FILTER (WHERE f.status = 'fixed' AND f.updated_at >= now() - interval '30 days')::int AS fixed_30d,
+       COALESCE(max(extract(epoch FROM now() - f.created_at)) FILTER (WHERE f.status IN ('open','triaged','in_progress')), -1)::float8 AS oldest_open_seconds
+FROM security_findings AS f
+LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
+WHERE f.tenant_id = @tenant_id
+  AND (@all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
+  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid
+       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))))
+  AND (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id)::uuid);
 
 -- name: CountDeadlines :one
 SELECT count(*)::int FROM incident_deadlines WHERE tenant_id = @tenant_id AND incident_id = @incident_id;

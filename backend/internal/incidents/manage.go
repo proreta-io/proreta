@@ -154,6 +154,8 @@ type Incident struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Version   int
+	// ArchivedAt is set while a resolved incident is in the archive.
+	ArchivedAt *time.Time
 	// Filled by Get only.
 	MonitorIDs []uuid.UUID
 	PageIDs    []uuid.UUID
@@ -174,7 +176,7 @@ func fromRow(r incidentRow) Incident {
 		StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
 		ResolvedAt: r.ResolvedAt, ResolveReason: deref(r.ResolveReason), AwareAt: r.AwareAt, Visibility: r.Visibility,
 		Reason: deref(r.Reason), MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt, Version: int(r.Version),
+		UpdatedAt: r.UpdatedAt, Version: int(r.Version), ArchivedAt: r.ArchivedAt,
 	}
 	if !r.NoProject {
 		p := r.ProjectID
@@ -423,7 +425,9 @@ type ListFilter struct {
 	Source    string
 	// Mine keeps the incidents the actor created or commands.
 	Mine bool
-	Page pagecursor.Page
+	// Archived lists the archive instead of the live incidents.
+	Archived bool
+	Page     pagecursor.Page
 }
 
 // List returns the incidents the actor may see, newest first, and the cursor of the next page.
@@ -433,7 +437,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 	size := pageSize(f.Page)
 	p := incidentsdb.ListIncidentsParams{
 		TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID,
-		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine,
+		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived,
 		MaxRows: int32(size), //nolint:gosec // pageSize caps it at MaxPage+1
 	}
 	if f.Page.After != nil {
@@ -451,7 +455,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 				PublicTitle: r.PublicTitle, Severity: r.Severity, Summary: r.Summary, CommanderUserID: r.CommanderUserID, CreatedBy: r.CreatedBy,
 				StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
 				ResolvedAt: r.ResolvedAt, ResolveReason: r.ResolveReason, AwareAt: r.AwareAt, Visibility: r.Visibility, Reason: r.Reason,
-				MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version,
+				MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version, ArchivedAt: r.ArchivedAt,
 			}))
 		}
 		return nil

@@ -221,6 +221,16 @@ describe("security findings register", () => {
       }),
     "GET /api/v1/projects/p1/incidents": () =>
       json({ items: [incident({ source: "security" })], nextCursor: null }),
+    "GET /api/v1/security-finding-stats": () =>
+      json({
+        total: 9,
+        open: 5,
+        overdue: 2,
+        unassigned: 3,
+        fixedLast30Days: 4,
+        openBySeverity: { critical: 1, high: 2, medium: 1, low: 1, info: 0 },
+        oldestOpenSeconds: 864000,
+      }),
   });
 
   it("has a Security findings menu entry and shows an incident's linked findings", async () => {
@@ -369,6 +379,65 @@ describe("security findings register", () => {
       status: "fixed",
       clear: ["component"],
     });
+  });
+
+  it("shows the figures above the register and due, overdue and age in its rows", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/security-findings": () =>
+        json({
+          items: [finding({ dueOn: "2020-01-01", createdAt: "2020-01-01T00:00:00Z" })],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/security-findings");
+    const strip = await screen.findByRole("region", { name: "Findings at a glance" });
+    expect(within(strip).getByText("Overdue").closest("div")).toHaveTextContent("2");
+    expect(within(strip).getByText("Critical and high").closest("div")).toHaveTextContent("3");
+    expect(within(strip).getByText("Nobody responsible").closest("div")).toHaveTextContent("3");
+    const row = await screen.findByRole("row", { name: /FND-6/ });
+    expect(within(row).getByText("Overdue")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "TLS 1.0 still accepted" })).toHaveAttribute(
+      "href",
+      "/security-findings/sf1",
+    );
+  });
+
+  it("opens a finding in full and edits it from there", async () => {
+    const mock = mockApi({
+      ...register(),
+      "GET /api/v1/security-findings/sf1": () =>
+        json(finding({ description: "Seen on the legacy webhook host.", incidentId: "i1" })),
+      "GET /api/v1/incidents/i1": () => json(incident({ source: "security" })),
+      "PATCH /api/v1/security-findings/sf1": () => json(finding({ status: "fixed" })),
+    });
+    renderApp("/security-findings/sf1");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+      "TLS 1.0 still accepted",
+    );
+    expect(screen.getByText("Seen on the legacy webhook host.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Card payments/ })).toHaveAttribute(
+      "href",
+      "/incidents/i1",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    const form = screen.getByRole("form", { name: "Edit FND-6" });
+    await userEvent.selectOptions(within(form).getByLabelText("Status"), "fixed");
+    await userEvent.click(within(form).getByRole("button", { name: "Save finding" }));
+    expect(await screen.findByText("FND-6 saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf1")).at(-1)!.body).toEqual({
+      version: 2,
+      status: "fixed",
+    });
+  });
+
+  it("says when a finding does not exist", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/security-findings/nope": () => incidentProblem(404, "not-found"),
+    });
+    renderApp("/security-findings/nope");
+    expect(await screen.findByRole("heading", { name: "Finding not found" })).toBeInTheDocument();
   });
 
   it("names the responsible person of a finding and lets it be changed or cleared", async () => {

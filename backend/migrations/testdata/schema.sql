@@ -204,6 +204,7 @@ incidents.26 aware_at timestamp with time zone acl=proreta_api=a/proreta_owner
 incidents.27 visibility text not null default 'tenant'::text acl=proreta_api=a/proreta_owner
 incidents.28 updated_at timestamp with time zone not null default now()
 incidents.29 version integer not null default 1
+incidents.30 archived_at timestamp with time zone
 invitations.1 id uuid not null
 invitations.2 tenant_id uuid not null
 invitations.3 role text not null

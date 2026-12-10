@@ -476,3 +476,35 @@ func findingFrom(r incidentsdb.GetFindingRow) Finding {
 	}
 	return f
 }
+
+// FindingStats counts the findings the actor may read. Open means open, triaged or in progress.
+type FindingStats struct {
+	Total, Open, Overdue, Unassigned, Fixed30d int
+	OpenBySeverity                             map[string]int
+	// OldestOpenSeconds is the age of the oldest open finding, nil when none is open.
+	OldestOpenSeconds *int
+}
+
+// FindingStats returns the counts of the findings ListFindings would return, of one project or all.
+func (m *Manager) FindingStats(ctx context.Context, a Actor, project *uuid.UUID) (FindingStats, error) {
+	if project != nil && !a.Access.Sees(*project) {
+		return FindingStats{}, ErrNotFound
+	}
+	sc, sec := a.Access.ScopeFor("incident.read"), a.Access.ScopeFor("security.read")
+	var out FindingStats
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		r, err := q.FindingStats(ctx, incidentsdb.FindingStatsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs),
+			SecurityAll: sec.All, SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, ProjectID: project})
+		if err != nil {
+			return fmt.Errorf("incidents: finding stats: %w", err)
+		}
+		out = FindingStats{Total: int(r.Total), Open: int(r.Open), Overdue: int(r.Overdue), Unassigned: int(r.Unassigned), Fixed30d: int(r.Fixed30d),
+			OpenBySeverity: map[string]int{"critical": int(r.Critical), "high": int(r.High), "medium": int(r.Medium), "low": int(r.Low), "info": int(r.Info)}}
+		if r.OldestOpenSeconds >= 0 {
+			s := int(r.OldestOpenSeconds)
+			out.OldestOpenSeconds = &s
+		}
+		return nil
+	})
+	return out, err
+}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -263,6 +264,85 @@ func TestIntegrationFindingAssignee(t *testing.T) {
 	list, _, err := f.m.ListFindings(f.ctx, owner, incidents.FindingFilter{})
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list: %+v %v", list, err)
+	}
+}
+
+// The stats count what the register shows: open by severity, overdue, unassigned.
+func TestIntegrationFindingStats(t *testing.T) {
+	f := newMgr(t, "incfindingstats")
+	owner := f.actor(f.owner)
+	past := time.Now().AddDate(0, 0, -3)
+	mk := func(sev, status string, due *time.Time, who *uuid.UUID) {
+		t.Helper()
+		if _, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "F", Severity: sev, Status: status, DueOn: due, AssigneeUserID: who}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("critical", "open", &past, nil)
+	mk("high", "in_progress", nil, &f.member)
+	mk("low", "fixed", nil, nil)
+	mk("low", "false_positive", nil, nil)
+	st, err := f.m.FindingStats(f.ctx, owner, nil)
+	if err != nil || st.Total != 4 || st.Open != 2 || st.Overdue != 1 || st.Unassigned != 1 || st.Fixed30d != 1 ||
+		st.OpenBySeverity["critical"] != 1 || st.OpenBySeverity["high"] != 1 || st.OpenBySeverity["low"] != 0 || st.OldestOpenSeconds == nil {
+		t.Fatalf("stats: %+v %v", st, err)
+	}
+	if _, err := f.m.FindingStats(f.ctx, owner, &f.project); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Only a resolved incident can be archived; the archive leaves the default list and is listed on
+// its own, and the bulk form archives the resolved ones the actor may update.
+func TestIntegrationIncidentArchive(t *testing.T) {
+	f := newMgr(t, "incarchive")
+	owner := f.actor(f.owner)
+	live := f.create(f.member, incidents.CreateInput{Title: "Live"})
+	done := f.create(f.member, incidents.CreateInput{Title: "Done"})
+	later := f.create(f.member, incidents.CreateInput{Title: "Later"})
+	resolve := func(id uuid.UUID) {
+		t.Helper()
+		if _, _, err := f.m.SetStatus(f.ctx, f.actor(f.member), id, incidents.StatusInput{Status: incidents.StatusResolved, Body: "fixed"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	titles := func(archived bool) []string {
+		t.Helper()
+		list, _, err := f.m.List(f.ctx, owner, incidents.ListFilter{Archived: archived})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, i := range list {
+			out = append(out, i.Title)
+		}
+		return out
+	}
+	if _, err := f.m.Archive(f.ctx, owner, live.ID, true); !errors.Is(err, incidents.ErrInvalidTransition) {
+		t.Fatalf("archived a live incident: %v", err)
+	}
+	resolve(done.ID)
+	resolve(later.ID)
+	got, err := f.m.Archive(f.ctx, owner, done.ID, true)
+	if err != nil || got.ArchivedAt == nil {
+		t.Fatalf("archive: %+v %v", got, err)
+	}
+	if l, a := titles(false), titles(true); len(l) != 2 || len(a) != 1 || a[0] != "Done" {
+		t.Fatalf("lists: %v / %v", l, a)
+	}
+	n, err := f.m.ArchiveResolved(f.ctx, owner, nil, nil)
+	if err != nil || n != 1 {
+		t.Fatalf("bulk: %d %v", n, err)
+	}
+	if l, a := titles(false), titles(true); len(l) != 1 || l[0] != "Live" || len(a) != 2 {
+		t.Fatalf("after bulk: %v / %v", l, a)
+	}
+	back, err := f.m.Archive(f.ctx, owner, done.ID, false)
+	if err != nil || back.ArchivedAt != nil || len(titles(false)) != 2 {
+		t.Fatalf("unarchive: %+v %v", back, err)
+	}
+	if _, err := f.m.Archive(f.ctx, f.actor(f.viewer), done.ID, true); err == nil {
+		t.Fatal("a viewer archived an incident")
 	}
 }
 

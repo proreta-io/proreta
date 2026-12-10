@@ -1,8 +1,15 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { errorMeta } from "../../api/client";
 import {
+  archiveResolvedIncidents,
   getIncidentStats,
   incidentKeys,
   listManagedIncidents,
@@ -19,6 +26,7 @@ import {
   Button,
   buttonClass,
   Checkbox,
+  ConfirmDialog,
   ErrorState,
   Metric,
   MetricStrip,
@@ -29,6 +37,7 @@ import {
   Th,
   Tr,
 } from "../../components/ui";
+import { useToast } from "../../components/Toasts";
 import { formatAgo, formatDuration } from "../../lib/format";
 import {
   incidentErrorMessage,
@@ -76,6 +85,21 @@ function IncidentList() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<IncidentFilter>({});
   const [creating, setCreating] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const clear = useMutation({
+    mutationFn: () => archiveResolvedIncidents(projectId ? { projectId } : {}),
+    onSuccess: ({ archived }) => {
+      setClearing(false);
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      toast(archived === 1 ? "1 incident archived" : `${archived} incidents archived`);
+    },
+    onError: (err) => {
+      setClearing(false);
+      toast(incidentErrorMessage(err), "error");
+    },
+  });
   const people = usePeople(projectId ?? null);
 
   const list = useInfiniteQuery({
@@ -189,6 +213,25 @@ function IncidentList() {
             </option>
           ))}
         </Select>
+        <Select
+          aria-label="View"
+          value={filter.archived ? "archive" : "live"}
+          onChange={(e) =>
+            setFilter((f) => ({ ...f, archived: e.target.value === "archive" || undefined }))
+          }
+          className="max-sm:w-full sm:w-40"
+        >
+          <option value="live">Live incidents</option>
+          <option value="archive">Archive</option>
+        </Select>
+        {!filter.archived &&
+          (projectId
+            ? can.inProject(projectId, "incident.update")
+            : can.anywhere("incident.update")) && (
+            <Button variant="ghost" size="small" onClick={() => setClearing(true)}>
+              Archive resolved
+            </Button>
+          )}
         <Checkbox
           label="Mine"
           description="Opened or led by me"
@@ -196,6 +239,23 @@ function IncidentList() {
           onChange={(e) => setFilter((f) => ({ ...f, mine: e.target.checked || undefined }))}
         />
       </div>
+
+      {clearing && (
+        <ConfirmDialog
+          title="Archive every resolved incident?"
+          confirmLabel="Archive"
+          confirmVariant="primary"
+          busy={clear.isPending}
+          onConfirm={() => clear.mutate()}
+          onCancel={() => setClearing(false)}
+        >
+          <p>
+            Every resolved incident {projectName ? `of ${projectName}` : "you may update"} moves to
+            the archive. Nothing is deleted: open the archive to read them, and take one out of it
+            from its page. Status pages are not changed.
+          </p>
+        </ConfirmDialog>
+      )}
 
       {list.isPending ? (
         <div aria-busy="true" className="flex flex-col gap-2">

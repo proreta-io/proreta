@@ -6,6 +6,7 @@ import {
   createSecurityFinding,
   incidentKeys,
   listManagedIncidents,
+  getSecurityFindingStats,
   listSecurityFindings,
   updateSecurityFinding,
   type SecurityFinding,
@@ -24,7 +25,10 @@ import {
   Field,
   Input,
   Loading,
+  Metric,
+  MetricStrip,
   Select,
+  Skeleton,
   Table,
   Td,
   Textarea,
@@ -39,11 +43,14 @@ import {
   incidentRef,
   incidentTitle,
   isConflict,
+  isFindingOverdue,
   isFeatureUnavailable,
   validateCvss,
 } from "../../lib/incidents";
 import { usePermissions } from "../../lib/permissions";
 import { useProjectScope } from "../../lib/useProjectScope";
+import { formatAgo } from "../../lib/format";
+import { useNow } from "../../lib/useNow";
 import { FeatureUnavailable, useIncidentFeature, usePeople } from "./shared";
 
 export default function SecurityFindings() {
@@ -52,7 +59,7 @@ export default function SecurityFindings() {
 
 const severityLabel = (s: SecurityFindingSeverity) => s[0]!.toUpperCase() + s.slice(1);
 
-function FindingSeverity({ severity }: { severity: SecurityFindingSeverity }) {
+export function FindingSeverity({ severity }: { severity: SecurityFindingSeverity }) {
   if (severity === "critical")
     return (
       <Badge tone="danger" icon={<TriangleShape size="small" />}>
@@ -75,6 +82,7 @@ function Register() {
   const [editing, setEditing] = useState<SecurityFinding | "new" | null>(null);
   const projectId = scope.projectId;
   const people = usePeople(projectId ?? null);
+  const now = useNow(60_000);
   const findings = useInfiniteQuery({
     queryKey: incidentKeys.findings(projectId, status),
     queryFn: ({ pageParam }) => listSecurityFindings(projectId, status || undefined, pageParam),
@@ -117,6 +125,7 @@ function Register() {
           onDone={() => setEditing(null)}
         />
       )}
+      <Stats projectId={projectId} />
       <div className="flex flex-wrap items-center gap-3">
         <Select
           aria-label="Status"
@@ -160,6 +169,8 @@ function Register() {
                 <Th>Severity</Th>
                 <Th className="max-sm:hidden">CVSS</Th>
                 <Th className="max-md:hidden">Responsible</Th>
+                <Th className="max-lg:hidden">Due</Th>
+                <Th className="max-lg:hidden">Found</Th>
                 <Th>Status</Th>
                 {canManage && (
                   <Th>
@@ -177,13 +188,17 @@ function Register() {
                         <span className="font-mono text-mono text-muted-foreground">
                           FND-{f.number}
                         </span>
-                        <span className="font-medium [overflow-wrap:anywhere]">{f.title}</span>
+                        <Link
+                          to={`/security-findings/${f.id}`}
+                          className="font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline"
+                        >
+                          {f.title}
+                        </Link>
                       </span>
                       <span className="text-caption text-muted-foreground">
                         {[
                           !projectId && projectName(f.projectId),
                           f.component,
-                          f.dueOn && `due ${f.dueOn}`,
                           f.reportedBy && `reported by ${f.reportedBy}`,
                         ]
                           .filter(Boolean)
@@ -220,6 +235,19 @@ function Register() {
                     ) : (
                       <span className="text-subtle-foreground">—</span>
                     )}
+                  </Td>
+                  <Td className="text-caption max-lg:hidden">
+                    {f.dueOn ? (
+                      <span className="flex flex-col items-start gap-1">
+                        <time dateTime={f.dueOn}>{f.dueOn}</time>
+                        {isFindingOverdue(f, now) && <Badge tone="danger">Overdue</Badge>}
+                      </span>
+                    ) : (
+                      <span className="text-subtle-foreground">—</span>
+                    )}
+                  </Td>
+                  <Td className="text-caption whitespace-nowrap max-lg:hidden">
+                    {formatAgo(f.createdAt, now)}
                   </Td>
                   <Td className="text-caption">{FINDING_STATUS_LABELS[f.status]}</Td>
                   {canManage && (
@@ -321,7 +349,7 @@ export function findingUpdate(f: SecurityFinding, v: Values): SecurityFindingUpd
   return body;
 }
 
-function FindingForm({
+export function FindingForm({
   finding,
   projectId,
   onDone,
@@ -602,5 +630,47 @@ function FindingForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function Stats({ projectId }: { projectId: string | undefined }) {
+  const stats = useQuery({
+    queryKey: incidentKeys.findingStats(projectId),
+    queryFn: () => getSecurityFindingStats(projectId),
+  });
+  if (stats.isPending) {
+    return (
+      <div aria-busy="true">
+        <Skeleton className="h-16" />
+        <span className="sr-only">Loading the finding figures…</span>
+      </div>
+    );
+  }
+  if (stats.isError) return null;
+  const s = stats.data;
+  const bySeverity = FINDING_SEVERITIES.map(
+    (v) => `${v[0]!.toUpperCase()}${s.openBySeverity[v]}`,
+  ).join(" · ");
+  const urgent = s.openBySeverity.critical + s.openBySeverity.high;
+  return (
+    <section aria-label="Findings at a glance">
+      <MetricStrip>
+        <Metric label="Open" value={s.open} note={`${s.total} recorded · ${bySeverity}`} />
+        <Metric
+          label="Critical and high"
+          value={urgent}
+          note="Open findings"
+          tone={urgent > 0 ? "warning" : "default"}
+        />
+        <Metric
+          label="Overdue"
+          value={s.overdue}
+          note="Past their due day"
+          tone={s.overdue > 0 ? "warning" : "default"}
+        />
+        <Metric label="Nobody responsible" value={s.unassigned} note="Open, not assigned" />
+        <Metric label="Fixed" value={s.fixedLast30Days} note="Last 30 days" />
+      </MetricStrip>
+    </section>
   );
 }

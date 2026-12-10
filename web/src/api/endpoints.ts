@@ -1000,6 +1000,8 @@ export interface IncidentFilter {
   severity?: IncidentSeverity;
   source?: IncidentSource;
   mine?: boolean;
+  /** The archive instead of the live incidents. */
+  archived?: boolean;
 }
 
 export const incidentKeys = {
@@ -1018,6 +1020,9 @@ export const incidentKeys = {
   findings: (projectId: string | undefined, status: string) =>
     ["security-findings", projectId ?? "all", status] as const,
   findingsAll: ["security-findings"] as const,
+  finding: (id: string) => ["security-findings", "one", id] as const,
+  findingStats: (projectId: string | undefined) =>
+    ["security-findings", "stats", projectId ?? "all"] as const,
   // Under findingsAll, so a saved finding refreshes the incident's list too.
   incidentFindings: (id: string) => ["security-findings", "incident", id] as const,
 };
@@ -1027,6 +1032,7 @@ const incidentQuery = (filter: IncidentFilter, cursor?: string) => ({
   ...(filter.severity ? { severity: filter.severity } : {}),
   ...(filter.source ? { source: filter.source } : {}),
   ...(filter.mine ? { mine: true } : {}),
+  ...(filter.archived ? { archived: true } : {}),
   ...(cursor ? { cursor } : {}),
 });
 
@@ -1050,6 +1056,18 @@ export const createManagedIncident = (projectId: string, body: ManagedIncidentCr
   );
 
 const incidentPath = (incidentId: string) => ({ params: { path: { incidentId } } });
+
+/** Moves a resolved incident to the archive, or back. */
+export const setIncidentArchived = (incidentId: string, archived: boolean) =>
+  unwrap(
+    archived
+      ? client.PUT("/api/v1/incidents/{incidentId}/archive", incidentPath(incidentId))
+      : client.DELETE("/api/v1/incidents/{incidentId}/archive", incidentPath(incidentId)),
+  );
+
+/** Archives the resolved incidents of a project or of every project the user may update. */
+export const archiveResolvedIncidents = (body: { projectId?: string; monitorId?: string }) =>
+  unwrap(client.POST("/api/v1/incident-archive", { body }));
 
 export const getManagedIncident = (incidentId: string) =>
   unwrap(client.GET("/api/v1/incidents/{incidentId}", incidentPath(incidentId)));
@@ -1234,6 +1252,16 @@ export const listSecurityFindings = (
           ...(cursor ? { cursor } : {}),
         },
       },
+    }),
+  );
+
+export const getSecurityFinding = (findingId: string) =>
+  unwrap(client.GET("/api/v1/security-findings/{findingId}", { params: { path: { findingId } } }));
+
+export const getSecurityFindingStats = (projectId: string | undefined) =>
+  unwrap(
+    client.GET("/api/v1/security-finding-stats", {
+      params: { query: projectId ? { projectId } : {} },
     }),
   );
 

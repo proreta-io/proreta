@@ -135,6 +135,34 @@ describe("incidents list", () => {
     expect(await screen.findByRole("row", { name: /Card payments/ })).toBeInTheDocument();
   });
 
+  it("lists the archive on its own and archives the resolved incidents after a confirmation", async () => {
+    let archivedCalls = 0;
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([incident()]),
+      "POST /api/v1/incident-archive": () => {
+        archivedCalls++;
+        return json({ archived: 3 });
+      },
+    });
+    renderApp("/incidents");
+    await screen.findByRole("row", { name: /Card payments/ });
+    await userEvent.click(screen.getByRole("button", { name: "Archive resolved" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Archive" }),
+    );
+    expect(await screen.findByText("3 incidents archived")).toBeInTheDocument();
+    expect(archivedCalls).toBe(1);
+
+    await userEvent.selectOptions(screen.getByLabelText("View"), "archive");
+    await waitFor(async () =>
+      expect(
+        (await sent(mock, "GET", "/api/v1/incidents")).at(-1)!.url.searchParams.get("archived"),
+      ).toBe("true"),
+    );
+    expect(screen.queryByRole("button", { name: "Archive resolved" })).not.toBeInTheDocument();
+  });
+
   it("shows an error with a retry and a failing figures strip on its own", async () => {
     let fail = true;
     mockApi({

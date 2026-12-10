@@ -134,6 +134,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `GetHealth` | `GET /api/v1/health` | `public` |
 | `PingHeartbeat` | `GET /api/v1/heartbeat/{token}` | `public` |
 | `PingHeartbeatPost` | `POST /api/v1/heartbeat/{token}` | `public` |
+| `ArchiveResolvedIncidents` | `POST /api/v1/incident-archive` | `incident.update` |
 | `GetIncidentStats` | `GET /api/v1/incident-stats` | `incident.read` |
 | `ListIncidents` | `GET /api/v1/incidents` | `incident.read` |
 | `GetIncident` | `GET /api/v1/incidents/{incidentId}` | `incident.read` |
@@ -142,6 +143,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `RevokeIncidentAccess` | `DELETE /api/v1/incidents/{incidentId}/access/{userId}` | `incident.manage` |
 | `GrantIncidentAccess` | `PUT /api/v1/incidents/{incidentId}/access/{userId}` | `incident.manage` |
 | `AcknowledgeIncident` | `POST /api/v1/incidents/{incidentId}/acknowledge` | `incident.update` |
+| `UnarchiveIncident` | `DELETE /api/v1/incidents/{incidentId}/archive` | `incident.update` |
+| `ArchiveIncident` | `PUT /api/v1/incidents/{incidentId}/archive` | `incident.update` |
 | `SetIncidentCommander` | `PUT /api/v1/incidents/{incidentId}/commander` | `incident.update` |
 | `ListIncidentDeadlines` | `GET /api/v1/incidents/{incidentId}/deadlines` | `incident.read` |
 | `AddIncidentDeadline` | `POST /api/v1/incidents/{incidentId}/deadlines` | `incident.update` |
@@ -199,6 +202,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `RemoveProjectMember` | `DELETE /api/v1/projects/{projectId}/members/{userId}` | `project.members.manage` |
 | `PutProjectMember` | `PUT /api/v1/projects/{projectId}/members/{userId}` | `project.members.manage` |
 | `GetPublicConfig` | `GET /api/v1/public/config` | `public` |
+| `GetSecurityFindingStats` | `GET /api/v1/security-finding-stats` | `incident.read` |
 | `ListSecurityFindings` | `GET /api/v1/security-findings` | `incident.read` |
 | `CreateSecurityFinding` | `POST /api/v1/security-findings` | `security.manage` |
 | `GetSecurityFinding` | `GET /api/v1/security-findings/{findingId}` | `incident.read` |

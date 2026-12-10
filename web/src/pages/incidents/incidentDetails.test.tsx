@@ -35,6 +35,29 @@ const detail = (inc: Partial<ManagedIncident> = {}, role = "owner") => ({
 const heading = () => screen.findByRole("heading", { level: 1 });
 
 describe("incident details", () => {
+  it("archives a resolved incident and takes it out again, and offers neither while it is open", async () => {
+    const mock = mockApi({
+      ...detail({ status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" }),
+      "PUT /api/v1/incidents/i1/archive": () =>
+        json(incident({ status: "resolved", archivedAt: "2026-12-05T00:00:00Z" })),
+      "DELETE /api/v1/incidents/i1/archive": () => json(incident({ status: "resolved" })),
+    });
+    renderApp("/incidents/i1");
+    await heading();
+    await userEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    expect(await screen.findByRole("button", { name: "Take out of archive" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Take out of archive" }));
+    expect(await screen.findByText("Taken out of the archive")).toBeInTheDocument();
+    expect(await sent(mock, "PUT", "/api/v1/incidents/i1/archive")).toHaveLength(1);
+  });
+
+  it("does not offer the archive for an open incident", async () => {
+    mockApi(detail());
+    renderApp("/incidents/i1");
+    await heading();
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+  });
+
   it("shows the header, the timeline, follow-ups, monitors and tags", async () => {
     mockApi(detail({ commanderUserId: "u2" }));
     renderApp("/incidents/i1");

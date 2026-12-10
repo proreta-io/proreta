@@ -5109,7 +5109,8 @@ paths:
         is listed only for its creator, its commander, the people on its access list and the
         organization owners. `projectId` limits the list to one project (404 when the caller does
         not see it); `status`, `severity` and `source` keep the matching incidents and `mine` those
-        the caller created or commands.
+        the caller created or commands. Archived incidents are left out unless `archived` is true,
+        which lists only them.
 
         The list is paged: at most `limit` items (default and maximum 100) and `nextCursor`, the
         `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
@@ -5122,6 +5123,7 @@ paths:
         - $ref: "#/components/parameters/IncidentSeverityFilter"
         - $ref: "#/components/parameters/IncidentSourceFilter"
         - $ref: "#/components/parameters/IncidentMineFilter"
+        - $ref: "#/components/parameters/IncidentArchivedFilter"
         - $ref: "#/components/parameters/IncidentPageLimit"
         - $ref: "#/components/parameters/PageCursor"
       responses:
@@ -5157,6 +5159,7 @@ paths:
         - $ref: "#/components/parameters/IncidentSeverityFilter"
         - $ref: "#/components/parameters/IncidentSourceFilter"
         - $ref: "#/components/parameters/IncidentMineFilter"
+        - $ref: "#/components/parameters/IncidentArchivedFilter"
         - $ref: "#/components/parameters/IncidentPageLimit"
         - $ref: "#/components/parameters/PageCursor"
       responses:
@@ -5495,6 +5498,118 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    put:
+      operationId: archiveIncident
+      x-experimental: true
+      summary: Move a resolved incident to the archive
+      description: |
+        Needs `incident.update`. Only a resolved incident can be archived (409
+        `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
+        nothing. The archive only hides the incident from the default list.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unarchiveIncident
+      x-experimental: true
+      summary: Take an incident out of the archive
+      description: Needs `incident.update`. Taking a live incident out of the archive changes nothing.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incident-archive:
+    post:
+      operationId: archiveResolvedIncidents
+      x-experimental: true
+      summary: Archive the resolved incidents of a project or monitor
+      description: |
+        Archives every resolved incident the caller may see and update (`incident.update`), of
+        one project (`projectId`; 404 when the caller may not update incidents there) and/or one
+        monitor (`monitorId`), or of every project the caller may update. Use it to clear the
+        history of a flapping monitor.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                monitorId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: How many incidents were archived
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [archived]
+                properties:
+                  archived:
+                    type: integer
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6309,6 +6424,33 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/security-finding-stats:
+    get:
+      operationId: getSecurityFindingStats
+      x-experimental: true
+      summary: Counts of the security findings
+      description: |
+        Counts the findings `listSecurityFindings` returns for the caller, of one project
+        (`projectId`; 404 when the caller does not see it) or of every project. Open means
+        `open`, `triaged` or `in_progress`.
+      tags: [incidents]
+      parameters:
+        - $ref: "#/components/parameters/ProjectFilter"
+      responses:
+        "200":
+          description: The counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityFindingStats"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/security-findings/{findingId}:
     parameters:
       - $ref: "#/components/parameters/SecurityFindingId"
@@ -6629,6 +6771,13 @@ components:
       description: Only incidents of this source
       schema:
         $ref: "#/components/schemas/IncidentSource"
+    IncidentArchivedFilter:
+      name: archived
+      in: query
+      required: false
+      description: true lists the archive (archived incidents only); the default lists the others
+      schema:
+        type: boolean
     IncidentMineFilter:
       name: mine
       in: query
@@ -9890,6 +10039,11 @@ components:
       required: [id, source, status, projectId, number, numberKind, title, publicTitle, severity, summary, commanderUserId, createdBy, startedAt, detectedAt,
         acknowledgedAt, mitigatedAt, resolvedAt, resolveReason, awareAt, visibility, reason, monitorId, speculaId, createdAt, updatedAt, version]
       properties:
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the resolved incident was archived; null while it is live
         id:
           type: string
           format: uuid
@@ -10569,6 +10723,38 @@ components:
     SecurityFindingStatus:
       type: string
       enum: [open, triaged, in_progress, fixed, accepted, false_positive]
+    SecurityFindingStats:
+      type: object
+      additionalProperties: false
+      required: [total, open, overdue, unassigned, fixedLast30Days, openBySeverity, oldestOpenSeconds]
+      properties:
+        total:
+          type: integer
+        open:
+          type: integer
+          description: Findings that are open, triaged or in progress
+        overdue:
+          type: integer
+          description: Open findings whose due day has passed
+        unassigned:
+          type: integer
+          description: Open findings with no responsible person
+        fixedLast30Days:
+          type: integer
+        openBySeverity:
+          type: object
+          additionalProperties: false
+          required: [critical, high, medium, low, info]
+          properties:
+            critical: {type: integer}
+            high: {type: integer}
+            medium: {type: integer}
+            low: {type: integer}
+            info: {type: integer}
+        oldestOpenSeconds:
+          type: integer
+          nullable: true
+          description: Age of the oldest open finding; null when none is open
     SecurityFinding:
       type: object
       additionalProperties: false

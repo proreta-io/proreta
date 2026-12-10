@@ -48,7 +48,7 @@ func (s *server) seeProject(ctx context.Context, id *uuid.UUID) error {
 }
 
 func (s *server) listIncidents(ctx context.Context, project *uuid.UUID, status *gen.IncidentStatus, severity *gen.IncidentSeverity,
-	source *gen.IncidentSource, mine *bool, limit *int, cursor *string) (gen.ManagedIncidentList, error) {
+	source *gen.IncidentSource, mine, archived *bool, limit *int, cursor *string) (gen.ManagedIncidentList, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
 		return gen.ManagedIncidentList{}, err
@@ -60,7 +60,7 @@ func (s *server) listIncidents(ctx context.Context, project *uuid.UUID, status *
 	if err != nil {
 		return gen.ManagedIncidentList{}, err
 	}
-	f := incidents.ListFilter{ProjectID: project, Mine: mine != nil && *mine, Page: page}
+	f := incidents.ListFilter{ProjectID: project, Mine: mine != nil && *mine, Archived: archived != nil && *archived, Page: page}
 	if status != nil {
 		f.Status = string(*status)
 	}
@@ -83,7 +83,7 @@ func (s *server) listIncidents(ctx context.Context, project *uuid.UUID, status *
 
 func (s *server) ListIncidents(ctx context.Context, req gen.ListIncidentsRequestObject) (gen.ListIncidentsResponseObject, error) {
 	p := req.Params
-	out, err := s.listIncidents(ctx, p.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Limit, p.Cursor)
+	out, err := s.listIncidents(ctx, p.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Archived, p.Limit, p.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +92,47 @@ func (s *server) ListIncidents(ctx context.Context, req gen.ListIncidentsRequest
 
 func (s *server) ListProjectIncidents(ctx context.Context, req gen.ListProjectIncidentsRequestObject) (gen.ListProjectIncidentsResponseObject, error) {
 	p := req.Params
-	out, err := s.listIncidents(ctx, &req.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Limit, p.Cursor)
+	out, err := s.listIncidents(ctx, &req.ProjectId, p.Status, p.Severity, p.Source, p.Mine, p.Archived, p.Limit, p.Cursor)
 	if err != nil {
 		return nil, err
 	}
 	return gen.ListProjectIncidents200JSONResponse(out), nil
+}
+
+func (s *server) ArchiveIncident(ctx context.Context, req gen.ArchiveIncidentRequestObject) (gen.ArchiveIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.Archive(ctx, a, req.IncidentId, true)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ArchiveIncident200JSONResponse(toManagedIncident(out, true)), nil
+}
+
+func (s *server) UnarchiveIncident(ctx context.Context, req gen.UnarchiveIncidentRequestObject) (gen.UnarchiveIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.Archive(ctx, a, req.IncidentId, false)
+	if err != nil {
+		return nil, err
+	}
+	return gen.UnarchiveIncident200JSONResponse(toManagedIncident(out, true)), nil
+}
+
+func (s *server) ArchiveResolvedIncidents(ctx context.Context, req gen.ArchiveResolvedIncidentsRequestObject) (gen.ArchiveResolvedIncidentsResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n, err := s.incidents.ArchiveResolved(ctx, a, req.Body.ProjectId, req.Body.MonitorId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ArchiveResolvedIncidents200JSONResponse{Archived: n}, nil
 }
 
 func (s *server) CreateIncident(ctx context.Context, req gen.CreateIncidentRequestObject) (gen.CreateIncidentResponseObject, error) {
@@ -559,6 +595,23 @@ func (s *server) ListSecurityFindings(ctx context.Context, req gen.ListSecurityF
 	return gen.ListSecurityFindings200JSONResponse{Items: items, NextCursor: nextCursor(next)}, nil
 }
 
+func (s *server) GetSecurityFindingStats(ctx context.Context, req gen.GetSecurityFindingStatsRequestObject) (gen.GetSecurityFindingStatsResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.incidents.FindingStats(ctx, a, req.Params.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+	b := st.OpenBySeverity
+	out := gen.GetSecurityFindingStats200JSONResponse{Total: st.Total, Open: st.Open, Overdue: st.Overdue, Unassigned: st.Unassigned,
+		FixedLast30Days: st.Fixed30d, OldestOpenSeconds: st.OldestOpenSeconds}
+	out.OpenBySeverity.Critical, out.OpenBySeverity.High, out.OpenBySeverity.Medium = b["critical"], b["high"], b["medium"]
+	out.OpenBySeverity.Low, out.OpenBySeverity.Info = b["low"], b["info"]
+	return out, nil
+}
+
 func (s *server) CreateSecurityFinding(ctx context.Context, req gen.CreateSecurityFindingRequestObject) (gen.CreateSecurityFindingResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
@@ -657,7 +710,7 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 		Number: in.Number, Title: in.Title, PublicTitle: nonEmpty(in.PublicTitle), Summary: in.Summary, CommanderUserId: in.CommanderUserID,
 		CreatedBy: in.CreatedBy, StartedAt: in.StartedAt, DetectedAt: in.DetectedAt, AcknowledgedAt: in.AcknowledgedAt, MitigatedAt: in.MitigatedAt,
 		ResolvedAt: in.ResolvedAt, ResolveReason: nonEmpty(in.ResolveReason), AwareAt: in.AwareAt, Visibility: gen.IncidentVisibility(in.Visibility),
-		Reason: nonEmpty(in.Reason), MonitorId: in.MonitorID, SpeculaId: in.SpeculaID, CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt, Version: in.Version}
+		Reason: nonEmpty(in.Reason), MonitorId: in.MonitorID, SpeculaId: in.SpeculaID, CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt, Version: in.Version, ArchivedAt: in.ArchivedAt}
 	if in.Number != nil {
 		kind := gen.ManagedIncidentNumberKind(in.NumberKind)
 		out.NumberKind = &kind

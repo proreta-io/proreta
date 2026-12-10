@@ -2887,7 +2887,8 @@ export interface paths {
      *     is listed only for its creator, its commander, the people on its access list and the
      *     organization owners. `projectId` limits the list to one project (404 when the caller does
      *     not see it); `status`, `severity` and `source` keep the matching incidents and `mine` those
-     *     the caller created or commands.
+     *     the caller created or commands. Archived incidents are left out unless `archived` is true,
+     *     which lists only them.
      *
      *     The list is paged: at most `limit` items (default and maximum 100) and `nextCursor`, the
      *     `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
@@ -3084,6 +3085,58 @@ export interface paths {
      *     that is already acknowledged or resolved is returned unchanged.
      */
     post: operations["acknowledgeIncident"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Move a resolved incident to the archive
+     * @description Needs `incident.update`. Only a resolved incident can be archived (409
+     *     `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
+     *     nothing. The archive only hides the incident from the default list.
+     */
+    put: operations["archiveIncident"];
+    post?: never;
+    /**
+     * Take an incident out of the archive
+     * @description Needs `incident.update`. Taking a live incident out of the archive changes nothing.
+     */
+    delete: operations["unarchiveIncident"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incident-archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Archive the resolved incidents of a project or monitor
+     * @description Archives every resolved incident the caller may see and update (`incident.update`), of
+     *     one project (`projectId`; 404 when the caller may not update incidents there) and/or one
+     *     monitor (`monitorId`), or of every project the caller may update. Use it to clear the
+     *     history of a flapping monitor.
+     */
+    post: operations["archiveResolvedIncidents"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3507,6 +3560,28 @@ export interface paths {
      *     A linked incident must be one of the project the caller may see (422 on `incidentId`).
      */
     post: operations["createSecurityFinding"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/security-finding-stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Counts of the security findings
+     * @description Counts the findings `listSecurityFindings` returns for the caller, of one project
+     *     (`projectId`; 404 when the caller does not see it) or of every project. Open means
+     *     `open`, `triaged` or `in_progress`.
+     */
+    get: operations["getSecurityFindingStats"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -5448,6 +5523,11 @@ export interface components {
      *     on one incident and left out of lists.
      */
     ManagedIncident: {
+      /**
+       * Format: date-time
+       * @description When the resolved incident was archived; null while it is live
+       */
+      archivedAt?: string | null;
       /** Format: uuid */
       id: string;
       source: components["schemas"]["IncidentSource"];
@@ -5826,6 +5906,25 @@ export interface components {
     /** @enum {string} */
     SecurityFindingStatus:
       "open" | "triaged" | "in_progress" | "fixed" | "accepted" | "false_positive";
+    SecurityFindingStats: {
+      total: number;
+      /** @description Findings that are open, triaged or in progress */
+      open: number;
+      /** @description Open findings whose due day has passed */
+      overdue: number;
+      /** @description Open findings with no responsible person */
+      unassigned: number;
+      fixedLast30Days: number;
+      openBySeverity: {
+        critical: number;
+        high: number;
+        medium: number;
+        low: number;
+        info: number;
+      };
+      /** @description Age of the oldest open finding; null when none is open */
+      oldestOpenSeconds: number | null;
+    };
     SecurityFinding: {
       /** Format: uuid */
       id: string;
@@ -6181,6 +6280,8 @@ export interface components {
     IncidentSeverityFilter: components["schemas"]["IncidentSeverity"];
     /** @description Only incidents of this source */
     IncidentSourceFilter: components["schemas"]["IncidentSource"];
+    /** @description true lists the archive (archived incidents only); the default lists the others */
+    IncidentArchivedFilter: boolean;
     /** @description Only the incidents the caller created or commands */
     IncidentMineFilter: boolean;
   };
@@ -10505,6 +10606,8 @@ export interface operations {
         source?: components["parameters"]["IncidentSourceFilter"];
         /** @description Only the incidents the caller created or commands */
         mine?: components["parameters"]["IncidentMineFilter"];
+        /** @description true lists the archive (archived incidents only); the default lists the others */
+        archived?: components["parameters"]["IncidentArchivedFilter"];
         /** @description Page size of a cursor-paged incident list */
         limit?: components["parameters"]["IncidentPageLimit"];
         /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
@@ -10543,6 +10646,8 @@ export interface operations {
         source?: components["parameters"]["IncidentSourceFilter"];
         /** @description Only the incidents the caller created or commands */
         mine?: components["parameters"]["IncidentMineFilter"];
+        /** @description true lists the archive (archived incidents only); the default lists the others */
+        archived?: components["parameters"]["IncidentArchivedFilter"];
         /** @description Page size of a cursor-paged incident list */
         limit?: components["parameters"]["IncidentPageLimit"];
         /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
@@ -10844,6 +10949,106 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  archiveIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  unarchiveIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  archiveResolvedIncidents: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          projectId?: string;
+          /** Format: uuid */
+          monitorId?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description How many incidents were archived */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            archived: number;
+          };
         };
       };
       400: components["responses"]["BadRequest"];
@@ -11584,6 +11789,33 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getSecurityFindingStats: {
+    parameters: {
+      query?: {
+        /** @description Only this project; 404 when the caller does not see it */
+        projectId?: components["parameters"]["ProjectFilter"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecurityFindingStats"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       default: components["responses"]["Error"];
     };
   };

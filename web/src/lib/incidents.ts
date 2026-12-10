@@ -215,6 +215,17 @@ export const FINDING_SEVERITIES: SecurityFindingSeverity[] = [
   "info",
 ];
 
+/** A finding is open until it is fixed, accepted or dismissed as a false positive. */
+export const isFindingOpen = (status: SecurityFindingStatus) =>
+  status === "open" || status === "triaged" || status === "in_progress";
+
+/** An open finding whose due day (a date, no time) has passed. */
+export const isFindingOverdue = (
+  f: { status: SecurityFindingStatus; dueOn: string | null },
+  now: number,
+) =>
+  isFindingOpen(f.status) && f.dueOn !== null && f.dueOn < new Date(now).toISOString().slice(0, 10);
+
 export const FINDING_STATUS_LABELS: Record<SecurityFindingStatus, string> = {
   open: "Open",
   triaged: "Triaged",
