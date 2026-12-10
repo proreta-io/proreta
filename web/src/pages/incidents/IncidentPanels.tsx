@@ -365,7 +365,12 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
   const toast = useToast();
   const [confirming, setConfirming] = useState<StatusPage | null>(null);
   const [impact, setImpact] = useState<StatusPageImpact>("none");
-  const pages = useQuery({ queryKey: queryKeys.statusPages, queryFn: listStatusPages });
+  // Only people who publish need the list; the others are told the names of the pages by the incident.
+  const pages = useQuery({
+    queryKey: queryKeys.statusPages,
+    queryFn: listStatusPages,
+    enabled: canManage,
+  });
   const change = useMutation({
     mutationFn: ({ page, value }: { page: StatusPage; value: StatusPageImpact }) =>
       publishIncident(i.id, page.id, value),
@@ -430,7 +435,7 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
           .
         </p>
       )}
-      {pages.isPending ? (
+      {pages.isLoading ? (
         <Loading label="Loading status pages…" />
       ) : pages.isError ? (
         <ErrorState
@@ -440,7 +445,7 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
           onRetry={() => void pages.refetch()}
         />
       ) : candidates.length === 0 ? (
-        <EmptyNote>No status page can show this incident.</EmptyNote>
+        unseen === 0 && <EmptyNote>No status page can show this incident.</EmptyNote>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {candidates.map((p) => {

@@ -146,7 +146,7 @@ func (m *Manager) approvals(ctx context.Context, q *incidentsdb.Queries, tenantI
 	return out, nil
 }
 
-// fillPending sets PendingApprovals on a page of incidents.
+// fillPending sets PendingApprovals and PostmortemStatus on a page of incidents.
 func fillPending(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, list []Incident) error {
 	if len(list) == 0 {
 		return nil
@@ -162,6 +162,13 @@ func fillPending(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID
 	}
 	for _, r := range rows {
 		list[at[r.IncidentID]].PendingApprovals = append(list[at[r.IncidentID]].PendingApprovals, r.Kind)
+	}
+	pms, err := q.PostmortemStatuses(ctx, incidentsdb.PostmortemStatusesParams{TenantID: tenantID, IncidentIds: ids})
+	if err != nil {
+		return fmt.Errorf("incidents: postmortem statuses: %w", err)
+	}
+	for _, r := range pms {
+		list[at[r.IncidentID]].PostmortemStatus = r.Status
 	}
 	return nil
 }

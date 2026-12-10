@@ -57,6 +57,33 @@ describe("postmortem", () => {
     expect(await screen.findByRole("button", { name: "Write the postmortem" })).toBeInTheDocument();
   });
 
+  it("does not ask a reader for the status page list and shows no error", async () => {
+    const mock = mockApi({
+      ...routes(
+        {
+          projectId: null,
+          number: 1,
+          statusPageIds: ["sp9"],
+          postmortemStatus: "in_review",
+          references: {
+            monitors: [],
+            projects: [],
+            statusPages: [{ id: "sp9", name: "Public status" }],
+          },
+        },
+        "viewer",
+      ),
+      "GET /api/v1/status-pages": () => problem(403, "Not allowed"),
+    });
+    renderApp("/incidents/i1");
+    expect(await screen.findByText(/Published on Public status/)).toBeInTheDocument();
+    expect(screen.getByText("Postmortem in review")).toBeInTheDocument();
+    expect(screen.queryByText("Cannot load the status pages")).not.toBeInTheDocument();
+    expect(
+      mock.mock.calls.some((c) => String((c[0] as Request).url).includes("/status-pages")),
+    ).toBe(false);
+  });
+
   it("shows an organization incident's status page even when the person cannot list it", async () => {
     mockApi({
       ...routes({ projectId: null, number: 1, statusPageIds: ["sp-hidden"] }, "viewer"),

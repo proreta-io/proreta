@@ -197,6 +197,40 @@ func (q *Queries) PendingApprovals(ctx context.Context, arg PendingApprovalsPara
 	return items, nil
 }
 
+const postmortemStatuses = `-- name: PostmortemStatuses :many
+SELECT incident_id, status FROM postmortems WHERE tenant_id = $1 AND incident_id = ANY($2::uuid[])
+`
+
+type PostmortemStatusesParams struct {
+	TenantID    uuid.UUID
+	IncidentIds []uuid.UUID
+}
+
+type PostmortemStatusesRow struct {
+	IncidentID uuid.UUID
+	Status     string
+}
+
+func (q *Queries) PostmortemStatuses(ctx context.Context, arg PostmortemStatusesParams) ([]PostmortemStatusesRow, error) {
+	rows, err := q.db.Query(ctx, postmortemStatuses, arg.TenantID, arg.IncidentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PostmortemStatusesRow
+	for rows.Next() {
+		var i PostmortemStatusesRow
+		if err := rows.Scan(&i.IncidentID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resetPostmortemTemplateText = `-- name: ResetPostmortemTemplateText :exec
 DELETE FROM incident_settings WHERE tenant_id = $1
 `

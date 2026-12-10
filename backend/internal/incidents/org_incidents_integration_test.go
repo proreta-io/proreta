@@ -543,6 +543,21 @@ func TestIntegrationApprovalsAndTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A postmortem sent to review is visible on the incident and in the list.
+	pm, err := f.m.PutPostmortem(f.ctx, maint, inc.ID, incidents.PostmortemInput{BodyMD: "# Pm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.SetPostmortemStatus(f.ctx, maint, inc.ID, incidents.PostmortemInReview, pm.Version); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := f.m.Get(f.ctx, maint, inc.ID); g.PostmortemStatus != incidents.PostmortemInReview {
+		t.Fatalf("get postmortem status = %q", g.PostmortemStatus)
+	}
+	if l, _, _ := f.m.List(f.ctx, maint, incidents.ListFilter{}); len(l) == 0 || l[0].PostmortemStatus != incidents.PostmortemInReview {
+		t.Fatalf("list postmortem status: %+v", l)
+	}
+
 	body, custom, err := f.m.PostmortemTemplateText(f.ctx, maint)
 	if err != nil || custom || body != incidents.PostmortemTemplate {
 		t.Fatalf("default template: %v %v", custom, err)

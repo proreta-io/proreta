@@ -192,6 +192,8 @@ type Incident struct {
 	Tags        []string
 	// PendingApprovals are the kinds of approval still asked for; Approvals (all of them) only on Get.
 	PendingApprovals []string
+	// PostmortemStatus is the state of its postmortem; empty while there is none.
+	PostmortemStatus string
 	Approvals        []Approval
 	// Refs name what the incident is about, whatever the reader may see (filled by Get).
 	Refs Refs
@@ -531,6 +533,11 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 			in.PendingApprovals = append(in.PendingApprovals, ap.Kind)
 		}
 	}
+	one := []Incident{in}
+	if err = fillPending(ctx, q, a.TenantID, one); err != nil {
+		return Incident{}, err
+	}
+	in.PostmortemStatus = one[0].PostmortemStatus
 	if in.Tags, err = q.ListTags(ctx, incidentsdb.ListTagsParams(k)); err != nil {
 		return Incident{}, fmt.Errorf("incidents: tags: %w", err)
 	}

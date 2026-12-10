@@ -10625,6 +10625,10 @@ components:
             format: uuid
         references:
           $ref: "#/components/schemas/IncidentReferences"
+        postmortemStatus:
+          allOf:
+            - $ref: "#/components/schemas/PostmortemStatus"
+          description: The state of the postmortem; absent while there is none, so a list can show one waiting for review
         pendingApprovals:
           type: array
           description: The kinds of approval still asked for; present in lists and on one incident

@@ -835,6 +835,10 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 		pending[i] = gen.IncidentApprovalKind(k)
 	}
 	out.PendingApprovals = &pending
+	if in.PostmortemStatus != "" {
+		st := gen.PostmortemStatus(in.PostmortemStatus)
+		out.PostmortemStatus = &st
+	}
 	if detail {
 		monitorIDs, pageIDs, tags, projectIDs := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags), orEmpty(in.AffectedProjectIDs)
 		out.MonitorIds, out.StatusPageIds, out.Tags, out.AffectedProjectIds = &monitorIDs, &pageIDs, &tags, &projectIDs

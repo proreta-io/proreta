@@ -5829,6 +5829,8 @@ export interface components {
       version: number;
       monitorIds?: string[];
       references?: components["schemas"]["IncidentReferences"];
+      /** @description The state of the postmortem; absent while there is none, so a list can show one waiting for review */
+      postmortemStatus?: components["schemas"]["PostmortemStatus"];
       /** @description The kinds of approval still asked for; present in lists and on one incident */
       pendingApprovals?: components["schemas"]["IncidentApprovalKind"][];
       /** @description Every approval request of the incident, newest first (on one incident only) */

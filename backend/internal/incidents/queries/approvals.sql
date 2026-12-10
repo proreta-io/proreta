@@ -17,6 +17,9 @@ SELECT incident_id, kind FROM incident_approvals
 WHERE tenant_id = @tenant_id AND status = 'pending' AND incident_id = ANY(@incident_ids::uuid[])
 ORDER BY requested_at;
 
+-- name: PostmortemStatuses :many
+SELECT incident_id, status FROM postmortems WHERE tenant_id = @tenant_id AND incident_id = ANY(@incident_ids::uuid[]);
+
 -- name: DecideApproval :one
 UPDATE incident_approvals SET status = @status, decided_by = @decided_by, decided_at = now(), decision_note = @decision_note
 WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND id = @id AND status = 'pending'

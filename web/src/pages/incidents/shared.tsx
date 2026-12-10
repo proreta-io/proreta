@@ -107,8 +107,14 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
   }, [query.data, query.isError]);
 }
 
-/** A badge for an incident that waits for an approval (lists and the header). */
+/** Badges for an incident that waits for an approval or whose postmortem waits for review (lists and the header). */
 export function ApprovalBadge({ incident }: { incident: ManagedIncident }) {
-  if ((incident.pendingApprovals ?? []).length === 0) return null;
-  return <Badge tone="warning">Needs approval</Badge>;
+  return (
+    <>
+      {(incident.pendingApprovals ?? []).length > 0 && <Badge tone="warning">Needs approval</Badge>}
+      {incident.postmortemStatus === "in_review" && (
+        <Badge tone="warning">Postmortem in review</Badge>
+      )}
+    </>
+  );
 }

@@ -94,6 +94,8 @@ Naming a person never opens anything for them. A commander, a follow-up owner an
 
 Anybody who may change an incident can mark it as waiting for an approval (`POST /api/v1/incidents/{id}/approvals`), saying who or what the request came from and what needs approving. The incident shows a "Needs approval" badge in the list and on its page until somebody who manages the incident approves or rejects the request. One request per kind may be pending at a time. The only kind today is `incident`; the kind is open text in the database, so a new kind is a name in the code, not a migration. The request and the decision are timeline entries and audit rows (`incident.approval_requested`, `incident.approval_decided`).
 
+An incident whose postmortem was sent to review (`postmortemStatus` `in_review`) shows a "Postmortem in review" badge in the list and on its page, so the review is found without opening every incident. A reader who cannot list status pages is not asked to: the page names come with the incident (`references`).
+
 ### Postmortem template
 
 The built-in blameless template is what a new postmortem starts from, unless the owner or a maintainer replaced it under Settings, Postmortem template (`PUT /api/v1/postmortem-template`; an empty text goes back to the built-in one). One template per organization; postmortems that already exist are not changed.
