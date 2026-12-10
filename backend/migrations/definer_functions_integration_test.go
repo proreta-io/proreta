@@ -130,6 +130,7 @@ var definerCalls = map[string]string{
 	"incident_events_erase_user":   `SELECT incident_events_erase_user()`,
 	"status_page_incidents":        `SELECT * FROM status_page_incidents(gen_random_uuid(), now())`,
 	"status_page_incident_updates": `SELECT * FROM status_page_incident_updates(gen_random_uuid(), now())`,
+	"status_page_incident_impacts": `SELECT * FROM status_page_incident_impacts(gen_random_uuid())`,
 }
 
 // Every definer function in the allow-list is executable by exactly the roles listed there: a

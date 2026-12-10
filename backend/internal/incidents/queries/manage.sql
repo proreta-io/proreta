@@ -142,14 +142,18 @@ SELECT monitor_id FROM incident_monitors WHERE tenant_id = @tenant_id AND incide
 SELECT project_id, published FROM status_pages WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 
 -- name: PublishOnPage :execrows
-INSERT INTO incident_status_pages (tenant_id, incident_id, status_page_id) VALUES (@tenant_id, @incident_id, @status_page_id)
-ON CONFLICT DO NOTHING;
+-- Publishing again changes the impact only when the caller named one (explicit).
+INSERT INTO incident_status_pages (tenant_id, incident_id, status_page_id, impact) VALUES (@tenant_id, @incident_id, @status_page_id, @impact)
+ON CONFLICT (tenant_id, incident_id, status_page_id) DO UPDATE SET impact = EXCLUDED.impact WHERE @explicit::boolean;
 
 -- name: UnpublishFromPage :execrows
 DELETE FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND status_page_id = @status_page_id;
 
 -- name: ListIncidentPages :many
 SELECT status_page_id FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY status_page_id;
+
+-- name: ListIncidentPageImpacts :many
+SELECT status_page_id, impact FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY status_page_id;
 
 -- name: CountIncidentPages :one
 SELECT count(*)::int FROM incident_status_pages AS s

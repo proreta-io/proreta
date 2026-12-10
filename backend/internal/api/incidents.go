@@ -290,7 +290,11 @@ func (s *server) PublishIncident(ctx context.Context, req gen.PublishIncidentReq
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.incidents.PublishOnPage(ctx, a, req.IncidentId, req.StatusPageId)
+	impact := ""
+	if req.Body != nil && req.Body.Impact != nil {
+		impact = string(*req.Body.Impact)
+	}
+	out, err := s.incidents.PublishOnPage(ctx, a, req.IncidentId, req.StatusPageId, impact)
 	if err != nil {
 		return nil, err
 	}
@@ -660,6 +664,11 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 	if detail {
 		monitorIDs, pageIDs, tags := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags)
 		out.MonitorIds, out.StatusPageIds, out.Tags = &monitorIDs, &pageIDs, &tags
+		impacts := make(map[string]gen.StatusPageImpact, len(in.PageImpacts))
+		for id, v := range in.PageImpacts {
+			impacts[id.String()] = gen.StatusPageImpact(v)
+		}
+		out.StatusPageImpacts = &impacts
 	}
 	return out
 }

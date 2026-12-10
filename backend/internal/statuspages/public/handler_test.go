@@ -68,7 +68,7 @@ func payload(t *testing.T, mutate func(*statuspages.Snapshot)) string {
 		days[i] = statuspages.Day{Date: d.Format(time.DateOnly), Status: statuspages.NoData}
 	}
 	up := 99.5
-	days[89] = statuspages.Day{Date: "2026-11-06", Status: statuspages.Degraded, Uptime: &up}
+	days[89] = statuspages.Day{Date: "2026-11-06", Status: statuspages.Degraded, Uptime: &up, Notes: []string{"Checkout slow " + xss}}
 	s := statuspages.Snapshot{Version: 1, Page: statuspages.PublicPage{Slug: "acme", Title: "Acme " + xss, Description: "Line one\n" + xss, LogoURL: &logo, AccentColor: &accent},
 		Status: statuspages.PartialOutage, GeneratedAt: now,
 		Components: []statuspages.Component{
@@ -182,7 +182,7 @@ func TestPageRendersEscapedWithStrictPolicy(t *testing.T) {
 		t.Fatalf("page: %d %v", r.code, r.header)
 	}
 	for _, want := range []string{"Partial outage", "Core ", "API ", "Database is unavailable", "Outage", "No data", "Since <time", "resolved after 30 min",
-		"99.50 % uptime", "A day without data is not downtime", `href="/status/acme/feed.rss"`, `href="/status/acme.json"`, `referrerpolicy="no-referrer"`, "Line one\n"} {
+		"99.50 % uptime. Checkout slow &lt;script&gt;", "A day without data is not downtime", `href="/status/acme/feed.rss"`, `href="/status/acme.json"`, `referrerpolicy="no-referrer"`, "Line one\n"} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("page lacks %q", want)
 		}

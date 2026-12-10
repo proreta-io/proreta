@@ -152,12 +152,74 @@ func (f *mgr) snapshot() string {
 	return string(raw)
 }
 
+// A published incident marks its components: while it is open the component is degraded or down,
+// and the days it covered show it with its public title, whatever the checks said. The impact can
+// be chosen, changed, and kept by a repeated publication that names none.
+func TestIntegrationPublishedIncidentMarksComponents(t *testing.T) {
+	f := newMgr(t, "incimpact")
+	f.exec(`INSERT INTO status_page_components (id, tenant_id, page_id, monitor_id, public_name, position) VALUES (gen_random_uuid(), $1, $2, $3, 'Shop', 0)`, tenantA, f.page, f.monitor)
+	in := f.create(f.member, incidents.CreateInput{Title: "Internal", PublicTitle: "Checkout slow", Severity: "sev2", MonitorIDs: []uuid.UUID{f.monitor}})
+	shop := func() statuspages.Component {
+		t.Helper()
+		var doc statuspages.Snapshot
+		if err := json.Unmarshal([]byte(f.snapshot()), &doc); err != nil || len(doc.Components) != 1 {
+			t.Fatal(err, doc)
+		}
+		return doc.Components[0]
+	}
+	publish := func(impact string) incidents.Incident {
+		t.Helper()
+		out, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, impact)
+		if err != nil {
+			t.Fatal(impact, err)
+		}
+		return out
+	}
+	today := func(c statuspages.Component) statuspages.Day { return c.Days[len(c.Days)-1] }
+
+	// The default of sev2 is degraded.
+	if out := publish(""); out.PageImpacts[f.page] != "degraded" {
+		t.Fatalf("default impact: %v", out.PageImpacts)
+	}
+	c := shop()
+	if c.Status != statuspages.Degraded || today(c).Status != statuspages.Degraded || len(today(c).Notes) != 1 || today(c).Notes[0] != "Checkout slow" {
+		t.Fatalf("degraded: %+v today %+v", c.Status, today(c))
+	}
+	// A repeated publication without an impact keeps it; naming one changes it.
+	if out := publish("outage"); out.PageImpacts[f.page] != "outage" {
+		t.Fatalf("outage: %v", out.PageImpacts)
+	}
+	if out := publish(""); out.PageImpacts[f.page] != "outage" {
+		t.Fatalf("kept: %v", out.PageImpacts)
+	}
+	c = shop()
+	if c.Status != statuspages.Outage || today(c).Status != statuspages.Outage {
+		t.Fatalf("outage: %+v today %+v", c.Status, today(c))
+	}
+	// Resolved: the component follows its checks again, the day stays marked.
+	if _, _, err := f.m.SetStatus(f.ctx, f.actor(f.member), in.ID, incidents.StatusInput{Status: incidents.StatusResolved}); err != nil {
+		t.Fatal(err)
+	}
+	c = shop()
+	if c.Status == statuspages.Outage || today(c).Status != statuspages.Outage || len(today(c).Notes) != 1 {
+		t.Fatalf("resolved: %+v today %+v", c.Status, today(c))
+	}
+	// "none" lists the incident without marking anything.
+	publish("none")
+	c = shop()
+	if c.Status == statuspages.Outage || len(today(c).Notes) != 0 || today(c).Status == statuspages.Outage {
+		t.Fatalf("none: %+v today %+v", c.Status, today(c))
+	}
+	_, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, "catastrophe")
+	mustField(t, err, "impact")
+}
+
 func TestIntegrationIncidentOnStatusPage(t *testing.T) {
 	f := newMgr(t, "incstatuspage")
 	f.exec(`INSERT INTO status_page_components (id, tenant_id, page_id, monitor_id, public_name, position) VALUES (gen_random_uuid(), $1, $2, $3, 'Shop', 0)`, tenantA, f.page, f.monitor)
 	in := f.create(f.member, incidents.CreateInput{Title: "SECRET-title", PublicTitle: "Checkout outage", Summary: "SECRET-summary",
 		MonitorIDs: []uuid.UUID{f.monitor}})
-	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page); err != nil {
+	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.m.PostUpdate(f.ctx, f.actor(f.member), in.ID, "SECRET-note", incidents.AudienceInternal); err != nil {

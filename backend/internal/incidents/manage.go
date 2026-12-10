@@ -157,6 +157,8 @@ type Incident struct {
 	// Filled by Get only.
 	MonitorIDs []uuid.UUID
 	PageIDs    []uuid.UUID
+	// PageImpacts is what the incident does to the components and bars of each page it is on.
+	PageImpacts map[uuid.UUID]string
 	Tags       []string
 }
 
@@ -397,8 +399,14 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 	if in.MonitorIDs, err = q.ListIncidentMonitors(ctx, k); err != nil {
 		return Incident{}, fmt.Errorf("incidents: monitors: %w", err)
 	}
-	if in.PageIDs, err = q.ListIncidentPages(ctx, incidentsdb.ListIncidentPagesParams(k)); err != nil {
+	pages, err := q.ListIncidentPageImpacts(ctx, incidentsdb.ListIncidentPageImpactsParams(k))
+	if err != nil {
 		return Incident{}, fmt.Errorf("incidents: pages: %w", err)
+	}
+	in.PageImpacts = make(map[uuid.UUID]string, len(pages))
+	for _, p := range pages {
+		in.PageIDs = append(in.PageIDs, p.StatusPageID)
+		in.PageImpacts[p.StatusPageID] = p.Impact
 	}
 	if in.Tags, err = q.ListTags(ctx, incidentsdb.ListTagsParams(k)); err != nil {
 		return Incident{}, fmt.Errorf("incidents: tags: %w", err)

@@ -15,8 +15,11 @@ import {
   setIncidentTags,
   unlinkIncidentMonitor,
   unpublishIncident,
+  updateSecurityFinding,
   type ManagedIncident,
+  type SecurityFinding,
   type StatusPage,
+  type StatusPageImpact,
 } from "../../api/endpoints";
 import { useToast } from "../../components/Toasts";
 import {
@@ -31,7 +34,10 @@ import {
   Select,
 } from "../../components/ui";
 import {
+  defaultImpact,
   FINDING_STATUS_LABELS,
+  IMPACT_LABELS,
+  IMPACTS,
   incidentErrorMessage,
   isAutomatic,
   parseTags,
@@ -252,10 +258,20 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
   const apply = useApply(i.id);
   const toast = useToast();
   const [confirming, setConfirming] = useState<StatusPage | null>(null);
+  const [impact, setImpact] = useState<StatusPageImpact>("none");
   const pages = useQuery({ queryKey: queryKeys.statusPages, queryFn: listStatusPages });
+  const change = useMutation({
+    mutationFn: ({ page, value }: { page: StatusPage; value: StatusPageImpact }) =>
+      publishIncident(i.id, page.id, value),
+    onSuccess: (incident, { page }) => {
+      apply(incident);
+      toast(`Effect on ${page.title} changed`);
+    },
+    onError: (err) => fail(err, "Could not change the effect."),
+  });
   const toggle = useMutation({
     mutationFn: ({ page, publish }: { page: StatusPage; publish: boolean }) =>
-      publish ? publishIncident(i.id, page.id) : unpublishIncident(i.id, page.id),
+      publish ? publishIncident(i.id, page.id, impact) : unpublishIncident(i.id, page.id),
     onSuccess: (incident, { page, publish }) => {
       setConfirming(null);
       apply(incident);
@@ -307,6 +323,23 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
                   <span className="[overflow-wrap:anywhere]">{p.title}</span>
                   {on && <Badge tone="plan">Published</Badge>}
                 </span>
+                {on && manages(p) && (
+                  <Select
+                    aria-label={`Effect on ${p.title}`}
+                    value={i.statusPageImpacts?.[p.id] ?? "none"}
+                    disabled={change.isPending}
+                    onChange={(e) =>
+                      change.mutate({ page: p, value: e.target.value as StatusPageImpact })
+                    }
+                    className="max-sm:w-full sm:w-44"
+                  >
+                    {IMPACTS.map((v) => (
+                      <option key={v} value={v}>
+                        {IMPACT_LABELS[v]}
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 {manages(p) &&
                   (on ? (
                     <Button
@@ -324,7 +357,10 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
                       size="small"
                       aria-label={`Publish on ${p.title}`}
                       disabled={blocked !== null}
-                      onClick={() => setConfirming(p)}
+                      onClick={() => {
+                        setImpact(defaultImpact(i.severity));
+                        setConfirming(p);
+                      }}
                     >
                       Publish
                     </Button>
@@ -355,6 +391,24 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
             updates you post later appear there too.
           </p>
           <p>Public title: “{i.publicTitle}”</p>
+          <Field
+            label="Effect on the page"
+            hint="Degraded and Outage colour the components of the monitors linked to this incident, and the days it covered in their bars. Link a monitor first."
+          >
+            {(c) => (
+              <Select
+                {...c}
+                value={impact}
+                onChange={(e) => setImpact(e.target.value as StatusPageImpact)}
+              >
+                {IMPACTS.map((v) => (
+                  <option key={v} value={v}>
+                    {IMPACT_LABELS[v]}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
         </ConfirmDialog>
       )}
     </Panel>
@@ -455,19 +509,48 @@ export function AccessPanel({ ctx }: { ctx: IncidentContext }) {
   );
 }
 
-/** The findings linked to this incident; they are linked from the finding's own form. */
+/**
+ * The findings linked to this incident. People who manage findings in its project link an
+ * unlinked finding of the project here, or take one off; the link is the finding's own incident.
+ */
 export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
-  const { incident: i } = ctx;
+  const { incident: i, fail } = ctx;
   const can = usePermissions();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [choice, setChoice] = useState("");
+  const canLink = !!i.projectId && can.inProject(i.projectId, "security.manage");
   const findings = useQuery({
     queryKey: incidentKeys.incidentFindings(i.id),
     queryFn: () => listSecurityFindings(undefined, undefined, undefined, i.id),
+  });
+  const candidates = useQuery({
+    queryKey: [...incidentKeys.incidentFindings(i.id), "picker"],
+    queryFn: () => listSecurityFindings(i.projectId ?? undefined, undefined),
+    enabled: canLink,
+    select: (d) => d.items.filter((f) => f.incidentId === null),
+  });
+  const save = useMutation({
+    mutationFn: ({ f, link }: { f: SecurityFinding; link: boolean }) =>
+      updateSecurityFinding(
+        f.id,
+        link
+          ? { version: f.version, incidentId: i.id }
+          : { version: f.version, clear: ["incidentId"] },
+      ),
+    onSuccess: (_, { link }) => {
+      setChoice("");
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.findingsAll });
+      toast(link ? "Finding linked" : "Finding taken off");
+    },
+    onError: (err) => fail(err, "Could not change the finding."),
   });
   const items = findings.data?.items ?? [];
   // A person who cannot read the register and sees none has nothing to be told about.
   if (findings.isError || (findings.data && items.length === 0 && !can.anywhere("security.read"))) {
     return null;
   }
+  const toLink = candidates.data?.find((f) => f.id === choice);
   return (
     <Panel id="findings-heading" title="Linked findings">
       {findings.isPending ? (
@@ -477,15 +560,53 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
       ) : (
         <ul className="flex flex-col gap-2">
           {items.map((f) => (
-            <li key={f.id} className="flex flex-wrap items-baseline gap-x-2">
-              <Badge>{f.severity[0]!.toUpperCase() + f.severity.slice(1)}</Badge>
-              <span className="[overflow-wrap:anywhere]">{f.title}</span>
-              <span className="text-caption text-muted-foreground">
-                {FINDING_STATUS_LABELS[f.status]}
+            <li key={f.id} className="flex flex-wrap items-center justify-between gap-x-2">
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <Badge>{f.severity[0]!.toUpperCase() + f.severity.slice(1)}</Badge>
+                <span className="[overflow-wrap:anywhere]">{f.title}</span>
+                <span className="text-caption text-muted-foreground">
+                  {FINDING_STATUS_LABELS[f.status]}
+                </span>
               </span>
+              {canLink && (
+                <Button
+                  variant="ghost"
+                  size="small"
+                  aria-label={`Take off ${f.title}`}
+                  disabled={save.isPending}
+                  onClick={() => save.mutate({ f, link: false })}
+                >
+                  Take off
+                </Button>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {canLink && (candidates.data?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label="Link a finding"
+            value={choice}
+            onChange={(e) => setChoice(e.target.value)}
+            className="min-w-0 flex-1"
+          >
+            <option value="">Link a finding…</option>
+            {candidates.data?.map((f) => (
+              <option key={f.id} value={f.id}>
+                FND-{f.number} {f.title}
+              </option>
+            ))}
+          </Select>
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={!toLink || save.isPending}
+            onClick={() => toLink && save.mutate({ f: toLink, link: true })}
+          >
+            Link
+          </Button>
+        </div>
       )}
       {can.anywhere("security.read") && (
         <Link to="/security-findings" className="self-start underline">

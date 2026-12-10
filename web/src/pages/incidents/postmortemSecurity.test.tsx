@@ -248,6 +248,46 @@ describe("security findings register", () => {
     );
   });
 
+  it("links an unlinked finding to the incident and takes one off", async () => {
+    let linked = [finding({ id: "sf2", number: 7, title: "Leaked key", incidentId: "i1" })];
+    const free = finding({ id: "sf1", title: "Weak TLS", incidentId: null });
+    const mock = mockApi({
+      ...routes(),
+      "GET /api/v1/security-findings": (req) =>
+        new URL(req.url).searchParams.get("incidentId")
+          ? json({ items: linked, nextCursor: null })
+          : json({ items: [...linked, free], nextCursor: null }),
+      "PATCH /api/v1/security-findings/sf1": () => {
+        linked = [...linked, { ...free, incidentId: "i1" }];
+        return json({ ...free, incidentId: "i1" });
+      },
+      "PATCH /api/v1/security-findings/sf2": () => json(finding({ id: "sf2", incidentId: null })),
+    });
+    renderApp("/incidents/i1");
+    const panel = (await screen.findByRole("heading", { name: "Linked findings" })).closest(
+      "section",
+    )!;
+    expect(await within(panel).findByText("Leaked key")).toBeInTheDocument();
+    // Only a finding that is linked to nothing can be picked.
+    const picker = await within(panel).findByRole("combobox", { name: "Link a finding" });
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Link a finding…", "FND-6 Weak TLS"]);
+    await userEvent.selectOptions(picker, "sf1");
+    await userEvent.click(within(panel).getByRole("button", { name: "Link" }));
+    expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf1"))[0]!.body).toEqual({
+      version: 2,
+      incidentId: "i1",
+    });
+    await userEvent.click(within(panel).getByRole("button", { name: "Take off Leaked key" }));
+    expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf2"))[0]!.body).toEqual({
+      version: 2,
+      clear: ["incidentId"],
+    });
+  });
+
   it("lists findings with their severity, CVSS reference and linked incident", async () => {
     mockApi(register());
     renderApp("/security-findings");

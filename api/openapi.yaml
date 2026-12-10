@@ -5631,12 +5631,22 @@ paths:
         `urn:proreta:problem:incident-restricted`); one that becomes restricted after it was
         published leaves its pages and can still be unpublished. For a public statement about a
         security incident, open a separate incident visible to the project and publish that one.
+        The optional `impact` says what the incident does to the linked components and daily bars of
+        the page; without it a first publication takes the default of the severity (`sev1` outage,
+        `sev2` and `sev3` degraded, otherwise none) and a repeated one keeps the current value.
+        Repeating the call with an `impact` changes it.
       tags: [incidents]
       security:
         - cookieAuth: []
           csrfToken: []
       parameters:
         - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishIncidentRequest"
       responses:
         "200":
           description: The incident with its status pages
@@ -9964,10 +9974,28 @@ components:
           items:
             type: string
             format: uuid
+        statusPageImpacts:
+          type: object
+          description: For each status page the incident is published on, what it does to the linked components and daily bars
+          additionalProperties:
+            $ref: "#/components/schemas/StatusPageImpact"
         tags:
           type: array
           items:
             type: string
+    StatusPageImpact:
+      type: string
+      enum: [none, degraded, outage]
+      description: |
+        What a published incident does to the status page: `none` only lists it, `degraded` or
+        `outage` also mark the linked monitors' components, and the days the incident covered in
+        their bars, orange or red (the component itself while the incident is open).
+    PublishIncidentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        impact:
+          $ref: "#/components/schemas/StatusPageImpact"
     ManagedIncidentList:
       type: object
       additionalProperties: false

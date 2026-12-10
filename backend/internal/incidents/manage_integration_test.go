@@ -524,7 +524,7 @@ func TestIntegrationIncidentManagementRLS(t *testing.T) {
 	}
 	_, err = f.m.LinkMonitor(f.ctx, b, bin.ID, f.monitor)
 	mustField(t, err, "monitorId")
-	_, err = f.m.PublishOnPage(f.ctx, b, bin.ID, f.page)
+	_, err = f.m.PublishOnPage(f.ctx, b, bin.ID, f.page, "")
 	mustErr(t, err, incidents.ErrNotFound)
 }
 
@@ -769,7 +769,7 @@ func TestIntegrationManualAndAutomaticCoexist(t *testing.T) {
 	mustErr(t, err, incidents.ErrAutomatic)
 	_, err = f.m.UnlinkMonitor(f.ctx, f.actor(f.owner), auto, f.monitor)
 	mustErr(t, err, incidents.ErrAutomatic)
-	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.owner), auto, f.page)
+	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.owner), auto, f.page, "")
 	mustErr(t, err, incidents.ErrAutomatic)
 	// Annotations are allowed.
 	sev, title := "sev2", "Shop down"
@@ -900,16 +900,16 @@ func TestIntegrationPostmortemFlow(t *testing.T) {
 	_, err = f.m.SetPostmortemStatus(f.ctx, f.actor(f.maintainer), in.ID, incidents.PostmortemPublished, pm.Version)
 	mustErr(t, err, incidents.ErrPostmortemRule) // on no status page
 	// Publishing on a page needs a public title, incident.manage and statuspage.manage.
-	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page)
+	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, "")
 	mustField(t, err, "publicTitle")
 	cur, _ := f.m.Get(f.ctx, f.actor(f.maintainer), in.ID)
 	pub := "Checkout outage"
 	if _, err := f.m.Update(f.ctx, f.actor(f.maintainer), in.ID, incidents.UpdateInput{Version: cur.Version, PublicTitle: &pub}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.member), in.ID, f.page)
+	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.member), in.ID, f.page, "")
 	mustErr(t, err, authz.ErrProjectForbidden)
-	if p, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page); err != nil || len(p.PageIDs) != 1 {
+	if p, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, ""); err != nil || len(p.PageIDs) != 1 {
 		t.Fatal(p, err)
 	}
 	_, err = f.m.SetPostmortemStatus(f.ctx, f.actor(f.maintainer), in.ID, incidents.PostmortemPublished, pm.Version-1)

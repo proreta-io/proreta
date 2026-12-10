@@ -76,9 +76,11 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 		PastIncidents:   []Incident{},
 	}
 	names := map[uuid.UUID]string{}
+	at := map[uuid.UUID]int{}
 	states := make([]Status, 0, len(comps))
 	for _, c := range comps {
 		names[c.MonitorID] = c.PublicName
+		at[c.MonitorID] = len(snap.Components)
 		st := ComponentStatus(MonitorState{Paused: c.Paused, Status: c.MonitorStatus,
 			FailingLocations: int(c.FailingLocations), DownLocations: int(c.DownLocations)})
 		var bars []Day
@@ -89,9 +91,7 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 			bars, uptime = CheckDays(days, counts[c.MonitorID])
 		}
 		snap.Components = append(snap.Components, Component{Name: c.PublicName, Group: c.GroupName, Status: st, Uptime: uptime, Days: bars})
-		states = append(states, st)
 	}
-	snap.Status = OverallStatus(states)
 
 	for _, inc := range incidents {
 		if inc.MonitorID == nil {
@@ -108,9 +108,23 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 		snap.add(Incident{ID: IncidentRef(page.ID, inc.ID), Title: IncidentTitle([]string{name}), Components: []string{name},
 			StartedAt: inc.StartedAt, ResolvedAt: inc.ResolvedAt, Status: status, Updates: []Update{}}, now)
 	}
-	if err := addPublished(ctx, tx, &snap, page.ID, names, since, now); err != nil {
+	marks, err := addPublished(ctx, tx, &snap, page.ID, names, since, now)
+	if err != nil {
 		return Snapshot{}, err
 	}
+	for _, m := range marks {
+		for _, id := range m.monitors {
+			if i, ok := at[id]; ok {
+				Mark(&snap.Components[i], days, m.start, m.end, m.impact, m.title, now)
+			}
+		}
+	}
+	// The page's state follows the components after the marks, so an open incident that degrades
+	// one of them shows in the headline too.
+	for _, c := range snap.Components {
+		states = append(states, c.Status)
+	}
+	snap.Status = OverallStatus(states)
 	byStart := func(a, b Incident) int { return b.StartedAt.Compare(a.StartedAt) }
 	slices.SortStableFunc(snap.ActiveIncidents, byStart)
 	slices.SortStableFunc(snap.PastIncidents, byStart)
@@ -143,17 +157,28 @@ func (s *Snapshot) add(pub Incident, now time.Time) {
 	}
 }
 
+// mark is what one published incident does to the components of the page: the days it covered
+// and, while it is open, the component itself.
+type mark struct {
+	monitors []uuid.UUID
+	start    time.Time
+	end      *time.Time
+	impact   Status
+	title    string
+}
+
 // addPublished adds the manual and security incidents people published on the page. They are read
-// only through the definer functions status_page_incidents and status_page_incident_updates, which
-// return public fields alone (public title, status, times, public updates, published postmortem):
-// internal titles, summaries, notes and restricted details cannot reach the snapshot. Components
-// are the page's names of the monitors linked to the incident.
-func addPublished(ctx context.Context, tx pgx.Tx, s *Snapshot, pageID uuid.UUID, names map[uuid.UUID]string, since, now time.Time) error {
+// only through the definer functions status_page_incidents, status_page_incident_impacts and
+// status_page_incident_updates, which return public fields alone (public title, status, times,
+// public updates, published postmortem, impact): internal titles, summaries, notes and restricted
+// details cannot reach the snapshot. Components are the page's names of the monitors linked to the
+// incident. It returns the marks the incidents leave on those components.
+func addPublished(ctx context.Context, tx pgx.Tx, s *Snapshot, pageID uuid.UUID, names map[uuid.UUID]string, since, now time.Time) ([]mark, error) {
 	// Not sqlc queries: sqlc cannot resolve the columns of a function returning a table.
 	rows, err := tx.Query(ctx, `SELECT incident_id, public_title, status, started_at, resolved_at, monitor_ids, postmortem
 		FROM status_page_incidents($1, $2)`, pageID, since)
 	if err != nil {
-		return fmt.Errorf("statuspages: published incidents: %w", err)
+		return nil, fmt.Errorf("statuspages: published incidents: %w", err)
 	}
 	type published struct {
 		id       uuid.UUID
@@ -166,14 +191,36 @@ func addPublished(ctx context.Context, tx pgx.Tx, s *Snapshot, pageID uuid.UUID,
 		return x, err
 	})
 	if err != nil {
-		return fmt.Errorf("statuspages: published incidents: %w", err)
+		return nil, fmt.Errorf("statuspages: published incidents: %w", err)
 	}
 	if len(list) == 0 {
-		return nil
+		return nil, nil
+	}
+	rows, err = tx.Query(ctx, `SELECT incident_id, impact FROM status_page_incident_impacts($1)`, pageID)
+	if err != nil {
+		return nil, fmt.Errorf("statuspages: incident impacts: %w", err)
+	}
+	impacts := map[uuid.UUID]Status{}
+	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
+		var id uuid.UUID
+		var v string
+		if err := r.Scan(&id, &v); err != nil {
+			return struct{}{}, err
+		}
+		switch v {
+		case "degraded":
+			impacts[id] = Degraded
+		case "outage":
+			impacts[id] = Outage
+		}
+		return struct{}{}, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("statuspages: incident impacts: %w", err)
 	}
 	rows, err = tx.Query(ctx, `SELECT incident_id, at, status, body FROM status_page_incident_updates($1, $2)`, pageID, since)
 	if err != nil {
-		return fmt.Errorf("statuspages: incident updates: %w", err)
+		return nil, fmt.Errorf("statuspages: incident updates: %w", err)
 	}
 	updates := map[uuid.UUID][]Update{}
 	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
@@ -187,8 +234,9 @@ func addPublished(ctx context.Context, tx pgx.Tx, s *Snapshot, pageID uuid.UUID,
 		return struct{}{}, nil
 	})
 	if err != nil {
-		return fmt.Errorf("statuspages: incident updates: %w", err)
+		return nil, fmt.Errorf("statuspages: incident updates: %w", err)
 	}
+	var marks []mark
 	for _, x := range list {
 		x.pub.ID = IncidentRef(pageID, x.id)
 		x.pub.Components = []string{}
@@ -201,9 +249,12 @@ func addPublished(ctx context.Context, tx pgx.Tx, s *Snapshot, pageID uuid.UUID,
 		if x.pub.Updates == nil {
 			x.pub.Updates = []Update{}
 		}
+		if impact, ok := impacts[x.id]; ok {
+			marks = append(marks, mark{monitors: x.monitors, start: x.pub.StartedAt.UTC(), end: x.pub.ResolvedAt, impact: impact, title: x.pub.Title})
+		}
 		s.add(x.pub, now)
 	}
-	return nil
+	return marks, nil
 }
 
 // RefreshForMonitor refreshes, in the caller's tenant transaction, every published page that shows

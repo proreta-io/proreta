@@ -1107,10 +1107,18 @@ export const unlinkIncidentMonitor = (incidentId: string, monitorId: string) =>
     }),
   );
 
-export const publishIncident = (incidentId: string, statusPageId: string) =>
+export type StatusPageImpact = Schemas["StatusPageImpact"];
+
+/** Without an impact a first publication takes the server's default and a repeat keeps the value. */
+export const publishIncident = (
+  incidentId: string,
+  statusPageId: string,
+  impact?: StatusPageImpact,
+) =>
   unwrap(
     client.PUT("/api/v1/incidents/{incidentId}/status-pages/{statusPageId}", {
       params: { path: { incidentId, statusPageId } },
+      ...(impact ? { body: { impact } } : {}),
     }),
   );
 

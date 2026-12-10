@@ -368,6 +368,40 @@ describe("incident follow-ups, tags, status pages and access", () => {
     expect(await within(panel).findByText("Published")).toBeInTheDocument();
   });
 
+  it("offers the effect on the page, defaulting to the severity, and changes it later", async () => {
+    const mock = mockApi({
+      ...detail({ publicTitle: "Slow card payments", severity: "sev1" }),
+      "PUT /api/v1/incidents/i1/status-pages/sp1": () =>
+        json(
+          incident({
+            publicTitle: "Slow card payments",
+            statusPageIds: ["sp1"],
+            statusPageImpacts: { sp1: "outage" },
+          }),
+        ),
+    });
+    renderApp("/incidents/i1");
+    const panel = await screen.findByRole("region", { name: "Status pages" });
+    await userEvent.click(
+      await within(panel).findByRole("button", { name: "Publish on Acme status" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Publish on Acme status?" });
+    const effect = within(dialog).getByRole("combobox", { name: "Effect on the page" });
+    expect(effect).toHaveValue("outage");
+    await userEvent.selectOptions(effect, "degraded");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Publish" }));
+    expect((await sent(mock, "PUT", "/api/v1/incidents/i1/status-pages/sp1"))[0]!.body).toEqual({
+      impact: "degraded",
+    });
+    // Once published, the effect is a select on the row.
+    const row = await within(panel).findByRole("combobox", { name: "Effect on Acme status" });
+    expect(row).toHaveValue("outage");
+    await userEvent.selectOptions(row, "none");
+    expect((await sent(mock, "PUT", "/api/v1/incidents/i1/status-pages/sp1"))[1]!.body).toEqual({
+      impact: "none",
+    });
+  });
+
   it("does not publish without a public title", async () => {
     mockApi(detail());
     renderApp("/incidents/i1");

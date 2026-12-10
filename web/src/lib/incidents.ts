@@ -10,6 +10,7 @@ import type {
   PostmortemStatus,
   SecurityFindingSeverity,
   SecurityFindingStatus,
+  StatusPageImpact,
 } from "../api/endpoints";
 
 /** The plan feature every incident operation needs (403 feature-unavailable without it). */
@@ -361,3 +362,15 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
 /** A manager may redact an entry that has text and is not redacted yet. */
 export const redactable = (e: IncidentEvent) =>
   e.redactedAt === null && e.kind !== "redacted" && e.body.trim() !== "";
+
+export const IMPACTS: StatusPageImpact[] = ["none", "degraded", "outage"];
+
+export const IMPACT_LABELS: Record<StatusPageImpact, string> = {
+  none: "List it only",
+  degraded: "Degraded (orange)",
+  outage: "Outage (red)",
+};
+
+/** The server's default for a first publication, so the form offers the same choice. */
+export const defaultImpact = (severity: IncidentSeverity | null | undefined): StatusPageImpact =>
+  severity === "sev1" ? "outage" : severity === "sev2" || severity === "sev3" ? "degraded" : "none";

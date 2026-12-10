@@ -322,3 +322,37 @@ func TestValidateTextAndPassword(t *testing.T) {
 		t.Fatal("password rules")
 	}
 }
+
+func TestMark(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	days := HistoryWindow(now)
+	fresh := func() *Component {
+		c := &Component{Status: Operational, Days: make([]Day, len(days))}
+		for i, d := range days {
+			c.Days[i] = Day{Date: d.Format(time.DateOnly), Status: Operational}
+		}
+		c.Days[len(days)-3].Status = NoData
+		return c
+	}
+	last := len(days) - 1
+	// Resolved two days ago after one hour: that day only, the component untouched.
+	start := days[last-2].Add(2 * time.Hour)
+	end := start.Add(time.Hour)
+	c := fresh()
+	Mark(c, days, start, &end, Degraded, "Slow", now)
+	if c.Status != Operational || c.Days[last-2].Status != Degraded || c.Days[last-2].Notes[0] != "Slow" ||
+		c.Days[last-1].Status != Operational || len(c.Days[last-1].Notes) != 0 {
+		t.Fatalf("resolved: %+v", c)
+	}
+	// Open since two days ago: three days and the component; a worse mark wins, a milder one does not.
+	c = fresh()
+	Mark(c, days, start, nil, Outage, "Down", now)
+	Mark(c, days, start, nil, Degraded, "Down", now)
+	if c.Status != Outage || c.Days[last].Status != Outage || c.Days[last-3].Status != Operational || len(c.Days[last].Notes) != 1 {
+		t.Fatalf("open: %+v", c)
+	}
+	// A day without data is marked too.
+	if c.Days[last-2].Status != Outage {
+		t.Fatalf("no data day: %+v", c.Days[last-2])
+	}
+}

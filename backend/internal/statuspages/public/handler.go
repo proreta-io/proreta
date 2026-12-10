@@ -985,6 +985,9 @@ func (h *handler) pageView(r *http.Request, slug string, s statuspages.Snapshot,
 			if d.Uptime != nil {
 				title = formatDate(d.Date) + ": " + formatPercent(*d.Uptime) + " uptime"
 			}
+			if len(d.Notes) > 0 {
+				title += ". " + strings.Join(d.Notes, "; ")
+			}
 			cv.Bars = append(cv.Bars, barView{Status: d.Status, Title: title})
 			if d.Status == statuspages.NoData {
 				v.HasNoData = true

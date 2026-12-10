@@ -1238,6 +1238,40 @@ func (q *Queries) ListIncidentMonitors(ctx context.Context, arg ListIncidentMoni
 	return items, nil
 }
 
+const listIncidentPageImpacts = `-- name: ListIncidentPageImpacts :many
+SELECT status_page_id, impact FROM incident_status_pages WHERE tenant_id = $1 AND incident_id = $2 ORDER BY status_page_id
+`
+
+type ListIncidentPageImpactsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+type ListIncidentPageImpactsRow struct {
+	StatusPageID uuid.UUID
+	Impact       string
+}
+
+func (q *Queries) ListIncidentPageImpacts(ctx context.Context, arg ListIncidentPageImpactsParams) ([]ListIncidentPageImpactsRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentPageImpacts, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentPageImpactsRow
+	for rows.Next() {
+		var i ListIncidentPageImpactsRow
+		if err := rows.Scan(&i.StatusPageID, &i.Impact); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidentPages = `-- name: ListIncidentPages :many
 SELECT status_page_id FROM incident_status_pages WHERE tenant_id = $1 AND incident_id = $2 ORDER BY status_page_id
 `
@@ -1558,18 +1592,27 @@ func (q *Queries) NextNumber(ctx context.Context, arg NextNumberParams) (int32, 
 }
 
 const publishOnPage = `-- name: PublishOnPage :execrows
-INSERT INTO incident_status_pages (tenant_id, incident_id, status_page_id) VALUES ($1, $2, $3)
-ON CONFLICT DO NOTHING
+INSERT INTO incident_status_pages (tenant_id, incident_id, status_page_id, impact) VALUES ($1, $2, $3, $4)
+ON CONFLICT (tenant_id, incident_id, status_page_id) DO UPDATE SET impact = EXCLUDED.impact WHERE $5::boolean
 `
 
 type PublishOnPageParams struct {
 	TenantID     uuid.UUID
 	IncidentID   uuid.UUID
 	StatusPageID uuid.UUID
+	Impact       string
+	Explicit     bool
 }
 
+// Publishing again changes the impact only when the caller named one (explicit).
 func (q *Queries) PublishOnPage(ctx context.Context, arg PublishOnPageParams) (int64, error) {
-	result, err := q.db.Exec(ctx, publishOnPage, arg.TenantID, arg.IncidentID, arg.StatusPageID)
+	result, err := q.db.Exec(ctx, publishOnPage,
+		arg.TenantID,
+		arg.IncidentID,
+		arg.StatusPageID,
+		arg.Impact,
+		arg.Explicit,
+	)
 	if err != nil {
 		return 0, err
 	}

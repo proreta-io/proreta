@@ -3169,6 +3169,10 @@ export interface paths {
      *     `urn:proreta:problem:incident-restricted`); one that becomes restricted after it was
      *     published leaves its pages and can still be unpublished. For a public statement about a
      *     security incident, open a separate incident visible to the project and publish that one.
+     *     The optional `impact` says what the incident does to the linked components and daily bars of
+     *     the page; without it a first publication takes the default of the severity (`sev1` outage,
+     *     `sev2` and `sev3` degraded, otherwise none) and a repeated one keeps the current value.
+     *     Repeating the call with an `impact` changes it.
      */
     put: operations["publishIncident"];
     post?: never;
@@ -5492,7 +5496,21 @@ export interface components {
       version: number;
       monitorIds?: string[];
       statusPageIds?: string[];
+      /** @description For each status page the incident is published on, what it does to the linked components and daily bars */
+      statusPageImpacts?: {
+        [key: string]: components["schemas"]["StatusPageImpact"];
+      };
       tags?: string[];
+    };
+    /**
+     * @description What a published incident does to the status page: `none` only lists it, `degraded` or
+     *     `outage` also mark the linked monitors' components, and the days the incident covered in
+     *     their bars, orange or red (the component itself while the incident is open).
+     * @enum {string}
+     */
+    StatusPageImpact: "none" | "degraded" | "outage";
+    PublishIncidentRequest: {
+      impact?: components["schemas"]["StatusPageImpact"];
     };
     ManagedIncidentList: {
       items: components["schemas"]["ManagedIncident"][];
@@ -10914,7 +10932,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PublishIncidentRequest"];
+      };
+    };
     responses: {
       /** @description The incident with its status pages */
       200: {

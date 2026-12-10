@@ -85,16 +85,19 @@ func (m *Manager) linkMonitor(ctx context.Context, q *incidentsdb.Queries, a Act
 
 // PublishOnPage shows a manual or security incident on a status page of its project or of the
 // organization. It needs incident.manage, the right to manage that page, and a public title.
-func (m *Manager) PublishOnPage(ctx context.Context, a Actor, id, pageID uuid.UUID) (Incident, error) {
-	return m.pageLink(ctx, a, id, pageID, true)
+// impact is what it does to the components and bars of the page: "none", "degraded" or "outage";
+// empty takes the default of the severity on first publication and keeps the current one when the
+// incident is already there.
+func (m *Manager) PublishOnPage(ctx context.Context, a Actor, id, pageID uuid.UUID, impact string) (Incident, error) {
+	return m.pageLink(ctx, a, id, pageID, true, impact)
 }
 
 // UnpublishFromPage removes the incident from a status page.
 func (m *Manager) UnpublishFromPage(ctx context.Context, a Actor, id, pageID uuid.UUID) (Incident, error) {
-	return m.pageLink(ctx, a, id, pageID, false)
+	return m.pageLink(ctx, a, id, pageID, false, "")
 }
 
-func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, publish bool) (Incident, error) {
+func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, publish bool, impact string) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
 		cur, err := m.loadFor(ctx, q, a, id, "incident.manage")
@@ -124,7 +127,15 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 				verr.Add("publicTitle", "is required before the incident is published")
 				return verr
 			}
-			if _, err := q.PublishOnPage(ctx, incidentsdb.PublishOnPageParams{TenantID: a.TenantID, IncidentID: id, StatusPageID: pageID}); err != nil {
+			explicit := impact != ""
+			if !explicit {
+				impact = defaultImpact(cur.Severity)
+			} else if !slices.Contains(Impacts, impact) {
+				verr := &validation.Error{}
+				verr.Add("impact", "must be none, degraded or outage")
+				return verr
+			}
+			if _, err := q.PublishOnPage(ctx, incidentsdb.PublishOnPageParams{TenantID: a.TenantID, IncidentID: id, StatusPageID: pageID, Impact: impact, Explicit: explicit}); err != nil {
 				return fmt.Errorf("incidents: publish: %w", err)
 			}
 		} else {
@@ -138,6 +149,9 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 			kind, action = "page_unpublished", "incident.page_unpublished"
 		}
 		data := map[string]any{"statusPageId": pageID.String()}
+		if publish {
+			data["impact"] = impact
+		}
 		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: kind, Audience: AudienceInternal, Data: data}); err != nil {
 			return err
 		}
@@ -284,4 +298,19 @@ func (m *Manager) ListAccess(ctx context.Context, a Actor, id uuid.UUID) ([]Acce
 		return nil
 	})
 	return out, err
+}
+
+// Impacts are the values of what a published incident does to a status page.
+var Impacts = []string{"none", "degraded", "outage"}
+
+// defaultImpact is the first choice for a published incident: sev1 is an outage, sev2 and sev3
+// degrade the linked components, sev4 and an unset severity do not mark them.
+func defaultImpact(severity string) string {
+	switch severity {
+	case "sev1":
+		return "outage"
+	case "sev2", "sev3":
+		return "degraded"
+	}
+	return "none"
 }

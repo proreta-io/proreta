@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -75,6 +76,9 @@ type Day struct {
 	Date   string   `json:"date"`
 	Status Status   `json:"status"`
 	Uptime *float64 `json:"uptime"`
+	// Notes are the public titles of the published incidents that marked the day (the bar's
+	// tooltip). Absent for a day nobody marked.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // Incident is an automatic incident with a generated public title, or an incident people
@@ -332,4 +336,42 @@ func IncidentRef(pageID, incidentID [16]byte) string {
 	h.Write(pageID[:])
 	h.Write(incidentID[:])
 	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// rank orders the states a mark can raise: a published incident only makes a state worse.
+func rank(s Status) int {
+	switch s {
+	case Degraded:
+		return 2
+	case Outage:
+		return 3
+	case Operational:
+		return 1
+	}
+	return 0
+}
+
+// Mark applies what a published incident does to a component: every day it covered (from start to
+// end, or to now while it is open) is at least `impact` and carries the incident's public title,
+// and an open incident raises the component itself. days are the UTC starts of the bars. A day
+// without data is marked too, so the incident shows even when the monitor had nothing to say.
+func Mark(c *Component, days []time.Time, start time.Time, end *time.Time, impact Status, title string, now time.Time) {
+	last := now
+	if end != nil {
+		last = *end
+	}
+	for i, d := range days {
+		if i >= len(c.Days) || !start.Before(d.Add(24*time.Hour)) || last.Before(d) {
+			continue
+		}
+		if rank(impact) > rank(c.Days[i].Status) {
+			c.Days[i].Status = impact
+		}
+		if !slices.Contains(c.Days[i].Notes, title) {
+			c.Days[i].Notes = append(c.Days[i].Notes, title)
+		}
+	}
+	if end == nil && rank(impact) > rank(c.Status) {
+		c.Status = impact
+	}
 }

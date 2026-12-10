@@ -171,6 +171,7 @@ incident_status_pages.1 tenant_id uuid not null
 incident_status_pages.2 incident_id uuid not null
 incident_status_pages.3 status_page_id uuid not null
 incident_status_pages.4 created_at timestamp with time zone not null default now()
+incident_status_pages.5 impact text not null default 'none'::text acl=proreta_api=w/proreta_owner
 incident_tags.1 tenant_id uuid not null
 incident_tags.2 incident_id uuid not null
 incident_tags.3 tag text not null
@@ -611,6 +612,7 @@ incident_followups incident_followups_url_check CHECK (((external_url ~ '^https:
 incident_monitors incident_monitors_pkey PRIMARY KEY (incident_id, monitor_id)
 incident_monitors incident_monitors_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_monitors incident_monitors_tenant_id_monitor_id_fkey FOREIGN KEY (tenant_id, monitor_id) REFERENCES monitors(tenant_id, id)
+incident_status_pages incident_status_pages_impact_check CHECK ((impact = ANY (ARRAY['none'::text, 'degraded'::text, 'outage'::text])))
 incident_status_pages incident_status_pages_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_status_pages incident_status_pages_page_fkey FOREIGN KEY (tenant_id, status_page_id) REFERENCES status_pages(tenant_id, id)
 incident_status_pages incident_status_pages_pkey PRIMARY KEY (tenant_id, incident_id, status_page_id)
@@ -1245,6 +1247,7 @@ status_page_domain_record_check(uuid,uuid,text,text,text) owner=proreta_owner de
 status_page_domain_takeover(text,uuid,text[]) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_domains_due(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_domains_export(boolean) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+status_page_incident_impacts(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incident_updates(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incidents(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_published_pages() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -4227,6 +4230,26 @@ BEGIN
            OR (d.state IN ('verified', 'active') AND d.disabled_at IS NULL
                AND p.deleted_at IS NULL AND t.status = 'active' AND t.deleted_at IS NULL))
     ORDER BY d.host, d.id;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.status_page_incident_impacts(p_page_id uuid)
+ RETURNS TABLE(incident_id uuid, impact text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+BEGIN
+    IF v_tenant IS NULL THEN
+        RAISE EXCEPTION 'status_page_incident_impacts: app.tenant_id is not set' USING ERRCODE = 'PRI02';
+    END IF;
+    RETURN QUERY
+    SELECT sp.incident_id, sp.impact
+    FROM incident_status_pages AS sp
+    JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
+    WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
+      AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL AND i.visibility = 'tenant';
 END
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_incident_updates(p_page_id uuid, p_since timestamp with time zone)

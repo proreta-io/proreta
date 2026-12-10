@@ -82,7 +82,7 @@ func TestIntegrationRestrictedCommanderNeedsManage(t *testing.T) {
 func TestIntegrationTimelineCapsKeepLifecycle(t *testing.T) {
 	f := newMgr(t, "inctimelinecap")
 	in := f.create(f.member, incidents.CreateInput{PublicTitle: "Checkout outage"})
-	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page); err != nil {
+	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, ""); err != nil {
 		t.Fatal(err)
 	}
 	fill := func(kind string, upTo int) {
@@ -111,7 +111,7 @@ func TestIntegrationTimelineCapsKeepLifecycle(t *testing.T) {
 	if _, err := f.m.UnpublishFromPage(f.ctx, f.actor(f.maintainer), in.ID, f.page); err != nil {
 		t.Fatalf("unpublish at the ceiling: %v", err)
 	}
-	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page)
+	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, "")
 	mustErr(t, err, incidents.ErrLimit)
 	res, ev, err := f.m.SetStatus(f.ctx, f.actor(f.member), in.ID, incidents.StatusInput{Status: incidents.StatusResolved, Body: "fixed"})
 	if err != nil || res.Status != incidents.StatusResolved {
@@ -236,11 +236,11 @@ func TestIntegrationFindingsFilterByIncident(t *testing.T) {
 func TestIntegrationRestrictedNeverOnStatusPage(t *testing.T) {
 	f := newMgr(t, "increstrictedpage")
 	sec := f.create(f.member, incidents.CreateInput{Source: incidents.SourceSecurity, PublicTitle: "Security notice"})
-	_, err := f.m.PublishOnPage(f.ctx, f.actor(f.owner), sec.ID, f.page)
+	_, err := f.m.PublishOnPage(f.ctx, f.actor(f.owner), sec.ID, f.page, "")
 	mustErr(t, err, incidents.ErrRestricted)
 
 	in := f.create(f.member, incidents.CreateInput{PublicTitle: "Checkout outage"})
-	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page); err != nil {
+	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.maintainer), in.ID, f.page, ""); err != nil {
 		t.Fatal(err)
 	}
 	if snap := f.snapshot(); !strings.Contains(snap, "Checkout outage") {
