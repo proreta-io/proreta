@@ -2,16 +2,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "../api/client";
 import {
+  getFindingTemplate,
   getIncidentTemplate,
   getPostmortemTemplate,
   incidentKeys,
+  setFindingTemplate,
   setIncidentTemplate,
   setPostmortemTemplate,
 } from "../api/endpoints";
 import { Button, ErrorState, Field, Loading, Textarea } from "../components/ui";
 import { useToast } from "../components/Toasts";
 
-type Kind = "postmortem" | "incident";
+const LABELS = { postmortem: "Postmortem", incident: "Incident", finding: "Finding" } as const;
+
+type Kind = "postmortem" | "incident" | "finding";
 
 const KINDS = {
   postmortem: {
@@ -25,6 +29,13 @@ const KINDS = {
     key: incidentKeys.incidentTemplate,
     get: getIncidentTemplate,
     set: setIncidentTemplate,
+    builtIn: "Use the built-in template",
+    reset: "Back to the built-in template",
+  },
+  finding: {
+    key: incidentKeys.findingTemplate,
+    get: getFindingTemplate,
+    set: setFindingTemplate,
     builtIn: "Use the built-in template",
     reset: "Back to the built-in template",
   },
@@ -62,10 +73,7 @@ function Editor({ kind, initial, custom }: { kind: Kind; initial: string; custom
   });
   return (
     <div className="flex flex-col gap-3">
-      <Field
-        label={`${kind === "postmortem" ? "Postmortem" : "Incident"} template (Markdown)`}
-        error={error}
-      >
+      <Field label={`${LABELS[kind]} template (Markdown)`} error={error}>
         {(c) => (
           <Textarea
             {...c}

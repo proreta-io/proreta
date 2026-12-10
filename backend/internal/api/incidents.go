@@ -570,6 +570,38 @@ func (s *server) SetIncidentTemplate(ctx context.Context, req gen.SetIncidentTem
 	return gen.SetIncidentTemplate200JSONResponse(t), nil
 }
 
+func (s *server) findingTemplate(ctx context.Context) (gen.IncidentTemplate, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return gen.IncidentTemplate{}, err
+	}
+	body, custom, err := s.incidents.FindingTemplateText(ctx, a)
+	return gen.IncidentTemplate{BodyMd: body, Custom: custom}, err
+}
+
+func (s *server) GetFindingTemplate(ctx context.Context, _ gen.GetFindingTemplateRequestObject) (gen.GetFindingTemplateResponseObject, error) {
+	t, err := s.findingTemplate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetFindingTemplate200JSONResponse(t), nil
+}
+
+func (s *server) SetFindingTemplate(ctx context.Context, req gen.SetFindingTemplateRequestObject) (gen.SetFindingTemplateResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.SetFindingTemplate(ctx, a, req.Body.BodyMd); err != nil {
+		return nil, err
+	}
+	t, err := s.findingTemplate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SetFindingTemplate200JSONResponse(t), nil
+}
+
 func (s *server) SetPostmortemTemplate(ctx context.Context, req gen.SetPostmortemTemplateRequestObject) (gen.SetPostmortemTemplateResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {

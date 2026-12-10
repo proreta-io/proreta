@@ -637,3 +637,30 @@ func TestIntegrationFindingDescriptionMarkdown(t *testing.T) {
 		t.Fatalf("script link accepted: %v", err)
 	}
 }
+
+// The finding template starts built-in, is replaced per organization and does not touch the others.
+func TestIntegrationFindingTemplate(t *testing.T) {
+	f := newMgr(t, "incfindtpl")
+	maint := f.actor(f.maintainer)
+	if b, c, err := f.m.FindingTemplateText(f.ctx, maint); err != nil || c || b != incidents.FindingTemplate {
+		t.Fatalf("default: %v %v", c, err)
+	}
+	if err := f.m.SetIncidentTemplate(f.ctx, maint, "# Inc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.SetFindingTemplate(f.ctx, maint, "## Mine"); err != nil {
+		t.Fatal(err)
+	}
+	if b, c, _ := f.m.FindingTemplateText(f.ctx, maint); !c || b != "## Mine" {
+		t.Fatalf("custom: %q %v", b, c)
+	}
+	if err := f.m.SetFindingTemplate(f.ctx, maint, ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, c, _ := f.m.FindingTemplateText(f.ctx, maint); c || b != incidents.FindingTemplate {
+		t.Fatal("reset left it")
+	}
+	if b, c, _ := f.m.IncidentTemplateText(f.ctx, maint); !c || b != "# Inc" {
+		t.Fatal("resetting the finding template removed the incident one")
+	}
+}

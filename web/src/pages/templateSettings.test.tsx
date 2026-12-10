@@ -12,6 +12,7 @@ const base = (role: "owner" | "member") => ({
     json({ summary: { up: 0, down: 0, paused: 0, unknown: 0 }, items: [] }),
   "GET /api/v1/channels": () => json({ items: [] }),
   "GET /api/v1/status-pages": () => json({ items: [] }),
+  "GET /api/v1/finding-template": () => json({ bodyMd: "# F", custom: false }),
   "GET /api/v1/incident-template": () => json({ bodyMd: "# Built-in", custom: false }),
   "GET /api/v1/usage": () => json({ plan: "free", limits: {}, usage: {} }),
 });

@@ -106,6 +106,10 @@ The description of a security finding is Markdown too (up to 100 000 characters,
 
 An owner or maintainer may replace the text a new incident's summary starts from under Settings, Incident template (`PUT /api/v1/incident-template`, Markdown, empty goes back to the built-in one). The Open incident form fills the empty summary with it, and the person edits it from there. The built-in template has sections for what happened, impact, detection, timeline, mitigation, root cause, action items and a closing checklist.
 
+### Finding template
+
+A new security finding's description starts from a built-in template (summary, root cause, impact, reproduction, severity, recommended fix, status and next steps). An owner or maintainer may replace it under Settings, Finding template (`PUT /api/v1/finding-template`, Markdown, empty goes back to the built-in one). It is only a starting text of the add-finding form.
+
 ### Postmortem template
 
 The built-in blameless template is what a new postmortem starts from, unless the owner or a maintainer replaced it under Settings, Postmortem template (`PUT /api/v1/postmortem-template`; an empty text goes back to the built-in one). One template per organization; postmortems that already exist are not changed.

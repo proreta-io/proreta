@@ -47,3 +47,13 @@ ON CONFLICT (tenant_id) DO UPDATE SET incident_template = EXCLUDED.incident_temp
 
 -- name: ResetIncidentTemplateText :exec
 UPDATE incident_settings SET incident_template = NULL, updated_by = @updated_by, updated_at = now() WHERE tenant_id = @tenant_id;
+
+-- name: GetFindingTemplateText :one
+SELECT finding_template FROM incident_settings WHERE tenant_id = @tenant_id;
+
+-- name: SetFindingTemplateText :exec
+INSERT INTO incident_settings (tenant_id, finding_template, updated_by) VALUES (@tenant_id, @body, @updated_by)
+ON CONFLICT (tenant_id) DO UPDATE SET finding_template = EXCLUDED.finding_template, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: ResetFindingTemplateText :exec
+UPDATE incident_settings SET finding_template = NULL, updated_by = @updated_by, updated_at = now() WHERE tenant_id = @tenant_id;

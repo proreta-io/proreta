@@ -132,6 +132,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `GetChannel` | `GET /api/v1/channels/{channelId}` | `channel.read` |
 | `UpdateChannel` | `PATCH /api/v1/channels/{channelId}` | `channel.manage` |
 | `TestChannel` | `POST /api/v1/channels/{channelId}/test` | `channel.manage` |
+| `GetFindingTemplate` | `GET /api/v1/finding-template` | `security.manage` |
+| `SetFindingTemplate` | `PUT /api/v1/finding-template` | `incident.settings` |
 | `GetHealth` | `GET /api/v1/health` | `public` |
 | `PingHeartbeat` | `GET /api/v1/heartbeat/{token}` | `public` |
 | `PingHeartbeatPost` | `POST /api/v1/heartbeat/{token}` | `public` |

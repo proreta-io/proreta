@@ -1049,6 +1049,7 @@ export const incidentKeys = {
   access: (id: string) => ["incidents", id, "access"] as const,
   template: ["postmortem-template"] as const,
   incidentTemplate: ["incident-template"] as const,
+  findingTemplate: ["finding-template"] as const,
   findings: (projectId: string | undefined, status: string) =>
     ["security-findings", projectId ?? "all", status] as const,
   findingsAll: ["security-findings"] as const,
@@ -1256,6 +1257,12 @@ export const getIncidentTemplate = () => unwrap(client.GET("/api/v1/incident-tem
 /** Sets the text a new incident's summary starts from; an empty text removes it. */
 export const setIncidentTemplate = (bodyMd: string) =>
   unwrap(client.PUT("/api/v1/incident-template", { body: { bodyMd } }));
+
+export const getFindingTemplate = () => unwrap(client.GET("/api/v1/finding-template"));
+
+/** Sets the text a new finding's description starts from; an empty text goes back to the built-in one. */
+export const setFindingTemplate = (bodyMd: string) =>
+  unwrap(client.PUT("/api/v1/finding-template", { body: { bodyMd } }));
 
 export const requestIncidentApproval = (incidentId: string, requestedFrom: string, note: string) =>
   unwrap(

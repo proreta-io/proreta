@@ -194,6 +194,7 @@ incident_settings.2 postmortem_template text
 incident_settings.3 updated_by uuid
 incident_settings.4 updated_at timestamp with time zone not null default now()
 incident_settings.5 incident_template text
+incident_settings.6 finding_template text
 incident_status_pages.1 tenant_id uuid not null
 incident_status_pages.2 incident_id uuid not null
 incident_status_pages.3 status_page_id uuid not null
@@ -662,6 +663,7 @@ incident_org_counters incident_org_counters_tenant_fkey FOREIGN KEY (tenant_id) 
 incident_projects incident_projects_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_projects incident_projects_pkey PRIMARY KEY (incident_id, project_id)
 incident_projects incident_projects_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
+incident_settings incident_settings_finding_template_check CHECK (((char_length(finding_template) >= 1) AND (char_length(finding_template) <= 20000)))
 incident_settings incident_settings_incident_template_check CHECK (((char_length(incident_template) >= 1) AND (char_length(incident_template) <= 20000)))
 incident_settings incident_settings_pkey PRIMARY KEY (tenant_id)
 incident_settings incident_settings_template_check CHECK (((char_length(postmortem_template) >= 1) AND (char_length(postmortem_template) <= 20000)))

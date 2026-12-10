@@ -6,6 +6,7 @@ import {
   createSecurityFinding,
   incidentKeys,
   listManagedIncidents,
+  getFindingTemplate,
   getSecurityFindingStats,
   listSecurityFindings,
   updateSecurityFinding,
@@ -369,6 +370,18 @@ export function FindingForm({
   const [values, setValues] = useState(() =>
     valuesOf(finding, projectId ?? choices[0]?.projectId ?? ""),
   );
+  // A new finding's description starts from the organization's template once it has loaded.
+  const template = useQuery({
+    queryKey: incidentKeys.findingTemplate,
+    queryFn: getFindingTemplate,
+    staleTime: Infinity,
+    enabled: !finding,
+  });
+  const [seeded, setSeeded] = useState(finding !== undefined);
+  if (!seeded && template.data) {
+    setSeeded(true);
+    if (values.description === "") setValues((v) => ({ ...v, description: template.data.bodyMd }));
+  }
   const [errors, setErrors] = useState<Errors>({});
   const [conflict, setConflict] = useState(false);
   const first = useRef<HTMLInputElement>(null);

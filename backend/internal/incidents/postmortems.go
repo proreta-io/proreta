@@ -273,3 +273,36 @@ Concrete follow-ups with an owner. Add them as follow-ups of this incident.
 * Action items are created
 * A postmortem is written, or it is decided that none is needed
 `
+
+// FindingTemplate is the built-in text a new security finding's description starts from, unless the
+// organization set its own.
+const FindingTemplate = `## Summary
+
+What the weakness is and where it is, in two or three sentences.
+
+## Root cause
+
+The code, configuration or design that causes it.
+
+## Impact
+
+What an attacker gains, who is affected, and what is needed to exploit it (access, privileges).
+
+## Reproduction
+
+Steps or a request that shows it, and what to expect.
+
+## Severity
+
+Why this severity (what is exposed, how easy it is, what is already in place).
+
+## Recommended fix
+
+1. The fix for the root cause.
+2. Related places to check with the same fix.
+
+## Status and next steps
+
+* [ ] What is confirmed and what is not yet
+* [ ] What is needed before the next step
+`

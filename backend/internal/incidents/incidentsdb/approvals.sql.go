@@ -58,6 +58,17 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 	return kind, err
 }
 
+const getFindingTemplateText = `-- name: GetFindingTemplateText :one
+SELECT finding_template FROM incident_settings WHERE tenant_id = $1
+`
+
+func (q *Queries) GetFindingTemplateText(ctx context.Context, tenantID uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, getFindingTemplateText, tenantID)
+	var finding_template *string
+	err := row.Scan(&finding_template)
+	return finding_template, err
+}
+
 const getIncidentTemplateText = `-- name: GetIncidentTemplateText :one
 SELECT incident_template FROM incident_settings WHERE tenant_id = $1
 `
@@ -242,6 +253,20 @@ func (q *Queries) PostmortemStatuses(ctx context.Context, arg PostmortemStatuses
 	return items, nil
 }
 
+const resetFindingTemplateText = `-- name: ResetFindingTemplateText :exec
+UPDATE incident_settings SET finding_template = NULL, updated_by = $1, updated_at = now() WHERE tenant_id = $2
+`
+
+type ResetFindingTemplateTextParams struct {
+	UpdatedBy *uuid.UUID
+	TenantID  uuid.UUID
+}
+
+func (q *Queries) ResetFindingTemplateText(ctx context.Context, arg ResetFindingTemplateTextParams) error {
+	_, err := q.db.Exec(ctx, resetFindingTemplateText, arg.UpdatedBy, arg.TenantID)
+	return err
+}
+
 const resetIncidentTemplateText = `-- name: ResetIncidentTemplateText :exec
 UPDATE incident_settings SET incident_template = NULL, updated_by = $1, updated_at = now() WHERE tenant_id = $2
 `
@@ -267,6 +292,22 @@ type ResetPostmortemTemplateTextParams struct {
 
 func (q *Queries) ResetPostmortemTemplateText(ctx context.Context, arg ResetPostmortemTemplateTextParams) error {
 	_, err := q.db.Exec(ctx, resetPostmortemTemplateText, arg.UpdatedBy, arg.TenantID)
+	return err
+}
+
+const setFindingTemplateText = `-- name: SetFindingTemplateText :exec
+INSERT INTO incident_settings (tenant_id, finding_template, updated_by) VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id) DO UPDATE SET finding_template = EXCLUDED.finding_template, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type SetFindingTemplateTextParams struct {
+	TenantID  uuid.UUID
+	Body      *string
+	UpdatedBy *uuid.UUID
+}
+
+func (q *Queries) SetFindingTemplateText(ctx context.Context, arg SetFindingTemplateTextParams) error {
+	_, err := q.db.Exec(ctx, setFindingTemplateText, arg.TenantID, arg.Body, arg.UpdatedBy)
 	return err
 }
 

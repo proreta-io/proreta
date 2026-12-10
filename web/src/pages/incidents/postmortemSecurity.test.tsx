@@ -688,6 +688,23 @@ describe("security findings register", () => {
     expect(within(select).queryByRole("option", { name: "Di" })).not.toBeInTheDocument();
   });
 
+  it("starts a new finding's description from the finding template", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/security-findings": () => json({ items: [], nextCursor: null }),
+      "GET /api/v1/finding-template": () =>
+        json({ bodyMd: "## Summary\n\nWhat it is", custom: false }),
+    });
+    renderApp("/security-findings");
+    await userEvent.click(await screen.findByRole("button", { name: "Add finding" }));
+    const form = screen.getByRole("form", { name: "Add a finding" });
+    await waitFor(() =>
+      expect(within(form).getByLabelText("Description (optional)")).toHaveValue(
+        "## Summary\n\nWhat it is",
+      ),
+    );
+  });
+
   it("writes and shows a finding description as Markdown", async () => {
     mockApi({
       ...register(),

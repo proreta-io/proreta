@@ -118,6 +118,15 @@ export default function Settings() {
           <TemplateSettings kind="incident" />
         </SettingsSection>
       )}
+      {can.org("incident.settings") && (
+        <SettingsSection
+          id="finding-template"
+          title="Finding template"
+          description="A new security finding's description starts from this text (Markdown). Clear it to go back to the built-in template."
+        >
+          <TemplateSettings kind="finding" />
+        </SettingsSection>
+      )}
       <SettingsSection id="appearance" title="Appearance" description="Saved in this browser only.">
         <Appearance />
       </SettingsSection>

@@ -3532,6 +3532,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finding-template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The text a new finding's description starts from
+     * @description The organization's own template (`custom` true), or the built-in one.
+     */
+    get: operations["getFindingTemplate"];
+    /**
+     * Set the description template of findings
+     * @description Sets the Markdown a new finding's description starts from (`incident.settings`: owner and
+     *     maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
+     *     goes back to the built-in template.
+     */
+    put: operations["setFindingTemplate"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents/{incidentId}/approvals": {
     parameters: {
       query?: never;
@@ -12052,6 +12078,61 @@ export interface operations {
     };
   };
   setIncidentTemplate: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PostmortemTemplateUpdate"];
+      };
+    };
+    responses: {
+      /** @description The template now in use */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentTemplate"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getFindingTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentTemplate"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setFindingTemplate: {
     parameters: {
       query?: never;
       header: {
