@@ -511,6 +511,11 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		set(&d.Visibility, in.Visibility)
 		verr := &validation.Error{}
 		validateDetails(verr, d, !cur.Automatic())
+		// An automatic incident also feeds the monitor's incident tab, the status pages and the
+		// down/up messages, which do not look at visibility, so it stays visible to the project.
+		if cur.Automatic() && d.Visibility != cur.Visibility {
+			verr.Add("visibility", "an automatic incident is always visible to the project")
+		}
 		if d.Visibility != cur.Visibility && !a.can(cur.ProjectID, "incident.manage") {
 			return authz.ErrProjectForbidden
 		}

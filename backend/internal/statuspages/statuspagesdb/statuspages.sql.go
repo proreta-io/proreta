@@ -18,11 +18,13 @@ FROM (
     SELECT h.monitor_id, to_char(h.hour AT TIME ZONE 'UTC', 'YYYY-MM-DD')::text AS day, h.total, h.ok_count AS ok
     FROM result_rollups_hourly AS h
     WHERE h.tenant_id = $1 AND h.monitor_id = ANY($2::uuid[]) AND h.hour >= $3
-      AND h.hour < date_trunc('hour', now())
     UNION ALL
     SELECT c.monitor_id, to_char(c.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')::text, 1, c.ok::int
     FROM check_results AS c
-    WHERE c.tenant_id = $1 AND c.monitor_id = ANY($2::uuid[]) AND c.checked_at >= date_trunc('hour', now())
+    WHERE c.tenant_id = $1 AND c.monitor_id = ANY($2::uuid[]) AND c.checked_at >= date_trunc('hour', now(), 'UTC') - interval '2 hours'
+      AND NOT EXISTS (SELECT 1 FROM result_rollups_hourly AS r
+                      WHERE r.tenant_id = c.tenant_id AND r.monitor_id = c.monitor_id AND r.location_id = c.location_id
+                        AND r.hour = date_trunc('hour', c.checked_at, 'UTC'))
 ) AS u
 GROUP BY monitor_id, day
 `
@@ -40,9 +42,9 @@ type DailyCountsRow struct {
 	Ok        int64
 }
 
-// Checks per UTC day of the given monitors (all locations together): the hourly rollups, which
-// cover closed hours only, plus the raw results of the hour still open, so a failure of the last
-// minutes shows at once.
+// Checks per UTC day of the given monitors (all locations together): the hourly rollups, plus the
+// raw results of the last two hours that no rollup row covers yet (the hour still open, and the
+// one just closed until compute_rollups has run), so a failure of the last minutes shows at once.
 func (q *Queries) DailyCounts(ctx context.Context, arg DailyCountsParams) ([]DailyCountsRow, error) {
 	rows, err := q.db.Query(ctx, dailyCounts, arg.TenantID, arg.MonitorIds, arg.Since)
 	if err != nil {

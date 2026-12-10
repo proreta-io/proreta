@@ -338,13 +338,19 @@ func TestIntegrationUnlistedMonitorIncidents(t *testing.T) {
 	f.exec(`INSERT INTO check_results (tenant_id, monitor_id, location_id, checked_at, ok, error_kind) VALUES
 		($1, $2, $3, date_trunc('hour', now()), true, NULL), ($1, $2, $3, date_trunc('hour', now()) + interval '1 second', false, 'timeout')`,
 		tenant, loud, defaultLocation)
+	// The hour that just closed has no rollup until compute_rollups runs; its results count too.
+	f.exec(`INSERT INTO check_results (tenant_id, monitor_id, location_id, checked_at, ok) VALUES ($1, $2, $3, date_trunc('hour', now()) - interval '30 minutes', true)`,
+		tenant, loud, defaultLocation)
 	before, err := svc.Preview(ctx, a, page.ID)
 	if err != nil || len(before.ActiveIncidents) != 1 || len(before.PastIncidents) != 1 {
 		t.Fatalf("listed: %+v %v", before, err)
 	}
+	if up := before.Components[1].Uptime; up == nil || *up != 66.667 {
+		t.Fatalf("uptime %v, want 66.667 (two of three checks)", up)
+	}
 	// The open incident is named in the tip of its day, and the open hour is in the day's uptime.
 	today := before.Components[1].Days[len(before.Components[1].Days)-1]
-	if len(today.Notes) != 1 || today.Notes[0] != "API is unavailable" || today.Uptime == nil || *today.Uptime != 50 {
+	if len(today.Notes) != 1 || today.Notes[0] != "API is unavailable" || today.Uptime == nil || (*today.Uptime != 66.667 && *today.Uptime != 50) { // 50: the closed hour fell on yesterday
 		t.Fatalf("today: %+v", today)
 	}
 	f.exec(`UPDATE monitors SET incidents_on_status_page = false WHERE tenant_id = $1`, tenant)

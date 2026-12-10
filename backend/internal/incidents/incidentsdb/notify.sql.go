@@ -61,6 +61,7 @@ SELECT EXISTS (
     FROM incidents AS i
     JOIN notification_channels AS c ON c.tenant_id = i.tenant_id AND c.id = $1
     WHERE i.tenant_id = $2 AND i.id = $3 AND c.project_id = i.project_id
+      AND (i.visibility = 'tenant' OR c.allow_restricted)
 )::boolean
 `
 
@@ -70,7 +71,8 @@ type IncidentDeliveryRoutedParams struct {
 	IncidentID uuid.UUID
 }
 
-// A queued incident delivery is sent only while its channel still belongs to the incident's project.
+// A queued incident delivery is sent only while its channel still belongs to the incident's project
+// and, for a restricted incident, still accepts restricted ones.
 func (q *Queries) IncidentDeliveryRouted(ctx context.Context, arg IncidentDeliveryRoutedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, incidentDeliveryRouted, arg.ChannelID, arg.TenantID, arg.IncidentID)
 	var column_1 bool

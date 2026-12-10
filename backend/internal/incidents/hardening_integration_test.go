@@ -292,6 +292,22 @@ func TestIntegrationFindingStats(t *testing.T) {
 	}
 }
 
+// An automatic incident feeds places that ignore visibility, so it cannot be made restricted.
+func TestIntegrationAutomaticIncidentStaysVisible(t *testing.T) {
+	f := newMgr(t, "incautovis")
+	auto := uuid.New()
+	f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, reason) VALUES ($1, $2, $3, now() - interval '1 hour', 'timeout')`, auto, tenantA, f.monitor)
+	cur, err := f.m.Get(f.ctx, f.actor(f.owner), auto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vis := incidents.VisibilityRestricted
+	_, err = f.m.Update(f.ctx, f.actor(f.owner), auto, incidents.UpdateInput{Version: cur.Version, Visibility: &vis})
+	if err == nil || !strings.Contains(err.Error(), "visibility") {
+		t.Fatalf("restricted an automatic incident: %v", err)
+	}
+}
+
 // Only a resolved incident can be archived; the archive leaves the default list and is listed on
 // its own, and the bulk form archives the resolved ones the actor may update.
 func TestIntegrationIncidentArchive(t *testing.T) {

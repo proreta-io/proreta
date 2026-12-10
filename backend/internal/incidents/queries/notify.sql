@@ -22,10 +22,12 @@ JOIN tenants AS t ON t.id = p.tenant_id
 WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
 
 -- name: IncidentDeliveryRouted :one
--- A queued incident delivery is sent only while its channel still belongs to the incident's project.
+-- A queued incident delivery is sent only while its channel still belongs to the incident's project
+-- and, for a restricted incident, still accepts restricted ones.
 SELECT EXISTS (
     SELECT 1
     FROM incidents AS i
     JOIN notification_channels AS c ON c.tenant_id = i.tenant_id AND c.id = @channel_id
     WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND c.project_id = i.project_id
+      AND (i.visibility = 'tenant' OR c.allow_restricted)
 )::boolean;
