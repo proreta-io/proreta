@@ -73,6 +73,7 @@ export default function CreateIncidentDialog({
   const [severity, setSeverity] = useState<IncidentSeverity>("sev3");
   const [summary, setSummary] = useState("");
   const [monitorIds, setMonitorIds] = useState<string[]>([]);
+  const [projectIds, setProjectIds] = useState<string[]>([]);
   const [awareAt, setAwareAt] = useState(() => toLocalInput(new Date().toISOString()));
   const [errors, setErrors] = useState<Errors>({});
   const [general, setGeneral] = useState<string>();
@@ -93,6 +94,7 @@ export default function CreateIncidentDialog({
         ...(publicTitle.trim() ? { publicTitle: publicTitle.trim() } : {}),
         ...(summary.trim() ? { summary: summary.trim() } : {}),
         ...(monitorIds.length ? { monitorIds } : {}),
+        ...(wholeOrg && projectIds.length ? { projectIds } : {}),
         ...(kind === "security" && !wholeOrg && fromLocalInput(awareAt)
           ? { awareAt: fromLocalInput(awareAt) }
           : {}),
@@ -259,6 +261,30 @@ export default function CreateIncidentDialog({
             />
           )}
         </Field>
+      )}
+      {wholeOrg && can.projects.length > 0 && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="pb-1.5 text-caption font-medium text-foreground">
+            Affected projects (optional)
+          </legend>
+          <span className="pb-1 text-caption text-muted-foreground">
+            Each listed project shows the incident and its channels are notified.
+          </span>
+          <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+            {can.projects.map((p) => (
+              <Checkbox
+                key={p.projectId}
+                label={p.name}
+                checked={projectIds.includes(p.projectId)}
+                onChange={(e) =>
+                  setProjectIds((ids) =>
+                    e.target.checked ? [...ids, p.projectId] : ids.filter((x) => x !== p.projectId),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </fieldset>
       )}
       {monitorList.length > 0 && (
         <fieldset className="flex flex-col gap-1">

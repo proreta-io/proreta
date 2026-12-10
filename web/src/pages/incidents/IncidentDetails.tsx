@@ -59,6 +59,7 @@ import {
   AccessPanel,
   FindingsPanel,
   MonitorsPanel,
+  ProjectsPanel,
   PublishPanel,
   TagsPanel,
 } from "./IncidentPanels";
@@ -672,6 +673,7 @@ function Overview({ ctx }: { ctx: IncidentContext }) {
       </div>
       <aside className="flex min-w-0 flex-col gap-8">
         <MonitorsPanel ctx={ctx} />
+        {isOrganizationIncident(i) && <ProjectsPanel ctx={ctx} />}
         <TagsPanel ctx={ctx} />
         <FindingsPanel ctx={ctx} />
         <PublishPanel ctx={ctx} />

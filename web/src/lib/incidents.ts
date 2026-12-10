@@ -356,6 +356,10 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
       return "Linked a monitor";
     case "monitor_unlinked":
       return "Unlinked a monitor";
+    case "project_linked":
+      return "Listed a project as affected";
+    case "project_unlinked":
+      return "Took a project off the affected projects";
     case "page_published":
       return "Published on a status page";
     case "page_unpublished":

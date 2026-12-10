@@ -6,7 +6,10 @@
 -- channels are not used: like a monitor without a selection, an incident notifies its project.
 SELECT c.id, c.allow_restricted
 FROM notification_channels AS c
-WHERE c.tenant_id = @tenant_id AND c.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid AND c.deleted_at IS NULL AND c.status = 'active'
+WHERE c.tenant_id = @tenant_id AND c.deleted_at IS NULL AND c.status = 'active'
+  AND (c.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid
+       OR EXISTS (SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = c.tenant_id AND ip.incident_id = @incident_id::uuid AND ip.project_id = c.project_id))
+  AND (sqlc.narg(only_project)::uuid IS NULL OR c.project_id = sqlc.narg(only_project)::uuid)
   AND @event::text = ANY(c.events)
 ORDER BY c.created_at, c.id;
 
@@ -29,6 +32,7 @@ SELECT EXISTS (
     SELECT 1
     FROM incidents AS i
     JOIN notification_channels AS c ON c.tenant_id = i.tenant_id AND c.id = @channel_id
-    WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND c.project_id IS NOT DISTINCT FROM i.project_id
+    WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND (c.project_id IS NOT DISTINCT FROM i.project_id
+           OR EXISTS (SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = c.project_id))
       AND (i.visibility = 'tenant' OR c.allow_restricted)
 )::boolean;

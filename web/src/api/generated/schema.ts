@@ -3238,6 +3238,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incidents/{incidentId}/projects/{projectId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * List a project as affected by an organization incident
+     * @description For an organization incident (`incident.update`; 422 on `incidentId` for a project incident,
+     *     on `projectId` for a project the caller does not see). The project lists the incident, its
+     *     channels get `incident_opened`, and a page of the project may publish it. Linking a linked
+     *     project changes nothing.
+     */
+    put: operations["linkIncidentProject"];
+    post?: never;
+    /**
+     * Take a project off an organization incident
+     * @description Removes the link (`incident.update`); 404 when the project is not linked.
+     */
+    delete: operations["unlinkIncidentProject"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents/{incidentId}/status-pages/{statusPageId}": {
     parameters: {
       query?: never;
@@ -5652,6 +5684,8 @@ export interface components {
       /** @description Changes with every edit; send it back to `updateIncident` and `setIncidentStatus` */
       version: number;
       monitorIds?: string[];
+      /** @description The projects an organization incident was linked to by hand (see `linkIncidentProject`) */
+      affectedProjectIds?: string[];
       statusPageIds?: string[];
       /** @description For each status page the incident is published on, what it does to the linked components and daily bars */
       statusPageImpacts?: {
@@ -5705,6 +5739,8 @@ export interface components {
       commanderUserId?: string;
       visibility?: components["schemas"]["IncidentVisibility"];
       monitorIds?: string[];
+      /** @description The projects an organization incident affects (422 on `projectIds` for a project incident) */
+      projectIds?: string[];
       tags?: string[];
     };
     /** @description Only the given fields change. */
@@ -11284,6 +11320,74 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  linkIncidentProject: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident with its affected projects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  unlinkIncidentProject: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The incident with its affected projects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

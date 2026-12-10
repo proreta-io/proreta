@@ -5817,6 +5817,74 @@ paths:
           $ref: "#/components/responses/Conflict"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - $ref: "#/components/parameters/ProjectId"
+    put:
+      operationId: linkIncidentProject
+      x-experimental: true
+      summary: List a project as affected by an organization incident
+      description: |
+        For an organization incident (`incident.update`; 422 on `incidentId` for a project incident,
+        on `projectId` for a project the caller does not see). The project lists the incident, its
+        channels get `incident_opened`, and a page of the project may publish it. Linking a linked
+        project changes nothing.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its affected projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unlinkIncidentProject
+      x-experimental: true
+      summary: Take a project off an organization incident
+      description: Removes the link (`incident.update`); 404 when the project is not linked.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: The incident with its affected projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/status-pages/{statusPageId}:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -10268,6 +10336,12 @@ components:
           items:
             type: string
             format: uuid
+        affectedProjectIds:
+          type: array
+          description: The projects an organization incident was linked to by hand (see `linkIncidentProject`)
+          items:
+            type: string
+            format: uuid
         statusPageIds:
           type: array
           items:
@@ -10352,6 +10426,14 @@ components:
           type: array
           maxItems: 50
           uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        projectIds:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          description: The projects an organization incident affects (422 on `projectIds` for a project incident)
           items:
             type: string
             format: uuid

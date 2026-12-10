@@ -233,6 +233,8 @@ describe("organization incidents", () => {
     await userEvent.selectOptions(within(dialog).getByLabelText("Project"), "Whole organization");
     expect(within(dialog).queryByText("Security incident")).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Title"), "Database down");
+    const affected = within(dialog).getByRole("group", { name: /Affected projects/ });
+    await userEvent.click(within(affected).getAllByRole("checkbox")[0]!);
     await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
     expect(await screen.findByRole("heading", { name: "Database down" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("ORG-2 opened");
@@ -240,7 +242,40 @@ describe("organization incidents", () => {
       source: "manual",
       title: "Database down",
       severity: "sev3",
+      projectIds: ["p1"],
     });
+  });
+});
+
+describe("affected projects", () => {
+  it("lists a project on an organization incident", async () => {
+    let affected: string[] = [];
+    const current = () =>
+      incident({
+        id: "i8",
+        number: 2,
+        title: "Database down",
+        projectId: null,
+        affectedProjectIds: affected,
+      });
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents/i8": () => json(current()),
+      "GET /api/v1/incidents/i8/events": () => page([]),
+      "GET /api/v1/incidents/i8/followups": () => json({ items: [] }),
+      "PUT /api/v1/incidents/i8/projects/p1": () => {
+        affected = ["p1"];
+        return json(current());
+      },
+    });
+    renderApp("/incidents/i8");
+    const panel = (await screen.findByRole("heading", { name: "Affected projects" })).closest(
+      "section",
+    )!;
+    await userEvent.selectOptions(within(panel).getByLabelText("List a project"), "p1");
+    await userEvent.click(within(panel).getByRole("button", { name: "List" }));
+    expect(await within(panel).findByRole("button", { name: /Take off/ })).toBeInTheDocument();
+    expect(await sent(mock, "PUT", "/api/v1/incidents/i8/projects/p1")).toHaveLength(1);
   });
 });
 

@@ -1137,6 +1137,20 @@ export const linkIncidentMonitor = (incidentId: string, monitorId: string) =>
     }),
   );
 
+export const linkIncidentProject = (incidentId: string, projectId: string) =>
+  unwrap(
+    client.PUT("/api/v1/incidents/{incidentId}/projects/{projectId}", {
+      params: { path: { incidentId, projectId } },
+    }),
+  );
+
+export const unlinkIncidentProject = (incidentId: string, projectId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/incidents/{incidentId}/projects/{projectId}", {
+      params: { path: { incidentId, projectId } },
+    }),
+  );
+
 export const unlinkIncidentMonitor = (incidentId: string, monitorId: string) =>
   unwrap(
     client.DELETE("/api/v1/incidents/{incidentId}/monitors/{monitorId}", {

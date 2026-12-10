@@ -22,10 +22,16 @@ import (
 // restricted incident goes only to channels marked allow_restricted, so the others do not learn it
 // exists. Only public text is ever sent: body is "" for internal entries.
 func (m *Manager) notifyChange(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, event, body string) error {
+	return m.notifyChannels(ctx, q, a, in, event, body, nil)
+}
+
+// notifyChannels is notifyChange; only limits it to the channels of one project (the project an
+// organization incident was just linked to).
+func (m *Manager) notifyChannels(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, event, body string, only *uuid.UUID) error {
 	if in.Automatic() || in.Number == nil {
 		return nil
 	}
-	channels, err := q.IncidentChannels(ctx, incidentsdb.IncidentChannelsParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Event: event})
+	channels, err := q.IncidentChannels(ctx, incidentsdb.IncidentChannelsParams{TenantID: a.TenantID, ProjectID: in.ProjectID, IncidentID: in.ID, OnlyProject: only, Event: event})
 	if err != nil {
 		return fmt.Errorf("incidents: channels: %w", err)
 	}

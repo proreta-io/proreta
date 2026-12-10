@@ -168,6 +168,8 @@ var roleCalls = map[string]struct {
 	"archiveResolvedIncidents":   {authz.Member, http.MethodPost, "/api/v1/incident-archive", `{}`},
 	"linkIncidentMonitor":        {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/monitors/{domainId}", ""},
 	"unlinkIncidentMonitor":      {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/monitors/{domainId}", ""},
+	"linkIncidentProject":        {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/projects/{domainId}", ""},
+	"unlinkIncidentProject":      {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/projects/{domainId}", ""},
 	"publishIncident":            {authz.Maintainer, http.MethodPut, "/api/v1/incidents/{id}/status-pages/{domainId}", ""},
 	"unpublishIncident":          {authz.Maintainer, http.MethodDelete, "/api/v1/incidents/{id}/status-pages/{domainId}", ""},
 	"setIncidentTags":            {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/tags", `{"tags":[]}`},

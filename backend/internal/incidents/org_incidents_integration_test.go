@@ -159,3 +159,83 @@ func TestIntegrationOrganizationIncidents(t *testing.T) {
 		t.Fatalf("owner: %v", err)
 	}
 }
+
+// An organization incident lists the projects it affects: each shows it, its channels (and the
+// organization-wide ones) get the opening message once, and a project linked later is told then.
+func TestIntegrationAffectedProjects(t *testing.T) {
+	f := newMgr(t, "incaffected")
+	f.exec(`UPDATE tenants SET plan_key = 'internal' WHERE id = $1`, tenantA)
+	web := uuid.New()
+	f.exec(`INSERT INTO projects (id, tenant_id, name, slug) VALUES ($1, $2, 'Web', 'web')`, web, tenantA)
+	channel := func(project any) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		f.exec(`INSERT INTO notification_channels (id, tenant_id, type, config_encrypted, name, project_id, events) VALUES ($1, $2, 'slack_webhook', '\x01', $3, $4, ARRAY['incident_opened'])`,
+			id, tenantA, id.String(), project)
+		return id
+	}
+	inDefault, inWeb, orgWide := channel(f.project), channel(web), channel(nil)
+	sent := func(incident uuid.UUID) map[uuid.UUID]int {
+		t.Helper()
+		rows, err := f.admin.Query(f.ctx, `SELECT channel_id FROM notification_deliveries WHERE incident_id = $1 AND kind = 'incident_opened'`, incident)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		got := map[uuid.UUID]int{}
+		for rows.Next() {
+			var c uuid.UUID
+			if err := rows.Scan(&c); err != nil {
+				t.Fatal(err)
+			}
+			got[c]++
+		}
+		return got
+	}
+	maint := f.actor(f.maintainer)
+	created, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Cascade", Severity: "sev1", ProjectIDs: []uuid.UUID{f.project}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.AffectedProjectIDs) != 1 || created.AffectedProjectIDs[0] != f.project {
+		t.Fatalf("affected = %v", created.AffectedProjectIDs)
+	}
+	if got := sent(created.ID); got[orgWide] != 1 || got[inDefault] != 1 || len(got) != 2 {
+		t.Fatalf("opening went to %v", got)
+	}
+	// Linking a second project tells that project only; linking it again changes nothing.
+	for i := 0; i < 2; i++ {
+		if _, err := f.m.LinkProject(f.ctx, maint, created.ID, web); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := sent(created.ID); got[inWeb] != 1 || got[orgWide] != 1 || got[inDefault] != 1 {
+		t.Fatalf("after linking web: %v", got)
+	}
+	// The project list shows it, and a page of a linked project may publish it.
+	list, _, err := f.m.List(f.ctx, f.actor(f.projectOnly), incidents.ListFilter{ProjectID: &f.project})
+	if err != nil || len(list) != 1 || !list[0].Organization() {
+		t.Fatalf("project list: %v %v", list, err)
+	}
+	f.exec(`UPDATE incidents SET public_title = 'Outage' WHERE id = $1`, created.ID)
+	if _, err := f.m.PublishOnPage(f.ctx, maint, created.ID, f.page, ""); err != nil {
+		t.Fatalf("publish on a linked project's page: %v", err)
+	}
+	// Rules: a project incident has no affected projects; an unseen project is refused; unlinking works.
+	proj := f.create(f.member, incidents.CreateInput{})
+	if _, err := f.m.LinkProject(f.ctx, f.actor(f.member), proj.ID, web); err == nil {
+		t.Fatal("a project incident took an affected project")
+	} else {
+		mustField(t, err, "incidentId")
+	}
+	if _, err := f.m.LinkProject(f.ctx, f.actor(f.projectOnly), created.ID, web); err == nil {
+		t.Fatal("a project-only person linked")
+	}
+	out, err := f.m.UnlinkProject(f.ctx, maint, created.ID, web)
+	if err != nil || len(out.AffectedProjectIDs) != 1 {
+		t.Fatalf("unlink: %v %v", out.AffectedProjectIDs, err)
+	}
+	if _, err := f.m.UnlinkProject(f.ctx, maint, created.ID, web); err == nil {
+		t.Fatal("unlinked twice")
+	}
+}

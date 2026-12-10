@@ -1015,6 +1015,25 @@ func (q *Queries) LinkMonitor(ctx context.Context, arg LinkMonitorParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const linkProject = `-- name: LinkProject :execrows
+INSERT INTO incident_projects (tenant_id, incident_id, project_id) VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type LinkProjectParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+	ProjectID  uuid.UUID
+}
+
+func (q *Queries) LinkProject(ctx context.Context, arg LinkProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkProject, arg.TenantID, arg.IncidentID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listAccess = `-- name: ListAccess :many
 SELECT user_id, granted_by, created_at FROM incident_access WHERE tenant_id = $1 AND incident_id = $2 ORDER BY created_at, user_id
 `
@@ -1432,6 +1451,35 @@ func (q *Queries) ListIncidentPages(ctx context.Context, arg ListIncidentPagesPa
 	return items, nil
 }
 
+const listIncidentProjects = `-- name: ListIncidentProjects :many
+SELECT project_id FROM incident_projects WHERE tenant_id = $1 AND incident_id = $2 ORDER BY project_id
+`
+
+type ListIncidentProjectsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+func (q *Queries) ListIncidentProjects(ctx context.Context, arg ListIncidentProjectsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listIncidentProjects, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var project_id uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidents = `-- name: ListIncidents :many
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
@@ -1444,6 +1492,8 @@ WHERE i.tenant_id = $1
   AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
   AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid
+       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
+           SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = $7::uuid))
        OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
            SELECT 1 FROM incident_monitors AS im JOIN monitors AS mm ON mm.tenant_id = im.tenant_id AND mm.id = im.monitor_id
            WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = $7::uuid)))
@@ -1882,6 +1932,24 @@ type UnlinkMonitorParams struct {
 
 func (q *Queries) UnlinkMonitor(ctx context.Context, arg UnlinkMonitorParams) (int64, error) {
 	result, err := q.db.Exec(ctx, unlinkMonitor, arg.TenantID, arg.IncidentID, arg.MonitorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const unlinkProject = `-- name: UnlinkProject :execrows
+DELETE FROM incident_projects WHERE tenant_id = $1 AND incident_id = $2 AND project_id = $3
+`
+
+type UnlinkProjectParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+	ProjectID  uuid.UUID
+}
+
+func (q *Queries) UnlinkProject(ctx context.Context, arg UnlinkProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlinkProject, arg.TenantID, arg.IncidentID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}

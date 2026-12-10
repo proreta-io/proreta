@@ -163,7 +163,7 @@ func (s *server) createIncident(ctx context.Context, project uuid.UUID, b *gen.M
 	}
 	in := incidents.CreateInput{ProjectID: project, Title: b.Title, PublicTitle: deref(b.PublicTitle), Severity: string(b.Severity),
 		Summary: deref(b.Summary), StartedAt: b.StartedAt, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt, CommanderUserID: b.CommanderUserId,
-		MonitorIDs: deref(b.MonitorIds), Tags: deref(b.Tags)}
+		MonitorIDs: deref(b.MonitorIds), ProjectIDs: deref(b.ProjectIds), Tags: deref(b.Tags)}
 	if b.Source != nil {
 		in.Source = string(*b.Source)
 	}
@@ -324,6 +324,30 @@ func (s *server) LinkIncidentMonitor(ctx context.Context, req gen.LinkIncidentMo
 		return nil, err
 	}
 	return gen.LinkIncidentMonitor200JSONResponse(toManagedIncident(out, true)), nil
+}
+
+func (s *server) LinkIncidentProject(ctx context.Context, req gen.LinkIncidentProjectRequestObject) (gen.LinkIncidentProjectResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.LinkProject(ctx, a, req.IncidentId, req.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.LinkIncidentProject200JSONResponse(toManagedIncident(out, true)), nil
+}
+
+func (s *server) UnlinkIncidentProject(ctx context.Context, req gen.UnlinkIncidentProjectRequestObject) (gen.UnlinkIncidentProjectResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.UnlinkProject(ctx, a, req.IncidentId, req.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.UnlinkIncidentProject200JSONResponse(toManagedIncident(out, true)), nil
 }
 
 func (s *server) UnlinkIncidentMonitor(ctx context.Context, req gen.UnlinkIncidentMonitorRequestObject) (gen.UnlinkIncidentMonitorResponseObject, error) {
@@ -737,8 +761,8 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 		out.Severity = &sev
 	}
 	if detail {
-		monitorIDs, pageIDs, tags := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags)
-		out.MonitorIds, out.StatusPageIds, out.Tags = &monitorIDs, &pageIDs, &tags
+		monitorIDs, pageIDs, tags, projectIDs := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags), orEmpty(in.AffectedProjectIDs)
+		out.MonitorIds, out.StatusPageIds, out.Tags, out.AffectedProjectIds = &monitorIDs, &pageIDs, &tags, &projectIDs
 		impacts := make(map[string]gen.StatusPageImpact, len(in.PageImpacts))
 		for id, v := range in.PageImpacts {
 			impacts[id.String()] = gen.StatusPageImpact(v)

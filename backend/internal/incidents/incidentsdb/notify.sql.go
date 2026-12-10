@@ -15,15 +15,20 @@ const incidentChannels = `-- name: IncidentChannels :many
 
 SELECT c.id, c.allow_restricted
 FROM notification_channels AS c
-WHERE c.tenant_id = $1 AND c.project_id IS NOT DISTINCT FROM $2::uuid AND c.deleted_at IS NULL AND c.status = 'active'
-  AND $3::text = ANY(c.events)
+WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.status = 'active'
+  AND (c.project_id IS NOT DISTINCT FROM $2::uuid
+       OR EXISTS (SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = c.tenant_id AND ip.incident_id = $3::uuid AND ip.project_id = c.project_id))
+  AND ($4::uuid IS NULL OR c.project_id = $4::uuid)
+  AND $5::text = ANY(c.events)
 ORDER BY c.created_at, c.id
 `
 
 type IncidentChannelsParams struct {
-	TenantID  uuid.UUID
-	ProjectID *uuid.UUID
-	Event     string
+	TenantID    uuid.UUID
+	ProjectID   *uuid.UUID
+	IncidentID  uuid.UUID
+	OnlyProject *uuid.UUID
+	Event       string
 }
 
 type IncidentChannelsRow struct {
@@ -36,7 +41,13 @@ type IncidentChannelsRow struct {
 // The live, active channels of the incident's project that subscribe to the event. Organization-wide
 // channels are not used: like a monitor without a selection, an incident notifies its project.
 func (q *Queries) IncidentChannels(ctx context.Context, arg IncidentChannelsParams) ([]IncidentChannelsRow, error) {
-	rows, err := q.db.Query(ctx, incidentChannels, arg.TenantID, arg.ProjectID, arg.Event)
+	rows, err := q.db.Query(ctx, incidentChannels,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.IncidentID,
+		arg.OnlyProject,
+		arg.Event,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +71,8 @@ SELECT EXISTS (
     SELECT 1
     FROM incidents AS i
     JOIN notification_channels AS c ON c.tenant_id = i.tenant_id AND c.id = $1
-    WHERE i.tenant_id = $2 AND i.id = $3 AND c.project_id IS NOT DISTINCT FROM i.project_id
+    WHERE i.tenant_id = $2 AND i.id = $3 AND (c.project_id IS NOT DISTINCT FROM i.project_id
+           OR EXISTS (SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = c.project_id))
       AND (i.visibility = 'tenant' OR c.allow_restricted)
 )::boolean
 `

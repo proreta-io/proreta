@@ -171,7 +171,9 @@ type Incident struct {
 	ArchivedAt *time.Time
 	// Filled by Get only.
 	MonitorIDs []uuid.UUID
-	PageIDs    []uuid.UUID
+	// AffectedProjectIDs are the projects an organization incident was linked to by hand.
+	AffectedProjectIDs []uuid.UUID
+	PageIDs            []uuid.UUID
 	// PageImpacts is what the incident does to the components and bars of each page it is on.
 	PageImpacts map[uuid.UUID]string
 	Tags        []string
@@ -281,6 +283,8 @@ type CreateInput struct {
 	// Visibility defaults to restricted for a security incident and tenant otherwise.
 	Visibility string
 	MonitorIDs []uuid.UUID
+	// ProjectIDs are the affected projects of an organization incident.
+	ProjectIDs []uuid.UUID
 	Tags       []string
 }
 
@@ -309,6 +313,9 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	org := in.ProjectID == uuid.Nil
 	if org && in.Source == SourceSecurity {
 		verr.Add("projectId", "a security incident belongs to a project")
+	}
+	if !org && len(in.ProjectIDs) > 0 {
+		verr.Add("projectIds", "only an organization incident lists affected projects")
 	}
 	if err := verr.Err(); err != nil {
 		return Incident{}, err
@@ -377,6 +384,11 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 				return err
 			}
 		}
+		for _, p := range in.ProjectIDs {
+			if err := m.linkProject(ctx, q, a, id, p); err != nil {
+				return err
+			}
+		}
 		for _, t := range tags {
 			if err := q.InsertTag(ctx, incidentsdb.InsertTagParams{TenantID: a.TenantID, IncidentID: id, Tag: t}); err != nil {
 				return fmt.Errorf("incidents: tag: %w", err)
@@ -440,6 +452,9 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 	if in.MonitorIDs, err = q.ListIncidentMonitors(ctx, k); err != nil {
 		return Incident{}, fmt.Errorf("incidents: monitors: %w", err)
 	}
+	if in.AffectedProjectIDs, err = q.ListIncidentProjects(ctx, incidentsdb.ListIncidentProjectsParams(k)); err != nil {
+		return Incident{}, fmt.Errorf("incidents: projects: %w", err)
+	}
 	pages, err := q.ListIncidentPageImpacts(ctx, incidentsdb.ListIncidentPageImpactsParams(k))
 	if err != nil {
 		return Incident{}, fmt.Errorf("incidents: pages: %w", err)
@@ -452,7 +467,7 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 	if in.Tags, err = q.ListTags(ctx, incidentsdb.ListTagsParams(k)); err != nil {
 		return Incident{}, fmt.Errorf("incidents: tags: %w", err)
 	}
-	in.MonitorIDs, in.PageIDs, in.Tags = orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags)
+	in.MonitorIDs, in.AffectedProjectIDs, in.PageIDs, in.Tags = orEmpty(in.MonitorIDs), orEmpty(in.AffectedProjectIDs), orEmpty(in.PageIDs), orEmpty(in.Tags)
 	return in, nil
 }
 

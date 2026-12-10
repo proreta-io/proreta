@@ -11,6 +11,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
+	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
 )
 
@@ -66,6 +67,99 @@ func (m *Manager) monitorLink(ctx context.Context, a Actor, id, monitorID uuid.U
 	return out, err
 }
 
+// LinkProject lists a project as affected by an organization incident: the project shows the
+// incident and its channels are notified.
+func (m *Manager) LinkProject(ctx context.Context, a Actor, id, project uuid.UUID) (Incident, error) {
+	return m.projectLink(ctx, a, id, project, true)
+}
+
+// UnlinkProject takes a project off the affected projects of an organization incident.
+func (m *Manager) UnlinkProject(ctx context.Context, a Actor, id, project uuid.UUID) (Incident, error) {
+	return m.projectLink(ctx, a, id, project, false)
+}
+
+func (m *Manager) projectLink(ctx context.Context, a Actor, id, project uuid.UUID, link bool) (Incident, error) {
+	var out Incident
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, id, "incident.update")
+		if err != nil {
+			return err
+		}
+		if !cur.Organization() {
+			verr := &validation.Error{}
+			verr.Add("incidentId", "only an organization incident lists affected projects")
+			return verr
+		}
+		kind, action := "project_linked", "incident.project_linked"
+		fresh := false
+		if link {
+			if fresh, err = m.addProject(ctx, q, a, id, project); err != nil {
+				return err
+			}
+		} else {
+			if !a.Access.Sees(project) {
+				return ErrNotFound
+			}
+			n, err := q.UnlinkProject(ctx, incidentsdb.UnlinkProjectParams{TenantID: a.TenantID, IncidentID: id, ProjectID: project})
+			if err != nil {
+				return fmt.Errorf("incidents: unlink project: %w", err)
+			}
+			if n == 0 {
+				return ErrNotFound
+			}
+			kind, action = "project_unlinked", "incident.project_unlinked"
+		}
+		if link && !fresh {
+			out, err = m.get(ctx, q, a, id)
+			return err
+		}
+		data := map[string]any{"projectId": project.String()}
+		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: kind, Audience: AudienceInternal, Data: data}); err != nil {
+			return err
+		}
+		if err := m.audit(ctx, tx, a, action, "incident", id, data); err != nil {
+			return err
+		}
+		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {
+			return err
+		}
+		if out, err = m.get(ctx, q, a, id); err != nil {
+			return err
+		}
+		if link {
+			// The teams linked later get the same opening message the first channels got.
+			return m.notifyChannels(ctx, q, a, out, notify.EventIncidentOpened, "", &project)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// linkProject is addProject for a create, where linking twice is no event.
+func (m *Manager) linkProject(ctx context.Context, q *incidentsdb.Queries, a Actor, id, project uuid.UUID) error {
+	_, err := m.addProject(ctx, q, a, id, project)
+	return err
+}
+
+// addProject links a live project the actor sees (a field error otherwise) and reports whether the
+// link is new.
+func (m *Manager) addProject(ctx context.Context, q *incidentsdb.Queries, a Actor, id, project uuid.UUID) (bool, error) {
+	live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: project})
+	if err != nil {
+		return false, fmt.Errorf("incidents: project: %w", err)
+	}
+	if !live || !a.Access.Sees(project) {
+		verr := &validation.Error{}
+		verr.Add("projectId", "no such project")
+		return false, verr
+	}
+	n, err := q.LinkProject(ctx, incidentsdb.LinkProjectParams{TenantID: a.TenantID, IncidentID: id, ProjectID: project})
+	if err != nil {
+		return false, fmt.Errorf("incidents: link project: %w", err)
+	}
+	return n > 0, nil
+}
+
 // linkMonitor links a live monitor of project (a field error otherwise); linking twice is a no-op.
 func (m *Manager) linkMonitor(ctx context.Context, q *incidentsdb.Queries, a Actor, id, project, monitorID uuid.UUID) error {
 	mp, err := q.MonitorProject(ctx, incidentsdb.MonitorProjectParams{TenantID: a.TenantID, ID: monitorID})
@@ -115,7 +209,10 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 		if err != nil {
 			return fmt.Errorf("incidents: status page: %w", err)
 		}
-		if !mayUsePage(a, page.ProjectID, cur.ProjectID) {
+		if cur.AffectedProjectIDs, err = q.ListIncidentProjects(ctx, incidentsdb.ListIncidentProjectsParams{TenantID: a.TenantID, IncidentID: id}); err != nil {
+			return fmt.Errorf("incidents: projects: %w", err)
+		}
+		if !mayUsePage(a, page.ProjectID, cur) {
 			return ErrNotFound
 		}
 		kind, action := "page_published", "incident.page_published"
@@ -168,14 +265,16 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 	return out, err
 }
 
-// mayUsePage: a page of the incident's project needs statuspage.manage there; an
+// mayUsePage: a page of the incident's project (or of a project an organization incident affects) needs statuspage.manage there; an
 // organization-level page needs organization.statuspages.manage. Pages of other projects are not
 // offered (not found).
-func mayUsePage(a Actor, pageProject, incidentProject *uuid.UUID) bool {
+func mayUsePage(a Actor, pageProject *uuid.UUID, in Incident) bool {
 	if pageProject == nil {
 		return a.Access.Holds("organization.statuspages.manage")
 	}
-	return incidentProject != nil && *pageProject == *incidentProject && a.Access.CanIn(*incidentProject, "statuspage.manage")
+	// An organization incident may also go on the page of a project it was linked to.
+	mine := in.ProjectID != nil && *pageProject == *in.ProjectID || slices.Contains(in.AffectedProjectIDs, *pageProject)
+	return mine && a.Access.CanIn(*pageProject, "statuspage.manage")
 }
 
 // projectOf is the incident's project, uuid.Nil for an organization incident.

@@ -80,6 +80,10 @@ A failure that spans teams (a shared database, a network outage) belongs to the 
 | Open, change status, post updates, set the commander, tag, archive | An organization `member`, `maintainer` or `owner`, and anyone with the incident access `work`. A project-only person reads but does not change it |
 | Publish on a status page, edit the access list, change visibility | An organization `maintainer` or `owner`; an organization-level status page only |
 
+### Affected projects
+
+Besides monitors, an organization incident can list the projects it affects by hand (`affectedProjectIds`; `projectIds` when opening it, `PUT`/`DELETE /api/v1/incidents/{incidentId}/projects/{projectId}` later; `incident.update`, and the person must see the project). A listed project shows the incident in its list, a status page of that project may publish it (with `incident.manage` and `statuspage.manage` there), and the notification channels of that project get `incident_opened` together with the organization-wide ones. A project listed later is told at that moment, only its own channels; a channel that is already notified is not notified twice. Taking a project off stops the listing, not the messages already queued.
+
 Monitors of any project the person sees can be linked; the incident list shows an organization incident under a project too while one of its monitors is in that project. The commander needs an organization role of `member` or higher, or `work`. Notifications go to the organization-wide channels subscribed to the event (a project channel is never used). A security finding may link to an organization incident.
 
 ### Incident access for people without a project

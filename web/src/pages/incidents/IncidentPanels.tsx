@@ -5,6 +5,7 @@ import {
   grantIncidentAccess,
   incidentKeys,
   linkIncidentMonitor,
+  linkIncidentProject,
   listIncidentAccess,
   listSecurityFindings,
   listMonitorsPage,
@@ -14,6 +15,7 @@ import {
   revokeIncidentAccess,
   setIncidentTags,
   unlinkIncidentMonitor,
+  unlinkIncidentProject,
   unpublishIncident,
   updateSecurityFinding,
   type ManagedIncident,
@@ -157,6 +159,88 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
           </Button>
         </div>
       )}
+    </Panel>
+  );
+}
+
+/** The projects an organization incident affects: each lists it and gets its channels notified. */
+export function ProjectsPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i, canUpdate, fail } = ctx;
+  const apply = useApply(i.id);
+  const toast = useToast();
+  const can = usePermissions();
+  const [choice, setChoice] = useState("");
+  const linked = i.affectedProjectIds ?? [];
+  const nameOf = (id: string) =>
+    can.projects.find((p) => p.projectId === id)?.name ?? "A project you cannot see";
+  const available = can.projects.filter((p) => !linked.includes(p.projectId));
+  const link = useMutation({
+    mutationFn: (projectId: string) => linkIncidentProject(i.id, projectId),
+    onSuccess: (incident) => {
+      apply(incident);
+      setChoice("");
+      toast("Project listed");
+    },
+    onError: (err) => fail(err, "Could not list it."),
+  });
+  const unlink = useMutation({
+    mutationFn: (projectId: string) => unlinkIncidentProject(i.id, projectId),
+    onSuccess: (incident) => {
+      apply(incident);
+      toast("Project taken off");
+    },
+    onError: (err) => fail(err, "Could not take it off."),
+  });
+  return (
+    <Panel id="projects-heading" title="Affected projects">
+      {linked.length === 0 && <EmptyNote>No project is listed.</EmptyNote>}
+      {linked.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {linked.map((id) => (
+            <li key={id} className="flex items-center justify-between gap-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{nameOf(id)}</span>
+              {canUpdate && (
+                <Button
+                  variant="ghost"
+                  size="small"
+                  aria-label={`Take off ${nameOf(id)}`}
+                  disabled={unlink.isPending}
+                  onClick={() => unlink.mutate(id)}
+                >
+                  Take off
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canUpdate && available.length > 0 && (
+        <div className="flex items-end gap-2">
+          <Field label="List a project" className="min-w-0 flex-1">
+            {(c) => (
+              <Select {...c} value={choice} onChange={(e) => setChoice(e.target.value)}>
+                <option value="">Choose a project</option>
+                {available.map((p) => (
+                  <option key={p.projectId} value={p.projectId}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Button
+            variant="secondary"
+            disabled={!choice}
+            busy={link.isPending}
+            onClick={() => link.mutate(choice)}
+          >
+            List
+          </Button>
+        </div>
+      )}
+      <p className="text-caption text-muted-foreground">
+        A listed project shows this incident and its channels are told when it is listed.
+      </p>
     </Panel>
   );
 }

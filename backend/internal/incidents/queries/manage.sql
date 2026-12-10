@@ -32,6 +32,8 @@ WHERE i.tenant_id = @tenant_id
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
   AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid
        OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
+           SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = sqlc.narg(project_id)::uuid))
+       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
            SELECT 1 FROM incident_monitors AS im JOIN monitors AS mm ON mm.tenant_id = im.tenant_id AND mm.id = im.monitor_id
            WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = sqlc.narg(project_id)::uuid)))
   AND (NOT @org_only::boolean OR (i.project_id IS NULL AND i.source = 'manual'))
@@ -178,6 +180,16 @@ DELETE FROM incident_monitors WHERE tenant_id = @tenant_id AND incident_id = @in
 
 -- name: ListIncidentMonitors :many
 SELECT monitor_id FROM incident_monitors WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY monitor_id;
+
+-- name: LinkProject :execrows
+INSERT INTO incident_projects (tenant_id, incident_id, project_id) VALUES (@tenant_id, @incident_id, @project_id)
+ON CONFLICT DO NOTHING;
+
+-- name: UnlinkProject :execrows
+DELETE FROM incident_projects WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND project_id = @project_id;
+
+-- name: ListIncidentProjects :many
+SELECT project_id FROM incident_projects WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY project_id;
 
 -- name: StatusPageForIncident :one
 SELECT project_id, published FROM status_pages WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;

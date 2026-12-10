@@ -161,6 +161,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `GetPostmortem` | `GET /api/v1/incidents/{incidentId}/postmortem` | `postmortem.read` |
 | `PutPostmortem` | `PUT /api/v1/incidents/{incidentId}/postmortem` | `postmortem.write` |
 | `SetPostmortemStatus` | `POST /api/v1/incidents/{incidentId}/postmortem/status` | `postmortem.write` |
+| `UnlinkIncidentProject` | `DELETE /api/v1/incidents/{incidentId}/projects/{projectId}` | `incident.update` |
+| `LinkIncidentProject` | `PUT /api/v1/incidents/{incidentId}/projects/{projectId}` | `incident.update` |
 | `SetIncidentStatus` | `POST /api/v1/incidents/{incidentId}/status` | `incident.update` |
 | `UnpublishIncident` | `DELETE /api/v1/incidents/{incidentId}/status-pages/{statusPageId}` | `incident.manage` |
 | `PublishIncident` | `PUT /api/v1/incidents/{incidentId}/status-pages/{statusPageId}` | `incident.manage` |

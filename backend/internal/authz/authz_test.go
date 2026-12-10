@@ -42,7 +42,7 @@ var expectedMinimum = map[Role][]string{
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
 		"regenerateHeartbeatToken",
 		"createIncident", "createOrganizationIncident", "updateIncident", "postIncidentEvent", "setIncidentStatus", "acknowledgeIncident", "setIncidentCommander", "archiveIncident", "unarchiveIncident", "archiveResolvedIncidents",
-		"linkIncidentMonitor", "unlinkIncidentMonitor", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup",
+		"linkIncidentMonitor", "unlinkIncidentMonitor", "linkIncidentProject", "unlinkIncidentProject", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup",
 		"addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
