@@ -24,7 +24,6 @@ import {
 import {
   Badge,
   Button,
-  buttonClass,
   Checkbox,
   ConfirmDialog,
   ErrorState,
@@ -144,11 +143,6 @@ function IncidentList() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {can.anywhere("security.read") && (
-            <Link to="/security-findings" className={buttonClass("secondary")}>
-              Security findings
-            </Link>
-          )}
           {canCreate && <Button onClick={() => setCreating(true)}>Open incident</Button>}
         </div>
       </div>
