@@ -88,7 +88,15 @@ section > h2 { margin: 0 0 10px; }
 .bars li.s-operational { background: var(--ok); }
 .bars li.s-degraded { background: var(--warn); }
 .bars li.s-outage { background: var(--down); }
-.bars li:hover { opacity: 0.7; }
+/* Not opacity: the tip below is a child and would turn see-through with it. */
+.bars li:hover, .bars li:focus { background-image: linear-gradient(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.3)); }
+/* A native title waits a second and never shows on touch; the tip appears at once on hover and on tap or focus. */
+.bars li { position: relative; }
+.bars li:focus { outline: none; }
+.bars li::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 10; width: max-content; max-width: min(260px, 70vw); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; line-height: 1.4; white-space: normal; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; }
+.bars li:hover::after, .bars li:focus::after { opacity: 1; visibility: visible; }
+.bars li:nth-child(-n + 12)::after { left: 0; transform: none; }
+.bars li:nth-last-child(-n + 12)::after { left: auto; right: 0; transform: none; }
 .axis { display: flex; justify-content: space-between; gap: 8px; color: var(--subtle-foreground); }
 .axis .uptime { color: var(--muted-foreground); }
 

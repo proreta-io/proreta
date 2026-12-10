@@ -94,9 +94,6 @@ function Register() {
 
   return (
     <section className="flex flex-col gap-5 pt-6 sm:pt-10">
-      <Link to="/incidents" className="self-start text-caption text-muted-foreground underline">
-        ← Incidents
-      </Link>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-2">
           <h1 className="text-headline leading-[1.1] font-semibold tracking-[-0.02em] sm:text-display">

@@ -56,7 +56,7 @@
           <span class="state"><span class="shape s-{{.Status}}" aria-hidden="true"></span><span class="word s-{{.Status}}">{{.StatusText}}</span></span>
         </div>
         <ol class="bars" role="img" aria-label="{{.Summary}}">
-          {{range .Bars}}<li class="s-{{.Status}}" title="{{.Title}}"></li>{{end}}
+          {{range .Bars}}<li class="s-{{.Status}}" tabindex="0" data-tip="{{.Title}}"></li>{{end}}
         </ol>
         <div class="axis mono" aria-hidden="true">
           <span><span class="d90">90 days ago</span><span class="d30">30 days ago</span></span>
