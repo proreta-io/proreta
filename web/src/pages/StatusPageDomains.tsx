@@ -76,6 +76,23 @@ function StateBadge({ d }: { d: Domain }) {
  * says so instead of vanishing. Everybody who reads the page sees the list; `canManage` adds the actions and the form.
  */
 export function DomainsSection({ page, canManage }: { page: Page; canManage: boolean }) {
+  if (page.membersOnly) {
+    return (
+      <section aria-labelledby="domains-h" className="flex flex-col gap-3">
+        <h2 id="domains-h" className="text-lead font-semibold">
+          Custom domain
+        </h2>
+        <p className="text-caption text-muted-foreground">
+          Not available while the page is limited to signed-in members: the sign-in exists only on
+          the Proreta address.
+        </p>
+      </section>
+    );
+  }
+  return <DomainsList page={page} canManage={canManage} />;
+}
+
+function DomainsList({ page, canManage }: { page: Page; canManage: boolean }) {
   const usage = useUsage().data;
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useQuery({

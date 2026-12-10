@@ -7840,7 +7840,7 @@ components:
     StatusPage:
       type: object
       additionalProperties: false
-      required: [id, projectId, slug, title, description, logoUrl, accentColor, published, passwordProtected, publicUrl, componentCount, createdAt, updatedAt]
+      required: [id, projectId, slug, title, description, logoUrl, accentColor, published, passwordProtected, membersOnly, publicUrl, componentCount, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -7870,6 +7870,9 @@ components:
           type: boolean
         passwordProtected:
           type: boolean
+        membersOnly:
+          type: boolean
+          description: Only signed-in people of the page's project (or organization, for an organization-level page) can open it; others are sent to the sign-in. Excludes a password and custom domains.
         publicUrl:
           type: string
           description: Where visitors open the page (`<public URL>/status/<slug>`); answers 404 while unpublished
@@ -8118,6 +8121,9 @@ components:
           description: Empty removes the accent colour
         published:
           type: boolean
+        membersOnly:
+          type: boolean
+          description: "true limits the page to signed-in members; 422 while the page has a password or a custom domain"
     StatusPagePasswordPut:
       type: object
       additionalProperties: false

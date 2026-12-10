@@ -1,13 +1,23 @@
+import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { errorMessage, errorMeta } from "../api/client";
 import SetNewPassword from "../components/SetNewPassword";
 import { ErrorState } from "../components/ui";
+import { takeStatusReturn } from "../lib/statusReturn";
 import { useAuth } from "./AuthProvider";
 
 /** Renders the child routes only with a session (and a password of the user's own); otherwise redirects to /login keeping the target. */
 export default function RequireAuth() {
   const auth = useAuth();
   const location = useLocation();
+  const signedIn = auth.status !== "loading" && auth.status !== "error" && !!auth.session;
+
+  // Back to a members-only status page the visitor was sent from; it lives outside the app.
+  useEffect(() => {
+    if (!signedIn) return;
+    const target = takeStatusReturn();
+    if (target) window.location.assign(target);
+  }, [signedIn]);
 
   if (auth.status === "loading") {
     return (

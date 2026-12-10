@@ -13,6 +13,7 @@ const page: StatusPage = {
   accentColor: null,
   published: true,
   passwordProtected: false,
+  membersOnly: false,
   publicUrl: "https://proreta.example.com/status/acme",
   componentCount: 0,
   createdAt: "2026-11-01T00:00:00Z",

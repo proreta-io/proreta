@@ -90,6 +90,7 @@ var definerCalls = map[string]string{
 	"status_page_published_pages": `SELECT * FROM status_page_published_pages()`,
 	"status_page_snapshot":        `SELECT * FROM status_page_snapshot('acme')`,
 	"status_page_slug_held":       `SELECT status_page_slug_held('acme')`,
+	"status_page_member_access":   `SELECT status_page_member_access('acme', '\x00')`,
 	// The domain functions: lookups answer nothing for an unknown host; record_check and takeover
 	// refuse an unknown domain (PRD03) or a missing tenant (PRD02).
 	"status_page_domain_lookup":        `SELECT * FROM status_page_domain_lookup('status.acme.com')`,

@@ -2,6 +2,8 @@
 
 A customer can serve a status page at the root of its own host, such as `https://status.example.com/`, after proving control of the name in DNS. The feature is **off by default** and its API operations are still marked experimental. Proreta verifies hosts, routes them to the right page and tells a TLS proxy which hosts may get a certificate; **terminating TLS for customer hosts is the operator's job**, and the chart ships no proxy for it.
 
+A page limited to signed-in members cannot have a custom domain (see [members-only pages](status-page.md#members-only-pages)): the sign-in cookie exists only on the installation's host.
+
 ## Before you turn it on
 - `statuspage.enabled: true` and a working [status page](status-page.md) on the installation host.
 - A host name of your own for customers to point at (`cnameTarget`, for example `customers.example.net`) that resolves to the proxy or Gateway terminating TLS for customer hosts.

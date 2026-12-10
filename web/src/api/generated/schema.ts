@@ -4393,6 +4393,8 @@ export interface components {
       accentColor: string | null;
       published: boolean;
       passwordProtected: boolean;
+      /** @description Only signed-in people of the page's project (or organization, for an organization-level page) can open it; others are sent to the sign-in. Excludes a password and custom domains. */
+      membersOnly: boolean;
       /**
        * @description Where visitors open the page (`<public URL>/status/<slug>`); answers 404 while unpublished
        * @example https://proreta.example.com/status/acme
@@ -4531,6 +4533,8 @@ export interface components {
       /** @description Empty removes the accent colour */
       accentColor?: string;
       published?: boolean;
+      /** @description true limits the page to signed-in members; 422 while the page has a password or a custom domain */
+      membersOnly?: boolean;
     };
     StatusPagePasswordPut: {
       /** Format: password */
