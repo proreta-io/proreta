@@ -236,8 +236,9 @@ WHERE ip.tenant_id = @tenant_id AND ip.incident_id = @incident_id
 ORDER BY p.name, p.id;
 
 -- name: ListIncidentPageRefs :many
--- The published status pages the incident is on, by title.
-SELECT sp.id, sp.title
+-- The published status pages the incident is on, by title. restricted: only signed-in members or
+-- people with the password may open the page.
+SELECT sp.id, sp.title, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted
 FROM incident_status_pages AS s
 JOIN status_pages AS sp ON sp.tenant_id = s.tenant_id AND sp.id = s.status_page_id AND sp.deleted_at IS NULL AND sp.published
 WHERE s.tenant_id = @tenant_id AND s.incident_id = @incident_id
@@ -270,7 +271,10 @@ DELETE FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id =
 SELECT status_page_id FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY status_page_id;
 
 -- name: ListIncidentPageImpacts :many
-SELECT status_page_id, impact FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY status_page_id;
+SELECT s.status_page_id, s.impact, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted
+FROM incident_status_pages AS s
+JOIN status_pages AS sp ON sp.tenant_id = s.tenant_id AND sp.id = s.status_page_id
+WHERE s.tenant_id = @tenant_id AND s.incident_id = @incident_id ORDER BY s.status_page_id;
 
 -- name: CountIncidentPages :one
 SELECT count(*)::int FROM incident_status_pages AS s

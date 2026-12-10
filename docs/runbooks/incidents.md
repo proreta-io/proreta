@@ -86,6 +86,8 @@ Besides monitors, an organization incident can list the projects it affects by h
 
 Monitors of any project the person sees can be linked; the incident list shows an organization incident under a project too while one of its monitors is in that project. The commander needs an organization role of `member` or higher, or `work`. Notifications go to the organization-wide channels subscribed to the event (a project channel is never used). A security finding may link to an organization incident.
 
+A status page that is members only or protected by a password is not named to a reader outside its project (for an organization page, outside the organization): its title and id are left out of `references` and `statusPages`. The people of the project, and anyone who manages the page, still see it.
+
 ### Who can be named
 
 Naming a person never opens anything for them. A commander, a follow-up owner and a finding's responsible person must each be able to change that kind of item: a member or higher for the commander and follow-up owner of a project incident, a maintainer or higher for the responsible person of a project finding, and for organization incidents and findings the people who work on them (organization member or `work` incident access; owner, maintainer or `work` security access for security). The access list takes anybody who may read. Others get 422 on the field.

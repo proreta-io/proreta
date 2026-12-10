@@ -1470,7 +1470,10 @@ func (q *Queries) ListIncidentMonitors(ctx context.Context, arg ListIncidentMoni
 }
 
 const listIncidentPageImpacts = `-- name: ListIncidentPageImpacts :many
-SELECT status_page_id, impact FROM incident_status_pages WHERE tenant_id = $1 AND incident_id = $2 ORDER BY status_page_id
+SELECT s.status_page_id, s.impact, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted
+FROM incident_status_pages AS s
+JOIN status_pages AS sp ON sp.tenant_id = s.tenant_id AND sp.id = s.status_page_id
+WHERE s.tenant_id = $1 AND s.incident_id = $2 ORDER BY s.status_page_id
 `
 
 type ListIncidentPageImpactsParams struct {
@@ -1481,6 +1484,8 @@ type ListIncidentPageImpactsParams struct {
 type ListIncidentPageImpactsRow struct {
 	StatusPageID uuid.UUID
 	Impact       string
+	ProjectID    *uuid.UUID
+	Restricted   bool
 }
 
 func (q *Queries) ListIncidentPageImpacts(ctx context.Context, arg ListIncidentPageImpactsParams) ([]ListIncidentPageImpactsRow, error) {
@@ -1492,7 +1497,12 @@ func (q *Queries) ListIncidentPageImpacts(ctx context.Context, arg ListIncidentP
 	var items []ListIncidentPageImpactsRow
 	for rows.Next() {
 		var i ListIncidentPageImpactsRow
-		if err := rows.Scan(&i.StatusPageID, &i.Impact); err != nil {
+		if err := rows.Scan(
+			&i.StatusPageID,
+			&i.Impact,
+			&i.ProjectID,
+			&i.Restricted,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1504,7 +1514,7 @@ func (q *Queries) ListIncidentPageImpacts(ctx context.Context, arg ListIncidentP
 }
 
 const listIncidentPageRefs = `-- name: ListIncidentPageRefs :many
-SELECT sp.id, sp.title
+SELECT sp.id, sp.title, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted
 FROM incident_status_pages AS s
 JOIN status_pages AS sp ON sp.tenant_id = s.tenant_id AND sp.id = s.status_page_id AND sp.deleted_at IS NULL AND sp.published
 WHERE s.tenant_id = $1 AND s.incident_id = $2
@@ -1517,11 +1527,14 @@ type ListIncidentPageRefsParams struct {
 }
 
 type ListIncidentPageRefsRow struct {
-	ID    uuid.UUID
-	Title string
+	ID         uuid.UUID
+	Title      string
+	ProjectID  *uuid.UUID
+	Restricted bool
 }
 
-// The published status pages the incident is on, by title.
+// The published status pages the incident is on, by title. restricted: only signed-in members or
+// people with the password may open the page.
 func (q *Queries) ListIncidentPageRefs(ctx context.Context, arg ListIncidentPageRefsParams) ([]ListIncidentPageRefsRow, error) {
 	rows, err := q.db.Query(ctx, listIncidentPageRefs, arg.TenantID, arg.IncidentID)
 	if err != nil {
@@ -1531,7 +1544,12 @@ func (q *Queries) ListIncidentPageRefs(ctx context.Context, arg ListIncidentPage
 	var items []ListIncidentPageRefsRow
 	for rows.Next() {
 		var i ListIncidentPageRefsRow
-		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.ProjectID,
+			&i.Restricted,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

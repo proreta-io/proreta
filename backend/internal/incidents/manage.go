@@ -521,10 +521,13 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 	}
 	in.PageImpacts = make(map[uuid.UUID]string, len(pages))
 	for _, p := range pages {
+		if !pageVisible(a, p.ProjectID, p.Restricted) {
+			continue
+		}
 		in.PageIDs = append(in.PageIDs, p.StatusPageID)
 		in.PageImpacts[p.StatusPageID] = p.Impact
 	}
-	if in.Refs, err = m.refs(ctx, q, a.TenantID, id); err != nil {
+	if in.Refs, err = m.refs(ctx, q, a, id); err != nil {
 		return Incident{}, err
 	}
 	if in.Approvals, err = m.approvals(ctx, q, a.TenantID, id); err != nil {
@@ -736,7 +739,8 @@ func orEmpty[T any](s []T) []T {
 	return s
 }
 
-func (m *Manager) refs(ctx context.Context, q *incidentsdb.Queries, tenantID, id uuid.UUID) (Refs, error) {
+func (m *Manager) refs(ctx context.Context, q *incidentsdb.Queries, a Actor, id uuid.UUID) (Refs, error) {
+	tenantID := a.TenantID
 	var r Refs
 	mons, err := q.ListIncidentMonitorRefs(ctx, incidentsdb.ListIncidentMonitorRefsParams{TenantID: tenantID, IncidentID: id})
 	if err != nil {
@@ -758,9 +762,12 @@ func (m *Manager) refs(ctx context.Context, q *incidentsdb.Queries, tenantID, id
 	if err != nil {
 		return r, fmt.Errorf("incidents: page refs: %w", err)
 	}
-	r.StatusPages = make([]NameRef, len(pages))
-	for i, x := range pages {
-		r.StatusPages[i] = NameRef{ID: x.ID, Name: x.Title}
+	r.StatusPages = make([]NameRef, 0, len(pages))
+	r.StatusPages = r.StatusPages[:0]
+	for _, x := range pages {
+		if pageVisible(a, x.ProjectID, x.Restricted) {
+			r.StatusPages = append(r.StatusPages, NameRef{ID: x.ID, Name: x.Title})
+		}
 	}
 	return r, nil
 }
@@ -791,4 +798,17 @@ func (m *Manager) ListOrgPeople(ctx context.Context, a Actor, security bool) ([]
 		return nil
 	})
 	return out, err
+}
+
+// pageVisible reports whether the actor may learn that a status page exists: a public page to
+// anyone who sees the incident, a restricted one (members only, or a password) only to those who
+// belong to its project, or to the organization for an organization page.
+func pageVisible(a Actor, project *uuid.UUID, restricted bool) bool {
+	if !restricted {
+		return true
+	}
+	if project == nil {
+		return authz.Valid(a.Access.Role)
+	}
+	return a.Access.Sees(*project)
 }

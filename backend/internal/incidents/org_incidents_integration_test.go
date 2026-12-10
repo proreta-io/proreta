@@ -467,6 +467,21 @@ func TestIntegrationOrganizationReferences(t *testing.T) {
 		len(got.Refs.Projects) != 1 || got.Refs.Projects[0].Name == "" || len(got.Refs.StatusPages) != 1 || got.Refs.StatusPages[0].Name == "" {
 		t.Fatalf("refs = %+v", got.Refs)
 	}
+	// A members-only or password-protected page is not named to a reader outside its project, and
+	// its id is left out too; the people of the project still see it.
+	for _, set := range []string{`members_only = true`, `password_hash = '$argon2id$x'`} {
+		f.exec(`UPDATE status_pages SET members_only = false, password_hash = NULL WHERE id = $1`, f.page)
+		f.exec(`UPDATE status_pages SET `+set+` WHERE id = $1`, f.page)
+		hidden, err := f.m.Get(f.ctx, qa, inc.ID)
+		if err != nil || len(hidden.Refs.StatusPages) != 0 || len(hidden.PageIDs) != 0 || len(hidden.PageImpacts) != 0 {
+			t.Fatalf("%s: a restricted page showed to a reader outside its project: %+v %v", set, hidden.Refs.StatusPages, err)
+		}
+		seen, err := f.m.Get(f.ctx, maint, inc.ID)
+		if err != nil || len(seen.Refs.StatusPages) != 1 || len(seen.PageIDs) != 1 {
+			t.Fatalf("%s: the project's own people lost the page: %+v %v", set, seen.Refs.StatusPages, err)
+		}
+	}
+	f.exec(`UPDATE status_pages SET members_only = false, password_hash = NULL WHERE id = $1`, f.page)
 	// The people who may be named: members and up, and the access work; a reader of the kind only.
 	people, err := f.m.ListOrgPeople(f.ctx, qa, false)
 	if err != nil {
