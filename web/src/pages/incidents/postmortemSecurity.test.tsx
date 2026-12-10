@@ -258,6 +258,20 @@ describe("security findings register", () => {
     );
   });
 
+  it("shows the menu entry without security.read only when a finding is visible to the person", async () => {
+    const items = [finding({ assigneeUserId: "u1" })];
+    mockApi({
+      ...register("member"),
+      ...routes(),
+      "GET /api/v1/security-findings": () => json({ items, nextCursor: null }),
+    });
+    renderApp("/incidents/i1");
+    expect((await screen.findAllByRole("link", { name: "Security findings" }))[0]).toHaveAttribute(
+      "href",
+      "/security-findings",
+    );
+  });
+
   it("links an unlinked finding to the incident and takes one off", async () => {
     let linked = [finding({ id: "sf2", number: 7, title: "Leaked key", incidentId: "i1" })];
     const free = finding({ id: "sf1", title: "Weak TLS", incidentId: null });
