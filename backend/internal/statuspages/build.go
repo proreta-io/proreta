@@ -108,6 +108,7 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 		if inc.ResolvedAt != nil {
 			status = "resolved"
 		}
+		Note(&snap.Components[at[*inc.MonitorID]], days, inc.StartedAt, inc.ResolvedAt, IncidentTitle([]string{name}), now)
 		snap.add(Incident{ID: IncidentRef(page.ID, inc.ID), Title: IncidentTitle([]string{name}), Components: []string{name},
 			StartedAt: inc.StartedAt, ResolvedAt: inc.ResolvedAt, Status: status, Updates: []Update{}}, now)
 	}

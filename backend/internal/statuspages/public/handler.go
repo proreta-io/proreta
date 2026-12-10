@@ -899,7 +899,6 @@ type barView struct {
 	Status statuspages.Status
 	Date   string
 	Rows   []string
-	Uptime string
 }
 
 type incidentView struct {
@@ -985,10 +984,7 @@ func (h *handler) pageView(r *http.Request, slug string, s statuspages.Snapshot,
 		}
 		cv.Summary = "Last 90 days: " + cv.Uptime + "."
 		for _, d := range c.Days {
-			bar := barView{Status: d.Status, Date: formatDay(d.Date), Rows: d.Notes, Uptime: "No data"}
-			if d.Uptime != nil {
-				bar.Uptime = formatPercent(*d.Uptime) + " uptime"
-			}
+			bar := barView{Status: d.Status, Date: formatDay(d.Date), Rows: d.Notes}
 			if len(bar.Rows) == 0 {
 				switch d.Status {
 				case statuspages.Operational:

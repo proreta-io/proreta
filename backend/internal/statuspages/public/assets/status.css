@@ -100,7 +100,6 @@ section > h2 { margin: 0 0 10px; }
 .tip-date { color: var(--muted-foreground); font-size: 13px; }
 .tip-row { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
 .tip-row .shape { margin-top: 4px; width: 12px; height: 12px; }
-.tip-uptime { color: var(--subtle-foreground); font-size: 12px; }
 .axis { display: flex; justify-content: space-between; gap: 8px; color: var(--subtle-foreground); }
 .axis .uptime { color: var(--muted-foreground); }
 

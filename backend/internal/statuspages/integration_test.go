@@ -334,9 +334,18 @@ func TestIntegrationUnlistedMonitorIncidents(t *testing.T) {
 	if _, err := svc.PutComponents(ctx, a, page.ID, []statuspages.ComponentInput{{MonitorID: quiet, PublicName: "Cron"}, {MonitorID: loud, PublicName: "API"}}); err != nil {
 		t.Fatal(err)
 	}
+	// The hour still open is not in the rollups yet: its raw results count, one failure of two.
+	f.exec(`INSERT INTO check_results (tenant_id, monitor_id, location_id, checked_at, ok, error_kind) VALUES
+		($1, $2, $3, date_trunc('hour', now()), true, NULL), ($1, $2, $3, date_trunc('hour', now()) + interval '1 second', false, 'timeout')`,
+		tenant, loud, defaultLocation)
 	before, err := svc.Preview(ctx, a, page.ID)
 	if err != nil || len(before.ActiveIncidents) != 1 || len(before.PastIncidents) != 1 {
 		t.Fatalf("listed: %+v %v", before, err)
+	}
+	// The open incident is named in the tip of its day, and the open hour is in the day's uptime.
+	today := before.Components[1].Days[len(before.Components[1].Days)-1]
+	if len(today.Notes) != 1 || today.Notes[0] != "API is unavailable" || today.Uptime == nil || *today.Uptime != 50 {
+		t.Fatalf("today: %+v", today)
 	}
 	f.exec(`UPDATE monitors SET incidents_on_status_page = false WHERE tenant_id = $1`, tenant)
 	after, err := svc.Preview(ctx, a, page.ID)
@@ -345,6 +354,9 @@ func TestIntegrationUnlistedMonitorIncidents(t *testing.T) {
 	}
 	if len(after.ActiveIncidents) != 0 || len(after.PastIncidents) != 0 {
 		t.Fatalf("still listed: %+v", after)
+	}
+	if n := after.Components[1].Days[len(after.Components[1].Days)-1].Notes; len(n) != 0 {
+		t.Fatalf("unlisted incident named: %v", n)
 	}
 	// The component and the heartbeat's bars still follow the checks.
 	if after.Components[1].Status != statuspages.Outage || after.Components[0].Uptime == nil || *after.Components[0].Uptime >= 100 ||

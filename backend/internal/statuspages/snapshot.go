@@ -356,6 +356,31 @@ func rank(s Status) int {
 // and an open incident raises the component itself. days are the UTC starts of the bars. A day
 // without data is marked too, so the incident shows even when the monitor had nothing to say.
 func Mark(c *Component, days []time.Time, start time.Time, end *time.Time, impact Status, title string, now time.Time) {
+	covered(c, days, start, end, now, func(d *Day) {
+		if rank(impact) > rank(d.Status) {
+			d.Status = impact
+		}
+		addNote(d, title)
+	})
+	if end == nil && rank(impact) > rank(c.Status) {
+		c.Status = impact
+	}
+}
+
+// Note lists an incident in the tip of every day it covered without changing any colour: the
+// bars of an automatic incident already follow the checks.
+func Note(c *Component, days []time.Time, start time.Time, end *time.Time, title string, now time.Time) {
+	covered(c, days, start, end, now, func(d *Day) { addNote(d, title) })
+}
+
+func addNote(d *Day, title string) {
+	if !slices.Contains(d.Notes, title) {
+		d.Notes = append(d.Notes, title)
+	}
+}
+
+// covered calls fn for each bar the span [start, end) touches; end nil means up to now.
+func covered(c *Component, days []time.Time, start time.Time, end *time.Time, now time.Time, fn func(*Day)) {
 	last := now
 	if end != nil {
 		last = *end
@@ -364,14 +389,6 @@ func Mark(c *Component, days []time.Time, start time.Time, end *time.Time, impac
 		if i >= len(c.Days) || !start.Before(d.Add(24*time.Hour)) || last.Before(d) {
 			continue
 		}
-		if rank(impact) > rank(c.Days[i].Status) {
-			c.Days[i].Status = impact
-		}
-		if !slices.Contains(c.Days[i].Notes, title) {
-			c.Days[i].Notes = append(c.Days[i].Notes, title)
-		}
-	}
-	if end == nil && rank(impact) > rank(c.Status) {
-		c.Status = impact
+		fn(&c.Days[i])
 	}
 }
