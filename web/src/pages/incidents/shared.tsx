@@ -71,6 +71,9 @@ export function VisibilityBadge({ incident }: { incident: Pick<ManagedIncident, 
 export interface Person {
   userId: string;
   name: string;
+  /** Set for the organization's own people: who may work on organization incidents and security. */
+  worksIncidents?: boolean;
+  worksSecurity?: boolean;
 }
 
 /**
@@ -86,10 +89,16 @@ export function usePeople(projectId: string | null) {
             userId: m.userId,
             name: m.displayName || m.login || "Unnamed",
           }))
-        : (await listMembersPage()).items.map((m) => ({
-            userId: m.userId,
-            name: m.displayName || m.login || "Unnamed",
-          })),
+        : (await listMembersPage()).items.map((m) => {
+            const manager = m.role === "owner" || m.role === "maintainer";
+            return {
+              userId: m.userId,
+              name: m.displayName || m.login || "Unnamed",
+              // Who may work on organization incidents and on organization security (mirrors the server).
+              worksIncidents: manager || m.role === "member" || m.incidentAccess === "work",
+              worksSecurity: manager || m.securityAccess === "work",
+            };
+          }),
     staleTime: 60_000,
   });
   return useMemo(() => {

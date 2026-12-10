@@ -174,7 +174,11 @@ func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, te
 		}
 		if !ok {
 			verr := &validation.Error{}
-			verr.Add(field, "may not work on organization incidents")
+			if in.OrgSecurity() {
+				verr.Add(field, "may not work on organization security")
+			} else {
+				verr.Add(field, "may not work on organization incidents")
+			}
 			return verr
 		}
 		return nil

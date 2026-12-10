@@ -155,7 +155,10 @@ function Details({ section }: { section: Section }) {
     canUpdate: has("incident.update"),
     canManage: has("incident.manage"),
     nameOf: people.nameOf,
-    people: people.people,
+    // An organization incident can name only people who work on it (the server refuses others).
+    people: isOrganizationIncident(i)
+      ? people.people.filter((p) => (i.source === "security" ? p.worksSecurity : p.worksIncidents))
+      : people.people,
     fail: (err, what) => {
       if (isConflict(err)) setConflict(true);
       else toast(`${what} ${incidentErrorMessage(err)}`, "error");

@@ -378,6 +378,8 @@ export function FindingForm({
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
   const people = usePeople(values.project || null);
+  // An organization finding can be assigned only to people who work on organization security.
+  const assignable = values.project ? people.people : people.people.filter((p) => p.worksSecurity);
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
     queryKey: [...incidentKeys.list(values.project, {}), "picker"],
@@ -585,12 +587,12 @@ export function FindingForm({
               >
                 <option value="">Nobody</option>
                 {values.assigneeUserId &&
-                  !people.people.some((p) => p.userId === values.assigneeUserId) && (
+                  !assignable.some((p) => p.userId === values.assigneeUserId) && (
                     <option value={values.assigneeUserId}>
                       {people.nameOf(values.assigneeUserId)}
                     </option>
                   )}
-                {people.people.map((p) => (
+                {assignable.map((p) => (
                   <option key={p.userId} value={p.userId}>
                     {p.name}
                   </option>
