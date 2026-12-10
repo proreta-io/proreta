@@ -59,6 +59,12 @@ func TestMembersOnlyPage(t *testing.T) {
 	if r.code != http.StatusOK || !strings.Contains(r.body, "Database") {
 		t.Fatalf("member: %d, want the page", r.code)
 	}
+	// Those routes answer 404 for it, so the page must not link to them.
+	for _, link := range []string{"/feed.rss", ".json"} {
+		if strings.Contains(r.body, link) {
+			t.Fatalf("a members-only page links to %s", link)
+		}
+	}
 	if cc := r.header.Get("Cache-Control"); cc != "private, no-store" || !strings.Contains(r.header.Get("Vary"), "Cookie") {
 		t.Fatalf("member answer must not be shared-cacheable: %q %q", cc, r.header.Get("Vary"))
 	}

@@ -12,7 +12,7 @@
 {{end}}
 
 {{define "page"}}{{template "head" .}}
-<link rel="alternate" type="application/rss+xml" title="{{.Title}} incidents" href="{{.RSSURL}}">
+{{if not .NoIndex}}<link rel="alternate" type="application/rss+xml" title="{{.Title}} incidents" href="{{.RSSURL}}">{{end}}
 </head>
 <body>
 <div class="wrap">
@@ -83,8 +83,8 @@
 </main>
 <footer class="page">
   <span class="grow">Times are UTC. Automatic checks; updates within a minute.</span>
-  <a href="{{.RSSURL}}">RSS</a>
-  <a href="{{.JSONURL}}">JSON</a>
+  {{if not .NoIndex}}<a href="{{.RSSURL}}">RSS</a>
+  <a href="{{.JSONURL}}">JSON</a>{{end}}
   {{if .Custom}}<a href="https://github.com/proreta-io/proreta" rel="noopener noreferrer">Status page by Proreta</a>{{if .AbuseURL}}<a href="{{.AbuseURL}}" rel="noopener noreferrer">Report abuse</a>{{end}}{{else}}<a href="https://github.com/proreta-io/proreta" rel="noopener noreferrer">Powered by Proreta</a>{{end}}
 </footer>
 </div>
