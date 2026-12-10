@@ -491,6 +491,8 @@ var operations = map[string]Permission{
 	"createorganizationincident": "incident.create",
 	"listincidentpeople":         "incident.read",
 	"setpostmortemtemplate":      "incident.settings",
+	"getincidenttemplate":        "incident.read",
+	"setincidenttemplate":        "incident.settings",
 	"requestincidentapproval":    "incident.update",
 	"decideincidentapproval":     "incident.manage",
 	"linkincidentproject":        "incident.update",

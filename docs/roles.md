@@ -138,6 +138,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ArchiveResolvedIncidents` | `POST /api/v1/incident-archive` | `incident.update` |
 | `ListIncidentPeople` | `GET /api/v1/incident-people` | `incident.read` |
 | `GetIncidentStats` | `GET /api/v1/incident-stats` | `incident.read` |
+| `GetIncidentTemplate` | `GET /api/v1/incident-template` | `incident.read` |
+| `SetIncidentTemplate` | `PUT /api/v1/incident-template` | `incident.settings` |
 | `ListIncidents` | `GET /api/v1/incidents` | `incident.read` |
 | `CreateOrganizationIncident` | `POST /api/v1/incidents` | `incident.create` |
 | `GetIncident` | `GET /api/v1/incidents/{incidentId}` | `incident.read` |

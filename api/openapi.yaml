@@ -6337,6 +6337,63 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incident-template:
+    get:
+      operationId: getIncidentTemplate
+      x-experimental: true
+      summary: The text a new incident's summary starts from
+      description: The organization's own template (`custom` true), or an empty text while it has none.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setIncidentTemplate
+      x-experimental: true
+      summary: Set the summary template of the organization
+      description: |
+        Sets the Markdown a new incident's summary starts from (`incident.settings`: owner and
+        maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
+        removes it.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemTemplateUpdate"
+      responses:
+        "200":
+          description: The template now in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/approvals:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -11088,6 +11145,15 @@ components:
         custom:
           type: boolean
           description: true when the organization replaced the built-in template
+    IncidentTemplate:
+      type: object
+      additionalProperties: false
+      required: [bodyMd, custom]
+      properties:
+        bodyMd:
+          type: string
+        custom:
+          type: boolean
     PostmortemTemplateUpdate:
       type: object
       additionalProperties: false

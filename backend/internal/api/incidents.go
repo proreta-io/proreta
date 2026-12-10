@@ -538,6 +538,38 @@ func (s *server) template(ctx context.Context) (gen.GetPostmortemTemplate200JSON
 	return gen.GetPostmortemTemplate200JSONResponse{Version: version, BodyMd: body, Custom: custom}, nil
 }
 
+func (s *server) incidentTemplate(ctx context.Context) (gen.IncidentTemplate, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return gen.IncidentTemplate{}, err
+	}
+	body, custom, err := s.incidents.IncidentTemplateText(ctx, a)
+	return gen.IncidentTemplate{BodyMd: body, Custom: custom}, err
+}
+
+func (s *server) GetIncidentTemplate(ctx context.Context, _ gen.GetIncidentTemplateRequestObject) (gen.GetIncidentTemplateResponseObject, error) {
+	t, err := s.incidentTemplate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetIncidentTemplate200JSONResponse(t), nil
+}
+
+func (s *server) SetIncidentTemplate(ctx context.Context, req gen.SetIncidentTemplateRequestObject) (gen.SetIncidentTemplateResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.SetIncidentTemplate(ctx, a, req.Body.BodyMd); err != nil {
+		return nil, err
+	}
+	t, err := s.incidentTemplate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SetIncidentTemplate200JSONResponse(t), nil
+}
+
 func (s *server) SetPostmortemTemplate(ctx context.Context, req gen.SetPostmortemTemplateRequestObject) (gen.SetPostmortemTemplateResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {

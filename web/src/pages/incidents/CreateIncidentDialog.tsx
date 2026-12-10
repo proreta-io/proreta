@@ -3,12 +3,14 @@ import { useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   createManagedIncident,
+  getIncidentTemplate,
   incidentKeys,
   listMonitorsPage,
   queryKeys,
   type IncidentSeverity,
   type ManagedIncident,
 } from "../../api/endpoints";
+import MarkdownField from "../../components/MarkdownField";
 import { useToast } from "../../components/Toasts";
 import {
   Alert,
@@ -18,7 +20,6 @@ import {
   Input,
   Segmented,
   Select,
-  Textarea,
 } from "../../components/ui";
 import {
   fromLocalInput,
@@ -31,7 +32,7 @@ import {
 import { usePermissions } from "../../lib/permissions";
 
 const TITLE_MAX = 200;
-const SUMMARY_MAX = 10_000;
+const SUMMARY_MAX = 100_000;
 /** The value of the project choice that opens an incident of the whole organization. */
 const ORG = "__organization";
 
@@ -79,6 +80,17 @@ export default function CreateIncidentDialog({
   const [publicTitle, setPublicTitle] = useState("");
   const [severity, setSeverity] = useState<IncidentSeverity>("sev3");
   const [summary, setSummary] = useState("");
+  // The organization's template fills an empty summary once it has loaded.
+  const template = useQuery({
+    queryKey: incidentKeys.incidentTemplate,
+    queryFn: getIncidentTemplate,
+    staleTime: Infinity,
+  });
+  const [seeded, setSeeded] = useState(false);
+  if (!seeded && template.data) {
+    setSeeded(true);
+    if (summary === "") setSummary(template.data.bodyMd);
+  }
   const [monitorIds, setMonitorIds] = useState<string[]>([]);
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [awareAt, setAwareAt] = useState(() => toLocalInput(new Date().toISOString()));
@@ -249,11 +261,16 @@ export default function CreateIncidentDialog({
           </Select>
         )}
       </Field>
-      <Field label="Summary (optional)" hint="Internal." error={errors.summary}>
-        {(c) => (
-          <Textarea {...c} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
-        )}
-      </Field>
+      <MarkdownField
+        label="Summary (optional)"
+        hint="Internal."
+        value={summary}
+        onChange={setSummary}
+        editable
+        error={errors.summary}
+        rows={10}
+        max={SUMMARY_MAX}
+      />
       {kind === "security" && (
         <Field
           label="Aware since"

@@ -12,10 +12,11 @@ const base = (role: "owner" | "member") => ({
     json({ summary: { up: 0, down: 0, paused: 0, unknown: 0 }, items: [] }),
   "GET /api/v1/channels": () => json({ items: [] }),
   "GET /api/v1/status-pages": () => json({ items: [] }),
+  "GET /api/v1/incident-template": () => json({ bodyMd: "", custom: false }),
   "GET /api/v1/usage": () => json({ plan: "free", limits: {}, usage: {} }),
 });
 
-describe("postmortem template settings", () => {
+describe("template settings", () => {
   it("saves the organization's own template and goes back to the built-in one", async () => {
     let custom = false;
     const mock = mockApi({
@@ -29,24 +30,35 @@ describe("postmortem template settings", () => {
       },
     });
     renderApp("/settings");
-    const box = await screen.findByLabelText("Template (Markdown)");
+    const box = await screen.findByLabelText("Postmortem template (Markdown)");
     expect(box).toHaveValue("# Built-in");
     await userEvent.clear(box);
     await userEvent.type(box, "# Ours");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save postmortem template" }));
     expect(await screen.findByText("Template saved")).toBeInTheDocument();
     expect((await sent(mock, "PUT", "/api/v1/postmortem-template"))[0]!.body).toEqual({
       bodyMd: "# Ours",
     });
     await userEvent.click(screen.getByRole("button", { name: "Use the built-in template" }));
     expect(await screen.findByText("Back to the built-in template")).toBeInTheDocument();
-    expect(screen.getByLabelText("Template (Markdown)")).toHaveValue("# Built-in");
+    expect(screen.getByLabelText("Postmortem template (Markdown)")).toHaveValue("# Built-in");
+  });
+
+  it("seeds a new incident's summary from the incident template", async () => {
+    mockApi({
+      ...base("owner"),
+      "GET /api/v1/incident-template": () => json({ bodyMd: "Severity\n\n* SEV1", custom: true }),
+    });
+    renderApp("/settings");
+    expect(await screen.findByLabelText("Incident template (Markdown)")).toHaveValue(
+      "Severity\n\n* SEV1",
+    );
   });
 
   it("is not offered to a member", async () => {
     mockApi({ ...base("member") });
     renderApp("/settings");
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Template (Markdown)")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Postmortem template (Markdown)")).not.toBeInTheDocument();
   });
 });

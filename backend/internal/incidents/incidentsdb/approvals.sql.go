@@ -58,6 +58,17 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 	return kind, err
 }
 
+const getIncidentTemplateText = `-- name: GetIncidentTemplateText :one
+SELECT incident_template FROM incident_settings WHERE tenant_id = $1
+`
+
+func (q *Queries) GetIncidentTemplateText(ctx context.Context, tenantID uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, getIncidentTemplateText, tenantID)
+	var incident_template *string
+	err := row.Scan(&incident_template)
+	return incident_template, err
+}
+
 const getPostmortemTemplateText = `-- name: GetPostmortemTemplateText :one
 SELECT postmortem_template FROM incident_settings WHERE tenant_id = $1
 `
@@ -231,12 +242,47 @@ func (q *Queries) PostmortemStatuses(ctx context.Context, arg PostmortemStatuses
 	return items, nil
 }
 
-const resetPostmortemTemplateText = `-- name: ResetPostmortemTemplateText :exec
-DELETE FROM incident_settings WHERE tenant_id = $1
+const resetIncidentTemplateText = `-- name: ResetIncidentTemplateText :exec
+UPDATE incident_settings SET incident_template = NULL, updated_by = $1, updated_at = now() WHERE tenant_id = $2
 `
 
-func (q *Queries) ResetPostmortemTemplateText(ctx context.Context, tenantID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, resetPostmortemTemplateText, tenantID)
+type ResetIncidentTemplateTextParams struct {
+	UpdatedBy *uuid.UUID
+	TenantID  uuid.UUID
+}
+
+func (q *Queries) ResetIncidentTemplateText(ctx context.Context, arg ResetIncidentTemplateTextParams) error {
+	_, err := q.db.Exec(ctx, resetIncidentTemplateText, arg.UpdatedBy, arg.TenantID)
+	return err
+}
+
+const resetPostmortemTemplateText = `-- name: ResetPostmortemTemplateText :exec
+UPDATE incident_settings SET postmortem_template = NULL, updated_by = $1, updated_at = now() WHERE tenant_id = $2
+`
+
+type ResetPostmortemTemplateTextParams struct {
+	UpdatedBy *uuid.UUID
+	TenantID  uuid.UUID
+}
+
+func (q *Queries) ResetPostmortemTemplateText(ctx context.Context, arg ResetPostmortemTemplateTextParams) error {
+	_, err := q.db.Exec(ctx, resetPostmortemTemplateText, arg.UpdatedBy, arg.TenantID)
+	return err
+}
+
+const setIncidentTemplateText = `-- name: SetIncidentTemplateText :exec
+INSERT INTO incident_settings (tenant_id, incident_template, updated_by) VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id) DO UPDATE SET incident_template = EXCLUDED.incident_template, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type SetIncidentTemplateTextParams struct {
+	TenantID  uuid.UUID
+	Body      *string
+	UpdatedBy *uuid.UUID
+}
+
+func (q *Queries) SetIncidentTemplateText(ctx context.Context, arg SetIncidentTemplateTextParams) error {
+	_, err := q.db.Exec(ctx, setIncidentTemplateText, arg.TenantID, arg.Body, arg.UpdatedBy)
 	return err
 }
 

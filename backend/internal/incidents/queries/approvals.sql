@@ -36,4 +36,14 @@ INSERT INTO incident_settings (tenant_id, postmortem_template, updated_by) VALUE
 ON CONFLICT (tenant_id) DO UPDATE SET postmortem_template = EXCLUDED.postmortem_template, updated_by = EXCLUDED.updated_by, updated_at = now();
 
 -- name: ResetPostmortemTemplateText :exec
-DELETE FROM incident_settings WHERE tenant_id = @tenant_id;
+UPDATE incident_settings SET postmortem_template = NULL, updated_by = @updated_by, updated_at = now() WHERE tenant_id = @tenant_id;
+
+-- name: GetIncidentTemplateText :one
+SELECT incident_template FROM incident_settings WHERE tenant_id = @tenant_id;
+
+-- name: SetIncidentTemplateText :exec
+INSERT INTO incident_settings (tenant_id, incident_template, updated_by) VALUES (@tenant_id, @body, @updated_by)
+ON CONFLICT (tenant_id) DO UPDATE SET incident_template = EXCLUDED.incident_template, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: ResetIncidentTemplateText :exec
+UPDATE incident_settings SET incident_template = NULL, updated_by = @updated_by, updated_at = now() WHERE tenant_id = @tenant_id;

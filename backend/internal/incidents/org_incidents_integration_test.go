@@ -578,6 +578,32 @@ func TestIntegrationApprovalsAndTemplate(t *testing.T) {
 	if _, custom, _ = f.m.PostmortemTemplateText(f.ctx, maint); custom {
 		t.Fatal("reset left the custom template")
 	}
+
+	// The incident template is separate: setting one does not touch the postmortem template.
+	if b, c, err := f.m.IncidentTemplateText(f.ctx, maint); err != nil || c || b != "" {
+		t.Fatalf("default incident template: %q %v %v", b, c, err)
+	}
+	if err := f.m.SetPostmortemTemplate(f.ctx, maint, "# Pm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.SetIncidentTemplate(f.ctx, maint, "Severity\n\n* SEV1"); err != nil {
+		t.Fatal(err)
+	}
+	if b, c, _ := f.m.IncidentTemplateText(f.ctx, maint); !c || b != "Severity\n\n* SEV1" {
+		t.Fatalf("incident template: %q %v", b, c)
+	}
+	if b, c, _ := f.m.PostmortemTemplateText(f.ctx, maint); !c || b != "# Pm" {
+		t.Fatalf("postmortem template changed: %q %v", b, c)
+	}
+	if err := f.m.SetIncidentTemplate(f.ctx, maint, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, c, _ := f.m.IncidentTemplateText(f.ctx, maint); c {
+		t.Fatal("reset left the incident template")
+	}
+	if _, c, _ := f.m.PostmortemTemplateText(f.ctx, maint); !c {
+		t.Fatal("resetting the incident template removed the postmortem one")
+	}
 }
 
 // The summary is Markdown: a long written-up finding is accepted, a script link is not.

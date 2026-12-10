@@ -204,7 +204,7 @@ func (m *Manager) SetPostmortemTemplate(ctx context.Context, a Actor, body strin
 		user := a.UserID
 		var err error
 		if body == "" {
-			err = q.ResetPostmortemTemplateText(ctx, a.TenantID)
+			err = q.ResetPostmortemTemplateText(ctx, incidentsdb.ResetPostmortemTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &user})
 		} else {
 			err = q.SetPostmortemTemplateText(ctx, incidentsdb.SetPostmortemTemplateTextParams{TenantID: a.TenantID, Body: &body, UpdatedBy: &user})
 		}
@@ -218,4 +218,46 @@ func (m *Manager) SetPostmortemTemplate(ctx context.Context, a Actor, body strin
 func isUnique(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// IncidentTemplateText returns the text a new incident's summary starts from (empty when unset).
+func (m *Manager) IncidentTemplateText(ctx context.Context, a Actor) (string, bool, error) {
+	body, custom := "", false
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		t, err := q.GetIncidentTemplateText(ctx, a.TenantID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows) || err == nil && t == nil:
+			return nil
+		case err != nil:
+			return fmt.Errorf("incidents: incident template: %w", err)
+		}
+		body, custom = *t, true
+		return nil
+	})
+	return body, custom, err
+}
+
+// SetIncidentTemplate sets the summary template of the organization; an empty body unsets it.
+func (m *Manager) SetIncidentTemplate(ctx context.Context, a Actor, body string) error {
+	body = strings.TrimSpace(body)
+	if body != "" {
+		if err := validateMarkdown(body); err != nil {
+			verr := &validation.Error{}
+			verr.Add("bodyMd", err.Error())
+			return verr
+		}
+	}
+	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		user := a.UserID
+		var err error
+		if body == "" {
+			err = q.ResetIncidentTemplateText(ctx, incidentsdb.ResetIncidentTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &user})
+		} else {
+			err = q.SetIncidentTemplateText(ctx, incidentsdb.SetIncidentTemplateTextParams{TenantID: a.TenantID, Body: &body, UpdatedBy: &user})
+		}
+		if err != nil {
+			return fmt.Errorf("incidents: set incident template: %w", err)
+		}
+		return m.audit(ctx, tx, a, "incident.incident_template_updated", "organization", a.TenantID, map[string]any{"reset": body == ""})
+	})
 }

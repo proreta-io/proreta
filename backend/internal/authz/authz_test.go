@@ -36,7 +36,7 @@ var expectedMinimum = map[Role][]string{
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
 		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",
-		"getIncidentStats", "listIncidentPeople", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
+		"getIncidentStats", "listIncidentPeople", "getIncidentTemplate", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
 	},
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
@@ -47,7 +47,7 @@ var expectedMinimum = map[Role][]string{
 	},
 	Maintainer: {
 		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
-		"decideIncidentApproval", "setPostmortemTemplate", "listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
+		"decideIncidentApproval", "setPostmortemTemplate", "setIncidentTemplate", "listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 		"createProject", "updateProject", "putProjectMember", "removeProjectMember",
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",

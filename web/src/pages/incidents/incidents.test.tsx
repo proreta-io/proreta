@@ -367,4 +367,21 @@ describe("open incident dialog", () => {
       awareAt: "2026-12-04T09:30:00.000Z",
     });
   });
+
+  it("starts a new incident's summary from the organization's template", async () => {
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([]),
+      "GET /api/v1/incident-template": () =>
+        json({ bodyMd: "Severity\n\n* SEV1: production is down", custom: true }),
+    });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Summary (optional)")).toHaveValue(
+        "Severity\n\n* SEV1: production is down",
+      ),
+    );
+  });
 });

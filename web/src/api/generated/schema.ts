@@ -3506,6 +3506,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incident-template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The text a new incident's summary starts from
+     * @description The organization's own template (`custom` true), or an empty text while it has none.
+     */
+    get: operations["getIncidentTemplate"];
+    /**
+     * Set the summary template of the organization
+     * @description Sets the Markdown a new incident's summary starts from (`incident.settings`: owner and
+     *     maintainer; same limits and link rules as a postmortem, 422 otherwise). An empty `bodyMd`
+     *     removes it.
+     */
+    put: operations["setIncidentTemplate"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents/{incidentId}/approvals": {
     parameters: {
       query?: never;
@@ -5868,6 +5894,7 @@ export interface components {
       /** @description Needed before the incident can be published on a status page */
       publicTitle?: string;
       severity: components["schemas"]["IncidentSeverity"];
+      /** @description Markdown, internal; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422) */
       summary?: string;
       /**
        * @description `investigating` when omitted
@@ -5902,6 +5929,7 @@ export interface components {
       /** @description An empty string removes it */
       publicTitle?: string;
       severity?: components["schemas"]["IncidentSeverity"];
+      /** @description Markdown, internal; raw HTML is shown as text and a link scheme other than http, https and mailto is refused (422) */
       summary?: string;
       /** Format: date-time */
       detectedAt?: string;
@@ -6062,6 +6090,10 @@ export interface components {
       version: number;
       bodyMd: string;
       /** @description true when the organization replaced the built-in template */
+      custom: boolean;
+    };
+    IncidentTemplate: {
+      bodyMd: string;
       custom: boolean;
     };
     PostmortemTemplateUpdate: {
@@ -11985,6 +12017,61 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PostmortemTemplate"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getIncidentTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentTemplate"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setIncidentTemplate: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PostmortemTemplateUpdate"];
+      };
+    };
+    responses: {
+      /** @description The template now in use */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentTemplate"];
         };
       };
       400: components["responses"]["BadRequest"];
