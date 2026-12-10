@@ -153,7 +153,9 @@ function Details({ section }: { section: Section }) {
     projectId
       ? can.inProject(projectId, permission)
       : isOrganizationIncident(i)
-        ? can.orgIncident(permission)
+        ? i.source === "security"
+          ? can.orgSecurity(permission)
+          : can.orgIncident(permission)
         : can.org(permission);
   const ctx: IncidentContext = {
     incident: i,

@@ -37,6 +37,7 @@ import {
   TriangleShape,
 } from "../../components/ui";
 import {
+  canManageFinding,
   FINDING_SEVERITIES,
   FINDING_STATUS_LABELS,
   incidentErrorMessage,
@@ -197,7 +198,8 @@ function Register() {
                       </span>
                       <span className="text-caption text-muted-foreground">
                         {[
-                          !projectId && projectName(f.projectId),
+                          !projectId &&
+                            (f.projectId ? projectName(f.projectId) : "Whole organization"),
                           f.component,
                           f.reportedBy && `reported by ${f.reportedBy}`,
                         ]
@@ -252,7 +254,7 @@ function Register() {
                   <Td className="text-caption">{FINDING_STATUS_LABELS[f.status]}</Td>
                   {canManage && (
                     <Td>
-                      {can.inProject(f.projectId, "security.manage") && (
+                      {canManageFinding(can, f) && (
                         <Button
                           variant="ghost"
                           size="small"
@@ -304,7 +306,7 @@ type Errors = Partial<Record<keyof Values | "general", string>>;
 
 function valuesOf(f: SecurityFinding | undefined, projectId: string): Values {
   return {
-    project: f?.projectId ?? projectId,
+    project: f ? (f.projectId ?? "") : projectId,
     title: f?.title ?? "",
     description: f?.description ?? "",
     severity: f?.severity ?? "medium",
@@ -330,7 +332,7 @@ const OPTIONAL = [
 
 /** The PATCH body: changed fields, and `clear` for optional values that were emptied. */
 export function findingUpdate(f: SecurityFinding, v: Values): SecurityFindingUpdate {
-  const before = valuesOf(f, f.projectId);
+  const before = valuesOf(f, f.projectId ?? "");
   const body: SecurityFindingUpdate = { version: f.version };
   const clear: NonNullable<SecurityFindingUpdate["clear"]> = [];
   if (v.title.trim() !== before.title) body.title = v.title.trim();
@@ -362,6 +364,8 @@ export function FindingForm({
   const queryClient = useQueryClient();
   const toast = useToast();
   const choices = can.org("security.manage") ? can.projects : can.projectsWith("security.manage");
+  // The whole organization is one more place for a finding (maintainer and up, or security access "work").
+  const orgChoice = can.orgSecurity("security.manage");
   const [values, setValues] = useState(() =>
     valuesOf(finding, projectId ?? choices[0]?.projectId ?? ""),
   );
@@ -377,8 +381,12 @@ export function FindingForm({
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
     queryKey: [...incidentKeys.list(values.project, {}), "picker"],
-    queryFn: () => listManagedIncidents(values.project, {}),
-    enabled: !!values.project,
+    queryFn: () =>
+      listManagedIncidents(
+        values.project || undefined,
+        values.project ? {} : { organization: true },
+      ),
+    enabled: !!values.project || orgChoice,
     select: (d) => d.items.filter((i) => i.number !== null),
   });
 
@@ -387,7 +395,7 @@ export function FindingForm({
       finding
         ? updateSecurityFinding(finding.id, findingUpdate(finding, values))
         : createSecurityFinding({
-            projectId: values.project,
+            ...(values.project ? { projectId: values.project } : {}),
             title: values.title.trim(),
             severity: values.severity,
             status: values.status,
@@ -415,7 +423,7 @@ export function FindingForm({
 
   function submit() {
     const found: Errors = { ...validateCvss(values.cvssVector, values.cvssScore) };
-    if (!values.project) found.project = "Choose a project.";
+    if (!values.project && !orgChoice) found.project = "Choose a project.";
     if (!values.title.trim()) found.title = "Enter a title.";
     else if ([...values.title.trim()].length > 200) found.title = "Use 200 characters or fewer.";
     setErrors(found);
@@ -444,7 +452,7 @@ export function FindingForm({
       )}
       {errors.general && <Alert title="Could not save.">{errors.general}</Alert>}
       <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
-        {!finding && choices.length > 1 && (
+        {!finding && choices.length + (orgChoice ? 1 : 0) > 1 && (
           <Field label="Project" error={errors.project}>
             {(c) => (
               <Select
@@ -455,6 +463,7 @@ export function FindingForm({
                   set("incidentId", "");
                 }}
               >
+                {orgChoice && <option value="">Whole organization</option>}
                 {choices.map((p) => (
                   <option key={p.projectId} value={p.projectId}>
                     {p.name}

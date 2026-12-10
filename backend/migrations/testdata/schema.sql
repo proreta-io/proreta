@@ -244,6 +244,7 @@ memberships.3 role text
 memberships.4 created_at timestamp with time zone not null default now()
 memberships.5 last_used_at timestamp with time zone
 memberships.6 incident_access text
+memberships.7 security_access text
 monitor_channels.1 tenant_id uuid not null
 monitor_channels.2 monitor_id uuid not null
 monitor_channels.3 channel_id uuid not null
@@ -405,7 +406,7 @@ rollup_state.2 watermark timestamp with time zone not null
 rollup_state.3 updated_at timestamp with time zone not null default now()
 security_findings.1 id uuid not null
 security_findings.2 tenant_id uuid not null
-security_findings.3 project_id uuid not null
+security_findings.3 project_id uuid
 security_findings.4 number integer not null
 security_findings.5 title text not null
 security_findings.6 description text not null default ''::text
@@ -624,7 +625,7 @@ incident_followups incident_followups_url_check CHECK (((external_url ~ '^https:
 incident_monitors incident_monitors_pkey PRIMARY KEY (incident_id, monitor_id)
 incident_monitors incident_monitors_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_monitors incident_monitors_tenant_id_monitor_id_fkey FOREIGN KEY (tenant_id, monitor_id) REFERENCES monitors(tenant_id, id)
-incident_org_counters incident_org_counters_kind_check CHECK ((kind = ANY (ARRAY['incident'::text, 'restricted'::text])))
+incident_org_counters incident_org_counters_kind_check CHECK ((kind = ANY (ARRAY['incident'::text, 'restricted'::text, 'finding'::text])))
 incident_org_counters incident_org_counters_last_number_check CHECK ((last_number >= 1))
 incident_org_counters incident_org_counters_pkey PRIMARY KEY (tenant_id, kind)
 incident_org_counters incident_org_counters_tenant_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
@@ -651,7 +652,6 @@ incidents incidents_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES 
 incidents incidents_public_title_check CHECK (((char_length(public_title) >= 1) AND (char_length(public_title) <= 200)))
 incidents incidents_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 64)))
 incidents incidents_resolve_reason_check CHECK ((resolve_reason = ANY (ARRAY['recovered'::text, 'paused'::text, 'deleted'::text, 'url_changed'::text, 'location_changed'::text, 'revoked'::text, 'manual'::text])))
-incidents incidents_security_project_check CHECK (((source <> 'security'::text) OR (project_id IS NOT NULL)))
 incidents incidents_severity_check CHECK ((severity = ANY (ARRAY['sev1'::text, 'sev2'::text, 'sev3'::text, 'sev4'::text])))
 incidents incidents_source_check CHECK ((source = ANY (ARRAY['monitor'::text, 'specula'::text, 'manual'::text, 'security'::text])))
 incidents incidents_source_owner_check CHECK ((((source = 'monitor'::text) = (monitor_id IS NOT NULL)) AND ((source = 'specula'::text) = (specula_id IS NOT NULL))))
@@ -692,6 +692,7 @@ mail_outbox mail_outbox_status_check CHECK ((status = ANY (ARRAY['pending'::text
 memberships memberships_incident_access_check CHECK ((incident_access = ANY (ARRAY['read'::text, 'work'::text])))
 memberships memberships_pkey PRIMARY KEY (tenant_id, user_id)
 memberships memberships_role_check CHECK ((role = ANY (ARRAY['owner'::text, 'maintainer'::text, 'member'::text, 'viewer'::text])))
+memberships memberships_security_access_check CHECK ((security_access = ANY (ARRAY['read'::text, 'work'::text])))
 memberships memberships_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 memberships memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
 monitor_channels monitor_channels_pkey PRIMARY KEY (monitor_id, channel_id)
@@ -972,7 +973,7 @@ CREATE INDEX incident_tags_tag_idx ON public.incident_tags USING btree (tenant_i
 CREATE INDEX incidents_monitor_started_idx ON public.incidents USING btree (tenant_id, monitor_id, started_at DESC)
 CREATE UNIQUE INDEX incidents_one_open_per_monitor_idx ON public.incidents USING btree (monitor_id) WHERE ((resolved_at IS NULL) AND (monitor_id IS NOT NULL))
 CREATE UNIQUE INDEX incidents_one_open_per_specula_idx ON public.incidents USING btree (specula_id) WHERE ((resolved_at IS NULL) AND (specula_id IS NOT NULL))
-CREATE UNIQUE INDEX incidents_org_number_idx ON public.incidents USING btree (tenant_id, number_kind, number) WHERE ((project_id IS NULL) AND (source = 'manual'::text))
+CREATE UNIQUE INDEX incidents_org_number_idx ON public.incidents USING btree (tenant_id, number_kind, number) WHERE ((project_id IS NULL) AND (source = ANY (ARRAY['manual'::text, 'security'::text])))
 CREATE UNIQUE INDEX incidents_pkey ON public.incidents USING btree (id)
 CREATE UNIQUE INDEX incidents_project_number_idx ON public.incidents USING btree (tenant_id, project_id, number_kind, number) WHERE (number IS NOT NULL)
 CREATE INDEX incidents_project_started_idx ON public.incidents USING btree (tenant_id, project_id, started_at DESC) WHERE (project_id IS NOT NULL)
@@ -1042,6 +1043,7 @@ CREATE UNIQUE INDEX result_rollups_hourly_pkey ON public.result_rollups_hourly U
 CREATE UNIQUE INDEX rollup_dirty_hours_pkey ON public.rollup_dirty_hours USING btree (hour)
 CREATE UNIQUE INDEX rollup_state_pkey ON public.rollup_state USING btree (singleton)
 CREATE UNIQUE INDEX security_findings_number_key ON public.security_findings USING btree (tenant_id, project_id, number)
+CREATE UNIQUE INDEX security_findings_org_number_idx ON public.security_findings USING btree (tenant_id, number) WHERE (project_id IS NULL)
 CREATE UNIQUE INDEX security_findings_pkey ON public.security_findings USING btree (id)
 CREATE INDEX security_findings_project_idx ON public.security_findings USING btree (tenant_id, project_id, created_at DESC, id)
 CREATE UNIQUE INDEX security_findings_tenant_id_id_key ON public.security_findings USING btree (tenant_id, id)

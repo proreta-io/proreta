@@ -659,7 +659,7 @@ func (s *server) CreateSecurityFinding(ctx context.Context, req gen.CreateSecuri
 		return nil, err
 	}
 	b := req.Body
-	in := incidents.FindingInput{ProjectID: b.ProjectId, Title: b.Title, Description: deref(b.Description), Severity: string(b.Severity),
+	in := incidents.FindingInput{ProjectID: deref(b.ProjectId), Title: b.Title, Description: deref(b.Description), Severity: string(b.Severity),
 		CVSSVector: deref(b.CvssVector), CVSSScore: b.CvssScore, Component: deref(b.Component), IncidentID: b.IncidentId,
 		DueOn: dateOf(b.DueOn), ReportedBy: deref(b.ReportedBy), AssigneeUserID: b.AssigneeUserId}
 	if b.Status != nil {

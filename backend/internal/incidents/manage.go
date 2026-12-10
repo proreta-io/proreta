@@ -112,8 +112,16 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 		return a.Access.CanIn(*in.ProjectID, p)
 	case !in.Organization():
 		return a.Access.Holds(p)
+	case in.OrgSecurity():
+		switch p {
+		case "incident.read", "postmortem.read":
+			return a.orgSecurity()
+		case "incident.manage", "postmortem.publish":
+			return a.Access.Holds(p)
+		}
+		return a.Access.HoldsOrgSecurity(p)
 	case p == "incident.read" || p == "postmortem.read":
-		return a.Access.HoldsAnywhere(p)
+		return a.Access.HoldsAnywhereIncident(p)
 	case p == "incident.manage" || p == "postmortem.publish":
 		return a.Access.Holds(p)
 	}
@@ -121,7 +129,11 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 }
 
 // orgIncidents reports whether the actor may read organization incidents.
-func (a Actor) orgIncidents() bool { return a.Access.HoldsAnywhere("incident.read") }
+func (a Actor) orgIncidents() bool { return a.Access.HoldsAnywhereIncident("incident.read") }
+
+// orgSecurity reports whether the actor may read organization security findings and incidents,
+// all of them whatever their visibility: an owner or maintainer, or a person with security access.
+func (a Actor) orgSecurity() bool { return a.Access.HoldsOrgSecurity("security.read") }
 
 // Manager handles manual and security incidents and everything people add to any incident. All
 // reads of restricted rows go through it: nothing outside this module reads them.
@@ -215,7 +227,7 @@ func visible(a Actor, in Incident, hasAccess bool) bool {
 	if in.Visibility != VisibilityRestricted {
 		return true
 	}
-	return a.Access.Role == authz.Owner || isUser(in.CreatedBy, a.UserID) || isUser(in.CommanderUserID, a.UserID) || hasAccess
+	return a.Access.Role == authz.Owner || in.OrgSecurity() || isUser(in.CreatedBy, a.UserID) || isUser(in.CommanderUserID, a.UserID) || hasAccess
 }
 
 func isUser(id *uuid.UUID, user uuid.UUID) bool { return id != nil && *id == user }
@@ -311,9 +323,6 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 		verr.Add("tags", err.Error())
 	}
 	org := in.ProjectID == uuid.Nil
-	if org && in.Source == SourceSecurity {
-		verr.Add("projectId", "a security incident belongs to a project")
-	}
 	if !org && len(in.ProjectIDs) > 0 {
 		verr.Add("projectIds", "only an organization incident lists affected projects")
 	}
@@ -332,7 +341,8 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
 		var project *uuid.UUID
 		if org {
-			if !a.Access.HoldsIncident("incident.create") {
+			if in.Source == SourceSecurity && !a.Access.HoldsOrgSecurity("security.manage") ||
+				in.Source != SourceSecurity && !a.Access.HoldsIncident("incident.create") {
 				return authz.ErrProjectForbidden
 			}
 		} else {
@@ -473,7 +483,12 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 
 // Organization reports whether the incident belongs to the whole organization: a manual incident
 // without a project.
-func (in Incident) Organization() bool { return in.ProjectID == nil && in.Source == SourceManual }
+func (in Incident) Organization() bool {
+	return in.ProjectID == nil && (in.Source == SourceManual || in.Source == SourceSecurity)
+}
+
+// OrgSecurity reports whether the incident is a security incident of the whole organization.
+func (in Incident) OrgSecurity() bool { return in.ProjectID == nil && in.Source == SourceSecurity }
 
 // ListFilter narrows a list; zero values mean no filter.
 type ListFilter struct {
@@ -497,7 +512,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 	size := pageSize(f.Page)
 	p := incidentsdb.ListIncidentsParams{
 		TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID,
-		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(),
+		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(),
 		MaxRows: int32(size), //nolint:gosec // pageSize caps it at MaxPage+1
 	}
 	if f.Page.After != nil {

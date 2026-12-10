@@ -167,7 +167,7 @@ func deadlineFrom(r incidentsdb.GetDeadlineRow) Deadline {
 // Finding is an entry of the security findings register.
 type Finding struct {
 	ID          uuid.UUID
-	ProjectID   uuid.UUID
+	ProjectID   *uuid.UUID // nil: a finding of the whole organization
 	Number      int
 	Title       string
 	Description string
@@ -190,7 +190,7 @@ type Finding struct {
 // FindingInput creates a finding or, with Version, replaces its fields.
 type FindingInput struct {
 	Version        int
-	ProjectID      uuid.UUID // create only
+	ProjectID      uuid.UUID // create only; uuid.Nil: a finding of the whole organization
 	Title          string
 	Description    string
 	Severity       string
@@ -242,38 +242,52 @@ func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (
 	}
 	var out Finding
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
-		if err != nil {
-			return fmt.Errorf("incidents: project: %w", err)
+		var project *uuid.UUID
+		if in.ProjectID == uuid.Nil {
+			if !a.Access.HoldsOrgSecurity("security.manage") {
+				return authz.ErrProjectForbidden
+			}
+		} else {
+			live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+			if err != nil {
+				return fmt.Errorf("incidents: project: %w", err)
+			}
+			if !live || !a.Access.Sees(in.ProjectID) {
+				verr.Add("projectId", "no such project")
+				return verr
+			}
+			if !a.Access.CanIn(in.ProjectID, "security.manage") {
+				return authz.ErrProjectForbidden
+			}
+			project = &in.ProjectID
 		}
-		if !live || !a.Access.Sees(in.ProjectID) {
-			verr.Add("projectId", "no such project")
-			return verr
-		}
-		if !a.Access.CanIn(in.ProjectID, "security.manage") {
-			return authz.ErrProjectForbidden
-		}
-		if err := m.checkFindingIncident(ctx, q, a, in.ProjectID, in.IncidentID); err != nil {
+		if err := m.checkFindingIncident(ctx, q, a, project, in.IncidentID); err != nil {
 			return err
 		}
 		if in.AssigneeUserID != nil {
-			if err := m.checkPerson(ctx, q, a.TenantID, in.ProjectID, *in.AssigneeUserID, "assigneeUserId"); err != nil {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, project, *in.AssigneeUserID); err != nil {
 				return err
 			}
 		}
-		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: "finding"})
+		var n int32
+		var err error
+		if project == nil {
+			n, err = q.NextOrgNumber(ctx, incidentsdb.NextOrgNumberParams{TenantID: a.TenantID, Kind: "finding"})
+		} else {
+			n, err = q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: "finding"})
+		}
 		if err != nil {
 			return fmt.Errorf("incidents: number: %w", err)
 		}
 		id, user := uuidv7.New(), a.UserID
-		if err := q.InsertFinding(ctx, incidentsdb.InsertFindingParams{ID: id, TenantID: a.TenantID, ProjectID: in.ProjectID, Number: n,
+		if err := q.InsertFinding(ctx, incidentsdb.InsertFindingParams{ID: id, TenantID: a.TenantID, ProjectID: project, Number: n,
 			Title: in.Title, Description: in.Description, Severity: in.Severity, CvssVector: nonEmpty(in.CVSSVector), CvssScore: in.CVSSScore,
 			Status: in.Status, Component: nonEmpty(strings.TrimSpace(in.Component)), IncidentID: in.IncidentID, DueOn: toDate(in.DueOn),
 			ReportedBy: strings.TrimSpace(in.ReportedBy), CreatedBy: &user, AssigneeUserID: in.AssigneeUserID}); err != nil {
 			return fmt.Errorf("incidents: add finding: %w", err)
 		}
 		if err := m.audit(ctx, tx, a, "security.finding_created", "security_finding", id, map[string]any{
-			"projectId": in.ProjectID.String(), "number": n, "severity": in.Severity}); err != nil {
+			"projectId": projectMeta(project), "number": n, "severity": in.Severity}); err != nil {
 			return err
 		}
 		out, err = m.findingFor(ctx, q, a, id)
@@ -300,7 +314,7 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 		if err != nil {
 			return err
 		}
-		if !a.Access.CanIn(cur.ProjectID, "security.manage") {
+		if !canFinding(a, cur, "security.manage") {
 			return authz.ErrProjectForbidden
 		}
 		if in.Version != cur.Version {
@@ -317,7 +331,7 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 			return err
 		}
 		if in.AssigneeUserID != nil && (cur.AssigneeUserID == nil || *cur.AssigneeUserID != *in.AssigneeUserID) {
-			if err := m.checkPerson(ctx, q, a.TenantID, cur.ProjectID, *in.AssigneeUserID, "assigneeUserId"); err != nil {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, cur.ProjectID, *in.AssigneeUserID); err != nil {
 				return err
 			}
 		}
@@ -355,14 +369,14 @@ func (m *Manager) findingFor(ctx context.Context, q *incidentsdb.Queries, a Acto
 	if err != nil {
 		return Finding{}, err
 	}
-	if !a.Access.Sees(f.ProjectID) {
+	if f.ProjectID != nil && !a.Access.Sees(*f.ProjectID) {
 		return Finding{}, ErrNotFound
 	}
 	sees, err := m.hideLink(ctx, q, a, &f, nil)
 	if err != nil {
 		return Finding{}, err
 	}
-	if sees || a.Access.CanIn(f.ProjectID, "security.read") || isUser(f.CreatedBy, a.UserID) || isUser(f.AssigneeUserID, a.UserID) {
+	if sees || canFinding(a, f, "security.read") || isUser(f.CreatedBy, a.UserID) || isUser(f.AssigneeUserID, a.UserID) {
 		return f, nil
 	}
 	return Finding{}, ErrNotFound
@@ -391,13 +405,29 @@ func (m *Manager) hideLink(ctx context.Context, q *incidentsdb.Queries, a Actor,
 	return ok, nil
 }
 
-// checkFindingIncident requires a linked incident to be one the actor may see, in the same project.
-func (m *Manager) checkFindingIncident(ctx context.Context, q *incidentsdb.Queries, a Actor, project uuid.UUID, id *uuid.UUID) error {
+// canFinding reports whether the actor holds p where the finding lives: its project, or the
+// organization for a finding without one.
+func canFinding(a Actor, f Finding, p authz.Permission) bool {
+	if f.ProjectID == nil {
+		return a.Access.HoldsOrgSecurity(p)
+	}
+	return a.Access.CanIn(*f.ProjectID, p)
+}
+
+// checkFindingPerson checks a finding's assignee: a member of its project, or for an organization
+// finding someone who works on organization security.
+func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, project *uuid.UUID, user uuid.UUID) error {
+	return m.checkPersonFor(ctx, q, tenantID, Incident{ProjectID: project, Source: SourceSecurity}, user, "assigneeUserId")
+}
+
+// checkFindingIncident requires a linked incident to be one the actor may see, in the same project;
+// a finding of the organization links to an organization incident.
+func (m *Manager) checkFindingIncident(ctx context.Context, q *incidentsdb.Queries, a Actor, project *uuid.UUID, id *uuid.UUID) error {
 	if id == nil {
 		return nil
 	}
 	in, err := m.load(ctx, q, a, *id, false)
-	if errors.Is(err, ErrNotFound) || (err == nil && !in.Organization() && (in.ProjectID == nil || *in.ProjectID != project)) {
+	if errors.Is(err, ErrNotFound) || (err == nil && !in.Organization() && (project == nil || in.ProjectID == nil || *in.ProjectID != *project)) {
 		verr := &validation.Error{}
 		verr.Add("incidentId", "no such incident in the project")
 		return verr
@@ -419,7 +449,7 @@ func (m *Manager) ListFindings(ctx context.Context, a Actor, f FindingFilter) ([
 	size := pageSize(f.Page)
 	p := incidentsdb.ListFindingsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), SecurityAll: sec.All,
 		SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, ProjectID: f.ProjectID,
-		IncidentID: f.IncidentID, Status: nonEmpty(f.Status), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
+		IncidentID: f.IncidentID, Status: nonEmpty(f.Status), OrgSecurity: a.orgSecurity(), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
 	if f.Page.After != nil {
 		p.AfterAt, p.AfterID = &f.Page.After.At, &f.Page.After.ID
 	}
@@ -494,7 +524,7 @@ func (m *Manager) FindingStats(ctx context.Context, a Actor, project *uuid.UUID)
 	var out FindingStats
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
 		r, err := q.FindingStats(ctx, incidentsdb.FindingStatsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs),
-			SecurityAll: sec.All, SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, ProjectID: project})
+			SecurityAll: sec.All, SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, OrgSecurity: a.orgSecurity(), ProjectID: project})
 		if err != nil {
 			return fmt.Errorf("incidents: finding stats: %w", err)
 		}

@@ -41,6 +41,27 @@ describe("incident access", () => {
   });
 });
 
+describe("security access", () => {
+  const withSecurity = (securityAccess: "read" | "work" | null) =>
+    permissionsFrom({ ...permissionsBody(null), securityAccess });
+
+  it("lets a person without a role read, or work on, organization security only", () => {
+    expect(withSecurity(null).anywhere("security.read")).toBe(false);
+    const read = withSecurity("read");
+    expect(read.anywhere("security.read")).toBe(true);
+    expect(read.orgSecurity("security.read")).toBe(true);
+    expect(read.orgSecurity("security.manage")).toBe(false);
+    const work = withSecurity("work");
+    expect(work.orgSecurity("security.manage")).toBe(true);
+    expect(work.orgSecurity("incident.create")).toBe(true);
+    expect(work.orgSecurity("incident.manage")).toBe(false);
+    // It does not open ordinary organization incidents, projects or monitors.
+    expect(work.orgIncident("incident.read")).toBe(false);
+    expect(work.inProject("alpha", "security.read")).toBe(false);
+    expect(work.anywhere("monitor.read")).toBe(false);
+  });
+});
+
 describe("permissionsFrom", () => {
   it("grants nothing before the server has answered", () => {
     const can = permissionsFrom(undefined);

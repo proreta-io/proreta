@@ -231,7 +231,8 @@ describe("organization incidents", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
     const dialog = screen.getByRole("dialog", { name: "Open an incident" });
     await userEvent.selectOptions(within(dialog).getByLabelText("Project"), "Whole organization");
-    expect(within(dialog).queryByText("Security incident")).not.toBeInTheDocument();
+    // An owner may open either kind for the whole organization.
+    expect(within(dialog).getByText("Security incident")).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Title"), "Database down");
     const affected = within(dialog).getByRole("group", { name: /Affected projects/ });
     await userEvent.click(within(affected).getAllByRole("checkbox")[0]!);
@@ -244,6 +245,18 @@ describe("organization incidents", () => {
       severity: "sev3",
       projectIds: ["p1"],
     });
+  });
+});
+
+describe("organization security", () => {
+  it("offers a plain member no security incident for the whole organization", async () => {
+    mockApi({ ...listRoutes("member"), "GET /api/v1/incidents": () => page([]) });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Open an incident" });
+    expect(within(dialog).getByText("Security incident")).toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Project"), "Whole organization");
+    expect(within(dialog).queryByText("Security incident")).not.toBeInTheDocument();
   });
 });
 

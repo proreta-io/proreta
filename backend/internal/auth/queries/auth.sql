@@ -83,7 +83,7 @@ WHERE tenant_id = @tenant_id AND user_id = @user_id;
 -- name: GetMembershipAccess :one
 -- The organization role and the incident access; both empty for a person who belongs only through
 -- projects without the access.
-SELECT coalesce(role, '')::text AS role, coalesce(incident_access, '')::text AS incident_access
+SELECT coalesce(role, '')::text AS role, coalesce(incident_access, '')::text AS incident_access, coalesce(security_access, '')::text AS security_access
 FROM memberships
 WHERE tenant_id = @tenant_id AND user_id = @user_id;
 

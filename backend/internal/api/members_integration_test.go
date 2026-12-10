@@ -136,6 +136,7 @@ var roleCalls = map[string]struct {
 	"listMembers":                {authz.Viewer, http.MethodGet, "/api/v1/members", ""},
 	"updateMember":               {authz.Maintainer, http.MethodPatch, "/api/v1/members/{id}", `{"role":"viewer"}`},
 	"setMemberIncidentAccess":    {authz.Maintainer, http.MethodPut, "/api/v1/members/{id}/incident-access", `{"incidentAccess":"read"}`},
+	"setMemberSecurityAccess":    {authz.Maintainer, http.MethodPut, "/api/v1/members/{id}/security-access", `{"securityAccess":"read"}`},
 	"removeMember":               {authz.Maintainer, http.MethodDelete, "/api/v1/members/{id}", ""},
 	"listInvitations":            {authz.Maintainer, http.MethodGet, "/api/v1/invitations", ""},
 	"createInvitation":           {authz.Maintainer, http.MethodPost, "/api/v1/invitations", `{"role":"viewer"}`},
@@ -239,7 +240,7 @@ func TestIntegrationRoleMatrix(t *testing.T) {
 	// createInvitation is here because the request of the matrix is an organization invitation; a
 	// project invitation follows the project role (see TestIntegrationProjectInvitationPermissions).
 	orgScoped := map[string]bool{}
-	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "createOrganizationIncident", "removeMember", "createInvitation",
+	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "createOrganizationIncident", "removeMember", "createInvitation",
 		"getUsage", "createProject", "deleteOrganization", "createSpecula", "updateSpecula", "revokeSpecula", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
 		// The request of the matrix names no project, which makes the page organization-level.
 		"createStatusPage"} {

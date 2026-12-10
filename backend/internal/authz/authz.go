@@ -66,6 +66,9 @@ type Actor struct {
 	// IncidentAccess is the organization-wide access to incidents given to a person without a role
 	// (IncidentRead or IncidentWork); it never reaches projects, monitors or findings.
 	IncidentAccess string
+	// SecurityAccess is the organization-wide access to security findings and security incidents
+	// given to a person without a role (IncidentRead or IncidentWork).
+	SecurityAccess string
 }
 
 // Values of Actor.IncidentAccess.
@@ -81,6 +84,38 @@ func incidentAccessGrants(access string, p Permission) bool {
 		return access == IncidentRead || access == IncidentWork
 	case "incident.create", "incident.update", "postmortem.write":
 		return access == IncidentWork
+	}
+	return false
+}
+
+// securityAccessGrants are the permissions the security access gives at the door of an operation:
+// the service then limits them to organization findings and security incidents.
+func securityAccessGrants(access string, p Permission) bool {
+	switch p {
+	case "security.read", "incident.read", "postmortem.read":
+		return access == IncidentRead || access == IncidentWork
+	case "security.manage", "incident.create", "incident.update", "postmortem.write":
+		return access == IncidentWork
+	}
+	return false
+}
+
+// HoldsOrgSecurity reports whether the actor holds p for organization security findings and
+// security incidents: through the organization role or the security access.
+func (a Actor) HoldsOrgSecurity(p Permission) bool {
+	return a.Holds(p) || securityAccessGrants(a.SecurityAccess, p)
+}
+
+// HoldsAnywhereIncident is HoldsAnywhere without the security access: whether the actor holds p
+// for ordinary incidents, in the organization or in at least one project.
+func (a Actor) HoldsAnywhereIncident(p Permission) bool {
+	if a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p) {
+		return true
+	}
+	for _, r := range a.Projects {
+		if Has(r, p) {
+			return true
+		}
 	}
 	return false
 }
@@ -154,14 +189,7 @@ func (a Actor) HoldsAnywhere(p Permission) bool {
 	case LevelOrganization:
 		return a.Holds(p)
 	case LevelProject:
-		if a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p) {
-			return true
-		}
-		for _, r := range a.Projects {
-			if Has(r, p) {
-				return true
-			}
-		}
+		return a.HoldsAnywhereIncident(p) || securityAccessGrants(a.SecurityAccess, p)
 	}
 	return false
 }
@@ -457,6 +485,7 @@ var operations = map[string]Permission{
 	"linkincidentproject":        "incident.update",
 	"unlinkincidentproject":      "incident.update",
 	"setmemberincidentaccess":    "organization.members.manage",
+	"setmembersecurityaccess":    "organization.members.manage",
 	"updateincident":             "incident.update",
 	"postincidentevent":          "incident.update",
 	"setincidentstatus":          "incident.update",

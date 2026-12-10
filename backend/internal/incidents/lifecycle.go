@@ -161,7 +161,13 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 // the person needs an organization role.
 func (m *Manager) checkPersonFor(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, in Incident, user uuid.UUID, field string) error {
 	if in.Organization() {
-		ok, err := q.UserWorksOrgIncidents(ctx, incidentsdb.UserWorksOrgIncidentsParams{TenantID: tenantID, UserID: user})
+		var ok bool
+		var err error
+		if in.OrgSecurity() {
+			ok, err = q.UserWorksOrgSecurity(ctx, incidentsdb.UserWorksOrgSecurityParams{TenantID: tenantID, UserID: user})
+		} else {
+			ok, err = q.UserWorksOrgIncidents(ctx, incidentsdb.UserWorksOrgIncidentsParams{TenantID: tenantID, UserID: user})
+		}
 		if err != nil {
 			return fmt.Errorf("incidents: person: %w", err)
 		}

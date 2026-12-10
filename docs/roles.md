@@ -176,6 +176,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `RemoveMember` | `DELETE /api/v1/members/{userId}` | `organization.members.manage` |
 | `UpdateMember` | `PATCH /api/v1/members/{userId}` | `organization.members.manage` |
 | `SetMemberIncidentAccess` | `PUT /api/v1/members/{userId}/incident-access` | `organization.members.manage` |
+| `SetMemberSecurityAccess` | `PUT /api/v1/members/{userId}/security-access` | `organization.members.manage` |
 | `ListMonitors` | `GET /api/v1/monitors` | `monitor.read` |
 | `CreateMonitor` | `POST /api/v1/monitors` | `monitor.create` |
 | `DeleteMonitor` | `DELETE /api/v1/monitors/{monitorId}` | `monitor.delete` |

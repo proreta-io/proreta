@@ -27,16 +27,16 @@ SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS p
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = @tenant_id
-  AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND @org_incidents::boolean))
-  AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+  AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND @org_incidents::boolean) OR (i.source = 'security' AND @org_security::boolean))))
+  AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
   AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid
-       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
+       OR (i.project_id IS NULL AND i.source IN ('manual', 'security') AND EXISTS (
            SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = sqlc.narg(project_id)::uuid))
-       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
+       OR (i.project_id IS NULL AND i.source IN ('manual', 'security') AND EXISTS (
            SELECT 1 FROM incident_monitors AS im JOIN monitors AS mm ON mm.tenant_id = im.tenant_id AND mm.id = im.monitor_id
            WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = sqlc.narg(project_id)::uuid)))
-  AND (NOT @org_only::boolean OR (i.project_id IS NULL AND i.source = 'manual'))
+  AND (NOT @org_only::boolean OR (i.project_id IS NULL AND i.source IN ('manual', 'security')))
   AND (sqlc.narg(status)::text IS NULL OR i.status = sqlc.narg(status)::text)
   AND (sqlc.narg(severity)::text IS NULL OR i.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(source)::text IS NULL OR i.source = sqlc.narg(source)::text)
@@ -59,8 +59,8 @@ WHERE u.tenant_id = @tenant_id AND u.status = 'resolved' AND u.archived_at IS NU
     SELECT i.id FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = @tenant_id
-      AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND @org_incidents::boolean))
-      AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+      AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND @org_incidents::boolean) OR (i.source = 'security' AND @org_security::boolean))))
+      AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
       AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid)
       AND (sqlc.narg(monitor_id)::uuid IS NULL OR i.monitor_id = sqlc.narg(monitor_id)::uuid)
@@ -314,9 +314,9 @@ SELECT f.id, f.project_id, f.number, f.title, f.description, f.severity, f.cvss_
 FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = @tenant_id
-  AND (@all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
-  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid OR f.assignee_user_id = @user_id::uuid
-       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+  AND (f.project_id IS NULL OR @all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
+  AND (CASE WHEN f.project_id IS NULL THEN @org_security::boolean ELSE (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[])) END OR f.created_by = @user_id::uuid OR f.assignee_user_id = @user_id::uuid
+       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))))
   AND (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id)::uuid)
   AND (sqlc.narg(status)::text IS NULL OR f.status = sqlc.narg(status)::text)
@@ -341,9 +341,9 @@ SELECT count(*)::int AS total,
 FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = @tenant_id
-  AND (@all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
-  AND (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[]) OR f.created_by = @user_id::uuid OR f.assignee_user_id = @user_id::uuid
-       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+  AND (f.project_id IS NULL OR @all_projects::boolean OR f.project_id = ANY(@project_ids::uuid[]))
+  AND (CASE WHEN f.project_id IS NULL THEN @org_security::boolean ELSE (@security_all::boolean OR f.project_id = ANY(@security_project_ids::uuid[])) END OR f.created_by = @user_id::uuid OR f.assignee_user_id = @user_id::uuid
+       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))))
   AND (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id)::uuid);
 
@@ -376,8 +376,8 @@ WITH v AS (
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = @tenant_id
-      AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND @org_incidents::boolean))
-      AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
+      AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND @org_incidents::boolean) OR (i.source = 'security' AND @org_security::boolean))))
+      AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
       AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid)
       AND i.started_at >= @from_at AND i.started_at < @to_at
@@ -416,3 +416,12 @@ WHERE im.tenant_id = @tenant_id
 GROUP BY im.monitor_id
 ORDER BY incidents DESC, im.monitor_id
 LIMIT 10;
+
+-- name: UserWorksOrgSecurity :one
+-- Whether a person may work on organization security findings and incidents: a maintainer or
+-- owner at the organization level, or the security access "work".
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms
+    WHERE ms.tenant_id = @tenant_id AND ms.user_id = @user_id::uuid
+      AND (ms.role IN ('owner', 'maintainer') OR ms.security_access = 'work')
+)::boolean;

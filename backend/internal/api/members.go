@@ -141,6 +141,22 @@ func (s *server) SetMemberIncidentAccess(ctx context.Context, req gen.SetMemberI
 	return gen.SetMemberIncidentAccess200JSONResponse(toMember(m, true)), nil
 }
 
+func (s *server) SetMemberSecurityAccess(ctx context.Context, req gen.SetMemberSecurityAccessRequestObject) (gen.SetMemberSecurityAccessResponseObject, error) {
+	a, err := s.memberActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	access := ""
+	if req.Body.SecurityAccess != nil {
+		access = string(*req.Body.SecurityAccess)
+	}
+	m, err := s.auth.SetSecurityAccess(ctx, a, req.UserId, access)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SetMemberSecurityAccess200JSONResponse(toMember(m, true)), nil
+}
+
 func (s *server) RemoveMember(ctx context.Context, req gen.RemoveMemberRequestObject) (gen.RemoveMemberResponseObject, error) {
 	a, err := s.memberActor(ctx)
 	if err != nil {
@@ -341,7 +357,7 @@ func roleString(r *gen.MembershipRole) string {
 // toMember maps a member; showLogin is false for callers below maintainer.
 func toMember(m auth.Member, showLogin bool) gen.Member {
 	return gen.Member{UserId: m.UserID, Login: loginFor(m.Login, showLogin), DisplayName: m.DisplayName, Role: optRole(m.Role),
-		JoinedAt: m.JoinedAt, IsPlatformAdmin: m.IsPlatformAdmin, IsSystemAdmin: m.IsSystemAdmin, IncidentAccess: optIncidentAccess(m.IncidentAccess)}
+		JoinedAt: m.JoinedAt, IsPlatformAdmin: m.IsPlatformAdmin, IsSystemAdmin: m.IsSystemAdmin, IncidentAccess: optIncidentAccess(m.IncidentAccess), SecurityAccess: optIncidentAccess(m.SecurityAccess)}
 }
 
 func optIncidentAccess(v string) *gen.MemberIncidentAccess {

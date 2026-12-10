@@ -2155,6 +2155,47 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/members/{userId}/security-access:
+    parameters:
+      - $ref: "#/components/parameters/MemberUserId"
+    put:
+      operationId: setMemberSecurityAccess
+      x-experimental: true
+      summary: Give or take away a member's access to organization security
+      description: |
+        Maintainer or owner (a maintainer does not change an owner). `securityAccess` `read` or
+        `work` gives that access to the organization's security findings and security incidents without any project role, null
+        takes it away. Audited as `member.security_access_changed`. Applies on the member's next
+        request.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberSecurityAccessUpdate"
+      responses:
+        "200":
+          description: The member after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/members/{userId}:
     parameters:
       - $ref: "#/components/parameters/MemberUserId"
@@ -8393,6 +8434,11 @@ components:
             - $ref: "#/components/schemas/MemberIncidentAccess"
           nullable: true
           description: The organization-wide access to incidents given without a project role (see `setMemberIncidentAccess`); null when none. It grants the incident permissions for organization incidents only.
+        securityAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to security findings and security incidents (see `setMemberSecurityAccess`); null when none.
         projects:
           type: array
           items:
@@ -9234,11 +9280,17 @@ components:
             - $ref: "#/components/schemas/MemberIncidentAccess"
           nullable: true
           description: The organization-wide access to incidents given without a project role; null when none
+        securityAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+          description: The organization-wide access to security findings and security incidents given without a project role; null when none
     MemberIncidentAccess:
       type: string
       description: |
-        `read` reads every organization incident, `work` also opens and changes them. Neither reaches
-        projects, monitors or security findings.
+        `read` reads, `work` also opens and changes. As `incidentAccess` it covers the organization's
+        incidents, as `securityAccess` its security findings and security incidents; neither reaches
+        projects or monitors.
       enum: [read, work]
     MemberIncidentAccessUpdate:
       type: object
@@ -9246,6 +9298,15 @@ components:
       required: [incidentAccess]
       properties:
         incidentAccess:
+          allOf:
+            - $ref: "#/components/schemas/MemberIncidentAccess"
+          nullable: true
+    MemberSecurityAccessUpdate:
+      type: object
+      additionalProperties: false
+      required: [securityAccess]
+      properties:
+        securityAccess:
           allOf:
             - $ref: "#/components/schemas/MemberIncidentAccess"
           nullable: true
@@ -10968,9 +11029,11 @@ components:
         projectId:
           type: string
           format: uuid
+          nullable: true
+          description: The project of the finding; null for a finding of the whole organization
         number:
           type: integer
-          description: The number in the project's register
+          description: The number in the project's register (the organization's for a finding without a project)
         title:
           type: string
         description:
@@ -11031,11 +11094,12 @@ components:
     SecurityFindingCreate:
       type: object
       additionalProperties: false
-      required: [projectId, title, severity]
+      required: [title, severity]
       properties:
         projectId:
           type: string
           format: uuid
+          description: The project of the finding; omit it for a finding of the whole organization (`security.manage` there, or the security access `work`)
         title:
           type: string
           minLength: 1

@@ -118,6 +118,16 @@ export default function PeopleTable({
     onError: (err) => toast(errorMessage(err), "error"),
   });
 
+  const securityAccess = useMutation({
+    mutationFn: ({ member, value }: { member: Person; value: MemberIncidentAccess | null }) =>
+      api.setSecurityAccess!(member.userId, value),
+    onSuccess: (updated) => {
+      toast(`Security access of ${memberLabel(updated)} saved`);
+      return refresh();
+    },
+    onError: (err) => toast(errorMessage(err), "error"),
+  });
+
   const remove = useMutation({
     mutationFn: (member: Person) => api.removeMember(member.userId),
     onSuccess: (_, member) => {
@@ -301,6 +311,24 @@ export default function PeopleTable({
                         <option value="">No organization incidents</option>
                         <option value="read">Read organization incidents</option>
                         <option value="work">Read and work on organization incidents</option>
+                      </Select>
+                    )}
+                    {api.setSecurityAccess && roles.length > 0 && !m.role && (
+                      <Select
+                        aria-label={`Organization security for ${label}`}
+                        className="mt-2 w-[220px] max-w-full"
+                        value={"securityAccess" in m ? (m.securityAccess ?? "") : ""}
+                        disabled={securityAccess.isPending}
+                        onChange={(e) =>
+                          securityAccess.mutate({
+                            member: m,
+                            value: (e.target.value || null) as MemberIncidentAccess | null,
+                          })
+                        }
+                      >
+                        <option value="">No organization security</option>
+                        <option value="read">Read organization security</option>
+                        <option value="work">Read and work on organization security</option>
                       </Select>
                     )}
                   </Td>

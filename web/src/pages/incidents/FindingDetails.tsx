@@ -6,6 +6,7 @@ import { getManagedIncident, getSecurityFinding, incidentKeys } from "../../api/
 import { Badge, Button, ErrorState, Loading, Skeleton } from "../../components/ui";
 import { formatAgo, formatDateTime } from "../../lib/format";
 import {
+  canManageFinding,
   FINDING_STATUS_LABELS,
   incidentErrorMessage,
   incidentRef,
@@ -81,8 +82,10 @@ function Details() {
   }
   if (!f) return null;
 
-  const project = scope.projects.data?.items.find((p) => p.id === f.projectId)?.name;
-  const canManage = can.inProject(f.projectId, "security.manage");
+  const project = f.projectId
+    ? scope.projects.data?.items.find((p) => p.id === f.projectId)?.name
+    : "Whole organization";
+  const canManage = canManageFinding(can, f);
   const overdue = isFindingOverdue(f, now);
 
   return (
@@ -116,7 +119,11 @@ function Details() {
       </header>
 
       {editing && (
-        <FindingForm finding={f} projectId={f.projectId} onDone={() => setEditing(false)} />
+        <FindingForm
+          finding={f}
+          projectId={f.projectId ?? undefined}
+          onDone={() => setEditing(false)}
+        />
       )}
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-caption sm:max-w-[720px]">

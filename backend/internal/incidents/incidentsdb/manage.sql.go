@@ -36,11 +36,11 @@ WHERE u.tenant_id = $1 AND u.status = 'resolved' AND u.archived_at IS NULL
     SELECT i.id FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
-      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND $4::boolean))
-      AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
-           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
-      AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid)
-      AND ($8::uuid IS NULL OR i.monitor_id = $8::uuid)
+      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND $4::boolean) OR (i.source = 'security' AND $5::boolean))))
+      AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
+      AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid)
+      AND ($9::uuid IS NULL OR i.monitor_id = $9::uuid)
   )
 `
 
@@ -49,6 +49,7 @@ type ArchiveResolvedIncidentsParams struct {
 	AllProjects  bool
 	ProjectIds   []uuid.UUID
 	OrgIncidents bool
+	OrgSecurity  bool
 	OrgOwner     bool
 	UserID       uuid.UUID
 	ProjectID    *uuid.UUID
@@ -63,6 +64,7 @@ func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResol
 		arg.AllProjects,
 		arg.ProjectIds,
 		arg.OrgIncidents,
+		arg.OrgSecurity,
 		arg.OrgOwner,
 		arg.UserID,
 		arg.ProjectID,
@@ -206,17 +208,18 @@ SELECT count(*)::int AS total,
 FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = $1
-  AND ($2::boolean OR f.project_id = ANY($3::uuid[]))
-  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid OR f.assignee_user_id = $6::uuid
-       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $7::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
-           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))))
-  AND ($8::uuid IS NULL OR f.project_id = $8::uuid)
+  AND (f.project_id IS NULL OR $2::boolean OR f.project_id = ANY($3::uuid[]))
+  AND (CASE WHEN f.project_id IS NULL THEN $4::boolean ELSE ($5::boolean OR f.project_id = ANY($6::uuid[])) END OR f.created_by = $7::uuid OR f.assignee_user_id = $7::uuid
+       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $8::boolean OR ($4::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))))
+  AND ($9::uuid IS NULL OR f.project_id = $9::uuid)
 `
 
 type FindingStatsParams struct {
 	TenantID           uuid.UUID
 	AllProjects        bool
 	ProjectIds         []uuid.UUID
+	OrgSecurity        bool
 	SecurityAll        bool
 	SecurityProjectIds []uuid.UUID
 	UserID             uuid.UUID
@@ -244,6 +247,7 @@ func (q *Queries) FindingStats(ctx context.Context, arg FindingStatsParams) (Fin
 		arg.TenantID,
 		arg.AllProjects,
 		arg.ProjectIds,
+		arg.OrgSecurity,
 		arg.SecurityAll,
 		arg.SecurityProjectIds,
 		arg.UserID,
@@ -335,7 +339,7 @@ type GetFindingParams struct {
 
 type GetFindingRow struct {
 	ID             uuid.UUID
-	ProjectID      uuid.UUID
+	ProjectID      *uuid.UUID
 	Number         int32
 	Title          string
 	Description    string
@@ -657,11 +661,11 @@ WITH v AS (
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
-      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND $4::boolean))
-      AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
-           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
-      AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid)
-      AND i.started_at >= $8 AND i.started_at < $9
+      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND $4::boolean) OR (i.source = 'security' AND $5::boolean))))
+      AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
+      AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid)
+      AND i.started_at >= $9 AND i.started_at < $10
 )
 SELECT count(*)::int AS total,
        count(*) FILTER (WHERE status <> 'resolved')::int AS open,
@@ -688,6 +692,7 @@ type IncidentStatsParams struct {
 	AllProjects  bool
 	ProjectIds   []uuid.UUID
 	OrgIncidents bool
+	OrgSecurity  bool
 	OrgOwner     bool
 	UserID       uuid.UUID
 	ProjectID    *uuid.UUID
@@ -724,6 +729,7 @@ func (q *Queries) IncidentStats(ctx context.Context, arg IncidentStatsParams) (I
 		arg.AllProjects,
 		arg.ProjectIds,
 		arg.OrgIncidents,
+		arg.OrgSecurity,
 		arg.OrgOwner,
 		arg.UserID,
 		arg.ProjectID,
@@ -828,7 +834,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text, $9::float8,
 type InsertFindingParams struct {
 	ID             uuid.UUID
 	TenantID       uuid.UUID
-	ProjectID      uuid.UUID
+	ProjectID      *uuid.UUID
 	Number         int32
 	Title          string
 	Description    string
@@ -1197,22 +1203,23 @@ SELECT f.id, f.project_id, f.number, f.title, f.description, f.severity, f.cvss_
 FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = $1
-  AND ($2::boolean OR f.project_id = ANY($3::uuid[]))
-  AND ($4::boolean OR f.project_id = ANY($5::uuid[]) OR f.created_by = $6::uuid OR f.assignee_user_id = $6::uuid
-       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $7::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
-           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))))
-  AND ($8::uuid IS NULL OR f.project_id = $8::uuid)
-  AND ($9::text IS NULL OR f.status = $9::text)
-  AND ($10::uuid IS NULL OR f.incident_id = $10::uuid)
-  AND ($11::timestamptz IS NULL OR (f.created_at, f.id) < ($11::timestamptz, $12::uuid))
+  AND (f.project_id IS NULL OR $2::boolean OR f.project_id = ANY($3::uuid[]))
+  AND (CASE WHEN f.project_id IS NULL THEN $4::boolean ELSE ($5::boolean OR f.project_id = ANY($6::uuid[])) END OR f.created_by = $7::uuid OR f.assignee_user_id = $7::uuid
+       OR (i.id IS NOT NULL AND (i.visibility = 'tenant' OR $8::boolean OR ($4::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
+           OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))))
+  AND ($9::uuid IS NULL OR f.project_id = $9::uuid)
+  AND ($10::text IS NULL OR f.status = $10::text)
+  AND ($11::uuid IS NULL OR f.incident_id = $11::uuid)
+  AND ($12::timestamptz IS NULL OR (f.created_at, f.id) < ($12::timestamptz, $13::uuid))
 ORDER BY f.created_at DESC, f.id DESC
-LIMIT $13::int
+LIMIT $14::int
 `
 
 type ListFindingsParams struct {
 	TenantID           uuid.UUID
 	AllProjects        bool
 	ProjectIds         []uuid.UUID
+	OrgSecurity        bool
 	SecurityAll        bool
 	SecurityProjectIds []uuid.UUID
 	UserID             uuid.UUID
@@ -1227,7 +1234,7 @@ type ListFindingsParams struct {
 
 type ListFindingsRow struct {
 	ID             uuid.UUID
-	ProjectID      uuid.UUID
+	ProjectID      *uuid.UUID
 	Number         int32
 	Title          string
 	Description    string
@@ -1253,6 +1260,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 		arg.TenantID,
 		arg.AllProjects,
 		arg.ProjectIds,
+		arg.OrgSecurity,
 		arg.SecurityAll,
 		arg.SecurityProjectIds,
 		arg.UserID,
@@ -1488,24 +1496,24 @@ SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS p
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = $1
-  AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND i.source = 'manual' AND $4::boolean))
-  AND (i.visibility = 'tenant' OR $5::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid
-       OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))
-  AND ($7::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $7::uuid
-       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
-           SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = $7::uuid))
-       OR (i.project_id IS NULL AND i.source = 'manual' AND EXISTS (
+  AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND $4::boolean) OR (i.source = 'security' AND $5::boolean))))
+  AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
+       OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
+  AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid
+       OR (i.project_id IS NULL AND i.source IN ('manual', 'security') AND EXISTS (
+           SELECT 1 FROM incident_projects AS ip WHERE ip.tenant_id = i.tenant_id AND ip.incident_id = i.id AND ip.project_id = $8::uuid))
+       OR (i.project_id IS NULL AND i.source IN ('manual', 'security') AND EXISTS (
            SELECT 1 FROM incident_monitors AS im JOIN monitors AS mm ON mm.tenant_id = im.tenant_id AND mm.id = im.monitor_id
-           WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = $7::uuid)))
-  AND (NOT $8::boolean OR (i.project_id IS NULL AND i.source = 'manual'))
-  AND ($9::text IS NULL OR i.status = $9::text)
-  AND ($10::text IS NULL OR i.severity = $10::text)
-  AND ($11::text IS NULL OR i.source = $11::text)
-  AND (NOT $12::boolean OR i.created_by = $6::uuid OR i.commander_user_id = $6::uuid)
-  AND ($13::boolean = (i.archived_at IS NOT NULL))
-  AND ($14::timestamptz IS NULL OR (i.started_at, i.id) < ($14::timestamptz, $15::uuid))
+           WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = $8::uuid)))
+  AND (NOT $9::boolean OR (i.project_id IS NULL AND i.source IN ('manual', 'security')))
+  AND ($10::text IS NULL OR i.status = $10::text)
+  AND ($11::text IS NULL OR i.severity = $11::text)
+  AND ($12::text IS NULL OR i.source = $12::text)
+  AND (NOT $13::boolean OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid)
+  AND ($14::boolean = (i.archived_at IS NOT NULL))
+  AND ($15::timestamptz IS NULL OR (i.started_at, i.id) < ($15::timestamptz, $16::uuid))
 ORDER BY i.started_at DESC, i.id DESC
-LIMIT $16::int
+LIMIT $17::int
 `
 
 type ListIncidentsParams struct {
@@ -1513,6 +1521,7 @@ type ListIncidentsParams struct {
 	AllProjects  bool
 	ProjectIds   []uuid.UUID
 	OrgIncidents bool
+	OrgSecurity  bool
 	OrgOwner     bool
 	UserID       uuid.UUID
 	ProjectID    *uuid.UUID
@@ -1564,6 +1573,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 		arg.AllProjects,
 		arg.ProjectIds,
 		arg.OrgIncidents,
+		arg.OrgSecurity,
 		arg.OrgOwner,
 		arg.UserID,
 		arg.ProjectID,
@@ -2242,6 +2252,28 @@ type UserWorksOrgIncidentsParams struct {
 // level, or the incident access "work".
 func (q *Queries) UserWorksOrgIncidents(ctx context.Context, arg UserWorksOrgIncidentsParams) (bool, error) {
 	row := q.db.QueryRow(ctx, userWorksOrgIncidents, arg.TenantID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const userWorksOrgSecurity = `-- name: UserWorksOrgSecurity :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms
+    WHERE ms.tenant_id = $1 AND ms.user_id = $2::uuid
+      AND (ms.role IN ('owner', 'maintainer') OR ms.security_access = 'work')
+)::boolean
+`
+
+type UserWorksOrgSecurityParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+// Whether a person may work on organization security findings and incidents: a maintainer or
+// owner at the organization level, or the security access "work".
+func (q *Queries) UserWorksOrgSecurity(ctx context.Context, arg UserWorksOrgSecurityParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userWorksOrgSecurity, arg.TenantID, arg.UserID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

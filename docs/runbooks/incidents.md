@@ -198,6 +198,20 @@ A `security` incident is **restricted** by default. A restricted incident is vis
 
 **Security findings register** (`/api/v1/security-findings`): per project, numbered `#1`, `#2`, ... A finding has `title`, `description`, `severity` (`critical`, `high`, `medium`, `low`, `info`), `status` (`open`, `triaged`, `in_progress`, `fixed`, `accepted`, `false_positive`), an optional `cvssVector` (for example `CVSS:3.1/AV:N/...`) and `cvssScore` (0.0 to 10.0, one decimal), `component`, a linked incident of the same project that you may see, a `dueOn` day, `reportedBy` and an `assigneeUserId`, the person responsible, who must see the finding's project (422 on `assigneeUserId` otherwise; a person already named stays when they later leave the project, and `clear: ["assigneeUserId"]` removes them). The CVSS values are reference data you copy from an advisory; Proreta validates their form and never computes or interprets them. Adding and changing findings needs `security.manage` (maintainer and up); reading needs `security.read`, or being the person who created the finding, or being allowed to see its linked incident. The link (`incidentId`) is shown only to people who may see that incident; to others it is null. An update by someone who does not see the linked incident keeps the link when it leaves `incidentId` out, and naming an incident they cannot see is refused like an incident that does not exist (422 on `incidentId`). `GET /api/v1/security-finding-stats` counts what the caller can read (open, open by severity, overdue, without a responsible person, fixed in the last 30 days) and feeds the strip above the register; each finding has a page of its own in the web app (`/security-findings/{id}`). The list can be narrowed with `incidentId` (the incident page uses it for its linked findings); an incident the caller cannot see answers 404.
 
+### Organization security
+A security finding and a security incident may belong to the whole organization instead of a project: omit `projectId` when adding a finding (`POST /api/v1/security-findings`), or open a `security` incident with `POST /api/v1/incidents`. This is for a security person who finds something no project owns. Organization findings are numbered `FND-n` by their own counter and organization security incidents `ORG-SEC-n`; the incident is restricted by default like any security incident, and its status page, affected projects and notifications behave as for an organization incident.
+
+Who may do what is decided by the organization role and by the **security access** of a member (`PUT /api/v1/members/{userId}/security-access`, `read` or `work`, null takes it away; audited as `member.security_access_changed`), which works without any project role:
+
+| | Read all organization findings and security incidents | Add and change them, open security incidents |
+|---|---|---|
+| owner, maintainer | yes (also restricted ones) | yes |
+| security access `read` | yes (also restricted ones) | no |
+| security access `work` | yes (also restricted ones) | yes |
+| member, viewer, project roles, incident access | no | no |
+
+The security access never opens ordinary organization incidents, projects, monitors or the findings of a project, and incident access never opens organization security. Publishing, the access list and the visibility of an incident stay with the organization role. A finding's assignee must work on organization security too (422 on `assigneeUserId`), and an organization finding links only to an organization incident.
+
 **Reporting deadlines** (`/api/v1/incidents/{incidentId}/deadlines`, `incident.update`): a deadline has a label, a due time and a done time. Presets compute the due time:
 
 | Preset | Due |

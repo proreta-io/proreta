@@ -30,6 +30,8 @@ const (
 	ActionMemberRoleChanged = "member.role_changed"
 	// ActionMemberIncidentAccessChanged: the organization-wide incident access of a member changed.
 	ActionMemberIncidentAccessChanged = "member.incident_access_changed"
+	// ActionMemberSecurityAccessChanged: the organization-wide security access of a member changed.
+	ActionMemberSecurityAccessChanged = "member.security_access_changed"
 	ActionMemberRemoved               = "member.removed"
 	ActionOrganizationSwitched        = "organization.switched"
 	// ActionOrganizationDeleted is written by the database function that deletes the organization, not by Go.
@@ -73,6 +75,8 @@ type Member struct {
 	Status string
 	// IncidentAccess is "read", "work" or "" (see authz.IncidentRead); set by ListMembers.
 	IncidentAccess string
+	// SecurityAccess is "read", "work" or "": the access to organization security findings.
+	SecurityAccess string
 }
 
 // ListMembers returns one page of the members of the organization, oldest first, and the cursor
@@ -123,7 +127,7 @@ func (s *Service) listMembers(ctx context.Context, tenantID uuid.UUID, projectID
 		out = make([]Member, len(rows))
 		for i, r := range rows {
 			out[i] = Member{UserID: r.UserID, Login: r.Email, DisplayName: r.DisplayName, Role: r.Role,
-				JoinedAt: r.CreatedAt, IsPlatformAdmin: r.IsPlatformAdmin, IsSystemAdmin: r.IsSystemAdmin, Status: r.Status, IncidentAccess: r.IncidentAccess}
+				JoinedAt: r.CreatedAt, IsPlatformAdmin: r.IsPlatformAdmin, IsSystemAdmin: r.IsSystemAdmin, Status: r.Status, IncidentAccess: r.IncidentAccess, SecurityAccess: r.SecurityAccess}
 		}
 		out, next = pagecursor.Trim(page, out, func(m Member) pagecursor.Position {
 			return pagecursor.Position{At: m.JoinedAt, ID: m.UserID}
@@ -218,7 +222,7 @@ func changeRole(ctx context.Context, tx pgx.Tx, a Actor, actor authz.Actor, user
 	if !authz.CanManage(actor, authz.Role(m.Role), authz.Role(role)) {
 		return Member{}, false, authz.ErrForbidden
 	}
-	out := Member{UserID: userID, Login: m.Email, DisplayName: m.DisplayName, Role: m.Role, JoinedAt: m.CreatedAt, IsPlatformAdmin: m.IsPlatformAdmin, IsSystemAdmin: m.IsSystemAdmin, Status: m.Status, IncidentAccess: m.IncidentAccess}
+	out := Member{UserID: userID, Login: m.Email, DisplayName: m.DisplayName, Role: m.Role, JoinedAt: m.CreatedAt, IsPlatformAdmin: m.IsPlatformAdmin, IsSystemAdmin: m.IsSystemAdmin, Status: m.Status, IncidentAccess: m.IncidentAccess, SecurityAccess: m.SecurityAccess}
 	if m.Role == role {
 		return out, false, nil
 	}
@@ -239,6 +243,15 @@ func changeRole(ctx context.Context, tx pgx.Tx, a Actor, actor authz.Actor, user
 // SetIncidentAccess gives a member the organization-wide incident access "read" or "work", or
 // takes it away ("" ). Maintainers and owners only; a maintainer does not touch an owner.
 func (s *Service) SetIncidentAccess(ctx context.Context, a Actor, userID uuid.UUID, access string) (Member, error) {
+	return s.setAccess(ctx, a, userID, access, false)
+}
+
+// SetSecurityAccess is SetIncidentAccess for organization security findings and incidents.
+func (s *Service) SetSecurityAccess(ctx context.Context, a Actor, userID uuid.UUID, access string) (Member, error) {
+	return s.setAccess(ctx, a, userID, access, true)
+}
+
+func (s *Service) setAccess(ctx context.Context, a Actor, userID uuid.UUID, access string, security bool) (Member, error) {
 	if access != "" && access != authz.IncidentRead && access != authz.IncidentWork {
 		return Member{}, fmt.Errorf("%w: unknown incident access", authz.ErrForbidden)
 	}
@@ -260,21 +273,32 @@ func (s *Service) SetIncidentAccess(ctx context.Context, a Actor, userID uuid.UU
 			return authz.ErrForbidden
 		}
 		out = Member{UserID: userID, Login: m.Email, DisplayName: m.DisplayName, Role: m.Role, JoinedAt: m.CreatedAt, IsPlatformAdmin: m.IsPlatformAdmin,
-			IsSystemAdmin: m.IsSystemAdmin, Status: m.Status, IncidentAccess: access}
-		if m.IncidentAccess == access {
+			IsSystemAdmin: m.IsSystemAdmin, Status: m.Status, IncidentAccess: m.IncidentAccess, SecurityAccess: m.SecurityAccess}
+		from, action := m.IncidentAccess, ActionMemberIncidentAccessChanged
+		out.IncidentAccess = access
+		if security {
+			from, action = m.SecurityAccess, ActionMemberSecurityAccessChanged
+			out.IncidentAccess, out.SecurityAccess = m.IncidentAccess, access
+		}
+		if from == access {
 			return nil
 		}
-		if _, err := q.UpdateMembershipIncidentAccess(ctx, authdb.UpdateMembershipIncidentAccessParams{TenantID: a.TenantID, UserID: userID, IncidentAccess: access}); err != nil {
-			return fmt.Errorf("update incident access: %w", err)
+		if security {
+			_, err = q.UpdateMembershipSecurityAccess(ctx, authdb.UpdateMembershipSecurityAccessParams{TenantID: a.TenantID, UserID: userID, SecurityAccess: access})
+		} else {
+			_, err = q.UpdateMembershipIncidentAccess(ctx, authdb.UpdateMembershipIncidentAccessParams{TenantID: a.TenantID, UserID: userID, IncidentAccess: access})
+		}
+		if err != nil {
+			return fmt.Errorf("update access: %w", err)
 		}
 		return audit.Record(ctx, tx, audit.Entry{
-			TenantID: a.TenantID, ActorUserID: &a.UserID, Action: ActionMemberIncidentAccessChanged,
+			TenantID: a.TenantID, ActorUserID: &a.UserID, Action: action,
 			EntityType: "user", EntityID: userID.String(), IP: a.IP,
-			Metadata: map[string]any{"from": roleLabel(m.IncidentAccess), "to": roleLabel(access)},
+			Metadata: map[string]any{"from": roleLabel(from), "to": roleLabel(access)},
 		})
 	})
 	if err != nil {
-		return Member{}, wrapMemberErr("set incident access", err)
+		return Member{}, wrapMemberErr("set access", err)
 	}
 	return out, nil
 }

@@ -1030,7 +1030,7 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         const status = query.get("status");
         const items = findings.filter(
           (f) =>
-            ctx.projectIds().includes(f.projectId) &&
+            (f.projectId === null || ctx.projectIds().includes(f.projectId)) &&
             (!pid || f.projectId === pid) &&
             (!status || f.status === status),
         );
@@ -1042,7 +1042,7 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
       "/api/v1/security-findings",
       ({ body }) => {
         if (!String(body.title ?? "").trim()) return invalid("title", "is required");
-        const projectId = String(body.projectId);
+        const projectId = body.projectId ? String(body.projectId) : null;
         const number =
           Math.max(0, ...findings.filter((f) => f.projectId === projectId).map((f) => f.number)) +
           1;

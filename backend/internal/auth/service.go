@@ -462,6 +462,8 @@ type Principal struct {
 	PasswordSession bool
 	// IncidentAccess is the membership's organization-wide incident access ("" when none).
 	IncidentAccess string
+	// SecurityAccess is the membership's organization-wide security access ("" when none).
+	SecurityAccess string
 }
 
 // Login verifies credentials and creates a session.
@@ -810,7 +812,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		if err != nil {
 			return fmt.Errorf("get membership: %w", err)
 		}
-		p.Role, p.IncidentAccess = m.Role, m.IncidentAccess
+		p.Role, p.IncidentAccess, p.SecurityAccess = m.Role, m.IncidentAccess, m.SecurityAccess
 		flag, err := authdb.New(tx).GetPasswordMustChange(ctx, authdb.GetPasswordMustChangeParams{ID: p.UserID, SessionID: p.SessionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated

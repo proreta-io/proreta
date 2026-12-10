@@ -1,4 +1,5 @@
 import { ApiError, errorMessage } from "../api/client";
+import type { Permissions } from "./permissions";
 import type {
   IncidentDeadlinePreset,
   IncidentEvent,
@@ -8,6 +9,7 @@ import type {
   IncidentStatus,
   ManagedIncident,
   PostmortemStatus,
+  SecurityFinding,
   SecurityFindingSeverity,
   SecurityFindingStatus,
   StatusPageImpact,
@@ -57,7 +59,7 @@ export const isAutomatic = (i: Pick<ManagedIncident, "source">) =>
 
 /** A manual incident of the whole organization: it has no project. */
 export const isOrganizationIncident = (i: Pick<ManagedIncident, "source" | "projectId">) =>
-  i.source === "manual" && i.projectId === null;
+  (i.source === "manual" || i.source === "security") && i.projectId === null;
 
 /**
  * "INC-12" for manual incidents, "SEC-3" for restricted ones (they are numbered apart, so hidden
@@ -68,7 +70,8 @@ export function incidentRef(
   i: Pick<ManagedIncident, "number" | "numberKind" | "source" | "projectId">,
 ): string | null {
   if (i.number === null) return null;
-  if (isOrganizationIncident(i)) return `ORG-${i.number}`;
+  if (isOrganizationIncident(i))
+    return `ORG-${i.numberKind === "restricted" ? "SEC-" : ""}${i.number}`;
   return `${i.numberKind === "restricted" ? "SEC" : "INC"}-${i.number}`;
 }
 
@@ -79,6 +82,16 @@ export function scopeLabel(
 ): string {
   if (i.projectId) return projects?.find((p) => p.id === i.projectId)?.name ?? "";
   return isOrganizationIncident(i) ? "Whole organization" : "Organization";
+}
+
+/** Whether the person changes a finding: in its project, or for the organization's own through the organization role or security access. */
+export function canManageFinding(
+  can: Pick<Permissions, "inProject" | "orgSecurity">,
+  f: Pick<SecurityFinding, "projectId">,
+): boolean {
+  return f.projectId
+    ? can.inProject(f.projectId, "security.manage")
+    : can.orgSecurity("security.manage");
 }
 
 /** The internal title, or a stand-in for an automatic incident nobody named. */

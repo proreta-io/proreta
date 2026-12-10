@@ -1258,6 +1258,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/members/{userId}/security-access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Give or take away a member's access to organization security
+     * @description Maintainer or owner (a maintainer does not change an owner). `securityAccess` `read` or
+     *     `work` gives that access to the organization's security findings and security incidents without any project role, null
+     *     takes it away. Audited as `member.security_access_changed`. Applies on the member's next
+     *     request.
+     */
+    put: operations["setMemberSecurityAccess"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/members/{userId}": {
     parameters: {
       query?: never;
@@ -4605,6 +4631,8 @@ export interface components {
       organization: string[];
       /** @description The organization-wide access to incidents given without a project role (see `setMemberIncidentAccess`); null when none. It grants the incident permissions for organization incidents only. */
       incidentAccess?: components["schemas"]["MemberIncidentAccess"] | null;
+      /** @description The organization-wide access to security findings and security incidents (see `setMemberSecurityAccess`); null when none. */
+      securityAccess?: components["schemas"]["MemberIncidentAccess"] | null;
       projects: components["schemas"]["ProjectPermissions"][];
       /** @description Every permission in the order of the role documentation, with the roles that hold it */
       catalogue: components["schemas"]["PermissionDefinition"][];
@@ -5053,15 +5081,21 @@ export interface components {
       isSystemAdmin: boolean;
       /** @description The organization-wide access to incidents given without a project role; null when none */
       incidentAccess?: components["schemas"]["MemberIncidentAccess"] | null;
+      /** @description The organization-wide access to security findings and security incidents given without a project role; null when none */
+      securityAccess?: components["schemas"]["MemberIncidentAccess"] | null;
     };
     /**
-     * @description `read` reads every organization incident, `work` also opens and changes them. Neither reaches
-     *     projects, monitors or security findings.
+     * @description `read` reads, `work` also opens and changes. As `incidentAccess` it covers the organization's
+     *     incidents, as `securityAccess` its security findings and security incidents; neither reaches
+     *     projects or monitors.
      * @enum {string}
      */
     MemberIncidentAccess: "read" | "work";
     MemberIncidentAccessUpdate: {
       incidentAccess: components["schemas"]["MemberIncidentAccess"] | null;
+    };
+    MemberSecurityAccessUpdate: {
+      securityAccess: components["schemas"]["MemberIncidentAccess"] | null;
     };
     /** @description The `cursor` that returns the next page; null on the last page */
     NextCursor: string | null;
@@ -6017,9 +6051,12 @@ export interface components {
     SecurityFinding: {
       /** Format: uuid */
       id: string;
-      /** Format: uuid */
-      projectId: string;
-      /** @description The number in the project's register */
+      /**
+       * Format: uuid
+       * @description The project of the finding; null for a finding of the whole organization
+       */
+      projectId: string | null;
+      /** @description The number in the project's register (the organization's for a finding without a project) */
       number: number;
       title: string;
       description: string;
@@ -6053,8 +6090,11 @@ export interface components {
       nextCursor: components["schemas"]["NextCursor"];
     };
     SecurityFindingCreate: {
-      /** Format: uuid */
-      projectId: string;
+      /**
+       * Format: uuid
+       * @description The project of the finding; omit it for a finding of the whole organization (`security.manage` there, or the security access `work`)
+       */
+      projectId?: string;
       title: string;
       description?: string;
       severity: components["schemas"]["SecurityFindingSeverity"];
@@ -8054,6 +8094,41 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["MemberIncidentAccessUpdate"];
+      };
+    };
+    responses: {
+      /** @description The member after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Member"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setMemberSecurityAccess: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description User id of the member; a value that is not a UUID is answered with 400 */
+        userId: components["parameters"]["MemberUserId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemberSecurityAccessUpdate"];
       };
     };
     responses: {

@@ -32,6 +32,11 @@ export interface Permissions {
    * list) is the organization role alone.
    */
   orgIncident: (permission: string) => boolean;
+  /**
+   * Held for the organization's own security findings and security incidents: through the
+   * organization role or the security access.
+   */
+  orgSecurity: (permission: string) => boolean;
   /** The projects in which the permission is held. */
   projectsWith: (permission: string) => ProjectPermissions[];
   /** Every project the person sees, with the role and permissions there. */
@@ -55,8 +60,21 @@ export function permissionsFrom(info: PermissionsInfo | undefined): Permissions 
         (permission === "incident.create" ||
           permission === "incident.update" ||
           permission === "postmortem.write");
-  const anywhere = (permission: string) =>
+  const security = info?.securityAccess ?? null;
+  // The security access grants these for organization security findings and incidents.
+  const bySecurity = (permission: string) =>
+    permission === "security.read" ||
+    permission === "incident.read" ||
+    permission === "postmortem.read"
+      ? security !== null
+      : security === "work" &&
+        (permission === "security.manage" ||
+          permission === "incident.create" ||
+          permission === "incident.update" ||
+          permission === "postmortem.write");
+  const anywhereIncident = (permission: string) =>
     org.has(permission) || byAccess(permission) || projectsWith(permission).length > 0;
+  const anywhere = (permission: string) => anywhereIncident(permission) || bySecurity(permission);
   return {
     ready: info !== undefined,
     organizationRole: info?.organizationRole ?? null,
@@ -66,8 +84,9 @@ export function permissionsFrom(info: PermissionsInfo | undefined): Permissions 
     anywhere,
     orgIncident: (permission) =>
       permission === "incident.read" || permission === "postmortem.read"
-        ? anywhere(permission)
+        ? anywhereIncident(permission)
         : org.has(permission) || (permission !== "incident.manage" && byAccess(permission)),
+    orgSecurity: (permission) => org.has(permission) || bySecurity(permission),
     projectsWith,
     projects,
     catalogue: info?.catalogue ?? [],

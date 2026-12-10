@@ -3,7 +3,7 @@
 -- name: ListMembers :many
 -- Keyset page: rows after (after_at, after_id), at most max_rows (NULL: all).
 SELECT m.user_id, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin, coalesce(m.role, '')::text AS role, m.created_at,
-       coalesce(m.incident_access, '')::text AS incident_access
+       coalesce(m.incident_access, '')::text AS incident_access, coalesce(m.security_access, '')::text AS security_access
 FROM memberships AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.tenant_id = @tenant_id
@@ -14,7 +14,7 @@ LIMIT sqlc.narg(max_rows)::int;
 -- name: LockMember :one
 -- The membership a role change or removal acts on, locked until the end of the transaction.
 SELECT coalesce(m.role, '')::text AS role, m.created_at, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin,
-       coalesce(m.incident_access, '')::text AS incident_access
+       coalesce(m.incident_access, '')::text AS incident_access, coalesce(m.security_access, '')::text AS security_access
 FROM memberships AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.tenant_id = @tenant_id AND m.user_id = @user_id
@@ -36,6 +36,11 @@ UPDATE memberships
 SET incident_access = nullif(@incident_access::text, '')
 WHERE tenant_id = @tenant_id AND user_id = @user_id;
 
+-- name: UpdateMembershipSecurityAccess :execrows
+UPDATE memberships
+SET security_access = nullif(@security_access::text, '')
+WHERE tenant_id = @tenant_id AND user_id = @user_id;
+
 -- name: DeleteMembership :execrows
 -- The user's sessions in the tenant go with it (sessions reference memberships ON DELETE CASCADE).
 DELETE FROM memberships
@@ -46,7 +51,7 @@ WHERE tenant_id = @tenant_id AND user_id = @user_id;
 -- and no organization role (whoever has one is managed at the organization level). Reads project_members, owned by
 -- internal/projects, read-only.
 SELECT m.user_id, u.email, u.display_name, u.status, u.is_platform_admin, u.is_system_admin, coalesce(m.role, '')::text AS role, m.created_at,
-       ''::text AS incident_access
+       ''::text AS incident_access, ''::text AS security_access
 FROM memberships AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.tenant_id = @tenant_id

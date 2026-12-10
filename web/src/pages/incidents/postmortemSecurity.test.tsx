@@ -327,6 +327,26 @@ describe("security findings register", () => {
     );
   });
 
+  it("adds a finding of the whole organization without a project", async () => {
+    const mock = mockApi({
+      ...register(),
+      "POST /api/v1/security-findings": () =>
+        json(finding({ id: "sf4", number: 1, projectId: null }), 201),
+    });
+    renderApp("/security-findings");
+    await userEvent.click(await screen.findByRole("button", { name: "Add finding" }));
+    const form = screen.getByRole("form", { name: "Add a finding" });
+    await userEvent.selectOptions(within(form).getByLabelText("Project"), "Whole organization");
+    await userEvent.type(within(form).getByLabelText("Title"), "Leaked key");
+    await userEvent.click(within(form).getByRole("button", { name: "Add finding" }));
+    expect(await screen.findByText("FND-1 added")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/security-findings"))[0]!.body).toEqual({
+      title: "Leaked key",
+      severity: "medium",
+      status: "open",
+    });
+  });
+
   it("validates the CVSS data and adds a finding linked to an incident", async () => {
     const mock = mockApi({
       ...register(),

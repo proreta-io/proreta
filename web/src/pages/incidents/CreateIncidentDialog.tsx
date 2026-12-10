@@ -62,12 +62,19 @@ export default function CreateIncidentDialog({
   const choices = can.org("incident.create") ? can.projects : projects;
   // The whole organization is one more place to open an incident in (an organization role of
   // member or higher, or the incident access "work").
-  const orgChoice = can.orgIncident("incident.create");
+  const orgManual = can.orgIncident("incident.create");
+  const orgSecurity = can.orgSecurity("security.manage");
+  const orgChoice = orgManual || orgSecurity;
   const [project, setProject] = useState(
     projectId ?? choices[0]?.projectId ?? (orgChoice ? ORG : ""),
   );
   const wholeOrg = project === ORG;
-  const [kind, setKind] = useState<"manual" | "security">("manual");
+  const [kindChoice, setKind] = useState<"manual" | "security">("manual");
+  // For the whole organization only the kinds the person may open there.
+  const kinds: ("manual" | "security")[] = wholeOrg
+    ? [...(orgManual ? (["manual"] as const) : []), ...(orgSecurity ? (["security"] as const) : [])]
+    : ["manual", "security"];
+  const kind = kinds.includes(kindChoice) ? kindChoice : (kinds[0] ?? "manual");
   const [title, setTitle] = useState("");
   const [publicTitle, setPublicTitle] = useState("");
   const [severity, setSeverity] = useState<IncidentSeverity>("sev3");
@@ -88,14 +95,14 @@ export default function CreateIncidentDialog({
   const create = useMutation({
     mutationFn: () =>
       createManagedIncident(wholeOrg ? null : project, {
-        source: wholeOrg ? "manual" : kind,
+        source: kind,
         title: title.trim(),
         severity,
         ...(publicTitle.trim() ? { publicTitle: publicTitle.trim() } : {}),
         ...(summary.trim() ? { summary: summary.trim() } : {}),
         ...(monitorIds.length ? { monitorIds } : {}),
         ...(wholeOrg && projectIds.length ? { projectIds } : {}),
-        ...(kind === "security" && !wholeOrg && fromLocalInput(awareAt)
+        ...(kind === "security" && fromLocalInput(awareAt)
           ? { awareAt: fromLocalInput(awareAt) }
           : {}),
       }),
@@ -133,7 +140,7 @@ export default function CreateIncidentDialog({
     if ([...publicTitle.trim()].length > TITLE_MAX)
       found.publicTitle = `Use ${TITLE_MAX} characters or fewer.`;
     if (summary.length > SUMMARY_MAX) found.summary = `Use ${SUMMARY_MAX} characters or fewer.`;
-    if (kind === "security" && !wholeOrg && awareAt && !fromLocalInput(awareAt))
+    if (kind === "security" && awareAt && !fromLocalInput(awareAt))
       found.awareAt = "Enter a date and time.";
     setErrors(found);
     setGeneral(undefined);
@@ -178,7 +185,7 @@ export default function CreateIncidentDialog({
           This incident belongs to the whole organization, not to a project.
         </p>
       )}
-      {!wholeOrg && (
+      {kinds.length > 1 && (
         <div className="flex flex-col gap-1.5">
           <span className="text-caption font-medium text-foreground">Type</span>
           <Segmented
@@ -186,15 +193,16 @@ export default function CreateIncidentDialog({
             name="incidentKind"
             value={kind}
             onChange={setKind}
-            options={[
-              { value: "manual", label: "Incident" },
-              { value: "security", label: "Security incident" },
-            ]}
+            options={kinds.map((k) =>
+              k === "manual"
+                ? { value: k, label: "Incident" }
+                : { value: k, label: "Security incident" },
+            )}
           />
           {kind === "security" && (
             <span className="text-caption">
               Restricted: only you, its commander, the people you add to its access list and the
-              organization owners see it.
+              organization owners {wholeOrg && "and the people with security access "}see it.
             </span>
           )}
         </div>
@@ -246,7 +254,7 @@ export default function CreateIncidentDialog({
           <Textarea {...c} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
         )}
       </Field>
-      {kind === "security" && !wholeOrg && (
+      {kind === "security" && (
         <Field
           label="Aware since"
           hint="When your organization became aware. Reporting deadlines count from it."

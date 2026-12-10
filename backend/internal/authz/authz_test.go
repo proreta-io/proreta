@@ -47,7 +47,7 @@ var expectedMinimum = map[Role][]string{
 	},
 	Maintainer: {
 		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
-		"listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "removeMember",
+		"listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 		"createProject", "updateProject", "putProjectMember", "removeProjectMember",
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
@@ -408,7 +408,7 @@ func TestProjectOnlyReachesOperations(t *testing.T) {
 			}
 		}
 		// Operations of the organization level stay closed, whatever the project role.
-		for _, op := range []string{"updateMember", "setMemberIncidentAccess", "removeMember",
+		for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 			"createProject", "getUsage", "deleteOrganization", "listAuthDomains"} {
 			if Can(a, op) {
 				t.Errorf("project-only %s can call %s", r, op)

@@ -77,7 +77,7 @@ func (q *Queries) DisableUser(ctx context.Context, id uuid.UUID) error {
 }
 
 const getMembershipAccess = `-- name: GetMembershipAccess :one
-SELECT coalesce(role, '')::text AS role, coalesce(incident_access, '')::text AS incident_access
+SELECT coalesce(role, '')::text AS role, coalesce(incident_access, '')::text AS incident_access, coalesce(security_access, '')::text AS security_access
 FROM memberships
 WHERE tenant_id = $1 AND user_id = $2
 `
@@ -90,6 +90,7 @@ type GetMembershipAccessParams struct {
 type GetMembershipAccessRow struct {
 	Role           string
 	IncidentAccess string
+	SecurityAccess string
 }
 
 // The organization role and the incident access; both empty for a person who belongs only through
@@ -97,7 +98,7 @@ type GetMembershipAccessRow struct {
 func (q *Queries) GetMembershipAccess(ctx context.Context, arg GetMembershipAccessParams) (GetMembershipAccessRow, error) {
 	row := q.db.QueryRow(ctx, getMembershipAccess, arg.TenantID, arg.UserID)
 	var i GetMembershipAccessRow
-	err := row.Scan(&i.Role, &i.IncidentAccess)
+	err := row.Scan(&i.Role, &i.IncidentAccess, &i.SecurityAccess)
 	return i, err
 }
 

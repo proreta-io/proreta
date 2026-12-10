@@ -17,6 +17,14 @@ func (f *mgr) qa(access string) incidents.Actor {
 	return incidents.Actor{TenantID: uuid.MustParse(tenantA), UserID: id, Access: authz.Actor{UserID: id, IncidentAccess: access}}
 }
 
+// secure adds a person with no role and no project, with the given security access.
+func (f *mgr) secure(access string) incidents.Actor {
+	id := uuid.New()
+	f.exec(`INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'SEC')`, id, "sec-"+access+id.String()[:6]+"@example.com")
+	f.exec(`INSERT INTO memberships (tenant_id, user_id, role, security_access) VALUES ($1, $2, NULL, nullif($3, ''))`, tenantA, id, access)
+	return incidents.Actor{TenantID: uuid.MustParse(tenantA), UserID: id, Access: authz.Actor{UserID: id, SecurityAccess: access}}
+}
+
 // An organization incident has no project and its own ORG numbers; who reads, opens, changes and
 // publishes it follows the role, and the incident access gives a person without a project the
 // same read or work rights, nothing more.
@@ -54,11 +62,6 @@ func TestIntegrationOrganizationIncidents(t *testing.T) {
 		if _, err := org(a, incidents.CreateInput{}); err == nil {
 			t.Fatalf("%s opened an organization incident", name)
 		}
-	}
-	if _, err := org(f.actor(f.owner), incidents.CreateInput{Source: incidents.SourceSecurity}); err == nil {
-		t.Fatal("a security incident without a project")
-	} else {
-		mustField(t, err, "projectId")
 	}
 
 	// Who reads it: everyone who reads incidents somewhere, and the access read/work.
@@ -237,5 +240,135 @@ func TestIntegrationAffectedProjects(t *testing.T) {
 	}
 	if _, err := f.m.UnlinkProject(f.ctx, maint, created.ID, web); err == nil {
 		t.Fatal("unlinked twice")
+	}
+}
+
+// Security findings and security incidents may belong to the whole organization: owners,
+// maintainers and the security access read them all (restricted or not), "work" also opens and
+// changes them, and the project and incident roles reach none of it.
+func TestIntegrationOrganizationSecurity(t *testing.T) {
+	f := newMgr(t, "incsec")
+	secRead, secWork, stranger, qaWork := f.secure("read"), f.secure("work"), f.secure(""), f.qa("work")
+	maint := f.actor(f.maintainer)
+
+	finding := func(a incidents.Actor, in incidents.FindingInput) (incidents.Finding, error) {
+		in.ProjectID = uuid.Nil
+		if in.Title == "" {
+			in.Title = "Leaked key in CI"
+		}
+		in.Severity = "high"
+		return f.m.CreateFinding(f.ctx, a, in)
+	}
+	// Who may add one: maintainer and up, and the access work.
+	first, err := finding(maint, incidents.FindingInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ProjectID != nil || first.Number != 1 {
+		t.Fatalf("first finding = %+v", first)
+	}
+	if second, err := finding(secWork, incidents.FindingInput{}); err != nil || second.Number != 2 {
+		t.Fatalf("work: %+v %v", second, err)
+	}
+	for name, a := range map[string]incidents.Actor{"member": f.actor(f.member), "viewer": f.actor(f.viewer), "project-only": f.actor(f.projectOnly),
+		"read": secRead, "none": stranger, "incident work": qaWork} {
+		if _, err := finding(a, incidents.FindingInput{}); err == nil {
+			t.Fatalf("%s added an organization finding", name)
+		}
+	}
+	// Who reads and lists them.
+	for name, a := range map[string]incidents.Actor{"owner": f.actor(f.owner), "maintainer": maint, "read": secRead, "work": secWork} {
+		if got, err := f.m.GetFinding(f.ctx, a, first.ID); err != nil || got.ID != first.ID {
+			t.Fatalf("%s get: %v", name, err)
+		}
+		if list, _, err := f.m.ListFindings(f.ctx, a, incidents.FindingFilter{}); err != nil || len(list) != 2 {
+			t.Fatalf("%s list = %d, %v", name, len(list), err)
+		}
+		if st, err := f.m.FindingStats(f.ctx, a, nil); err != nil || st.Total != 2 {
+			t.Fatalf("%s stats = %+v, %v", name, st, err)
+		}
+	}
+	for name, a := range map[string]incidents.Actor{"member": f.actor(f.member), "viewer": f.actor(f.viewer), "project-only": f.actor(f.projectOnly), "none": stranger, "incident work": qaWork} {
+		if _, err := f.m.GetFinding(f.ctx, a, first.ID); err == nil {
+			t.Fatalf("%s read an organization finding", name)
+		}
+		if list, _, err := f.m.ListFindings(f.ctx, a, incidents.FindingFilter{}); err != nil || len(list) != 0 {
+			t.Fatalf("%s list = %d, %v", name, len(list), err)
+		}
+	}
+	// Changing: work yes, read no; an assignee must work on organization security.
+	upd := incidents.FindingInput{Version: first.Version, Title: "Leaked key", Severity: "high", Status: "triaged"}
+	if _, err := f.m.UpdateFinding(f.ctx, secRead, first.ID, upd); err == nil {
+		t.Fatal("read changed a finding")
+	}
+	upd.AssigneeUserID = &f.member
+	if _, err := f.m.UpdateFinding(f.ctx, secWork, first.ID, upd); err == nil {
+		t.Fatal("assigned a plain member")
+	} else {
+		mustField(t, err, "assigneeUserId")
+	}
+	upd.AssigneeUserID = &secWork.UserID
+	if got, err := f.m.UpdateFinding(f.ctx, secWork, first.ID, upd); err != nil || got.Status != "triaged" {
+		t.Fatalf("update: %+v %v", got, err)
+	}
+
+	// A security incident of the organization: restricted, numbered apart, read by the access.
+	open := func(a incidents.Actor) (incidents.Incident, error) {
+		return f.m.Create(f.ctx, a, incidents.CreateInput{Source: incidents.SourceSecurity, Title: "Breach", Severity: "sev1"})
+	}
+	inc, err := open(secWork)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inc.ProjectID != nil || !inc.OrgSecurity() || inc.Visibility != incidents.VisibilityRestricted || inc.NumberKind != incidents.NumberRestricted || *inc.Number != 1 {
+		t.Fatalf("incident = %+v", inc)
+	}
+	if _, err := open(maint); err != nil {
+		t.Fatal(err)
+	}
+	for name, a := range map[string]incidents.Actor{"member": f.actor(f.member), "viewer": f.actor(f.viewer), "read": secRead, "none": stranger, "incident work": qaWork} {
+		if _, err := open(a); err == nil {
+			t.Fatalf("%s opened a security incident", name)
+		}
+	}
+	for name, a := range map[string]incidents.Actor{"owner": f.actor(f.owner), "maintainer": maint, "read": secRead, "work": secWork} {
+		if got, err := f.m.Get(f.ctx, a, inc.ID); err != nil || got.ID != inc.ID {
+			t.Fatalf("%s get incident: %v", name, err)
+		}
+		if list, _, err := f.m.List(f.ctx, a, incidents.ListFilter{Source: incidents.SourceSecurity}); err != nil || len(list) != 2 {
+			t.Fatalf("%s incident list = %d, %v", name, len(list), err)
+		}
+	}
+	for name, a := range map[string]incidents.Actor{"member": f.actor(f.member), "viewer": f.actor(f.viewer), "project-only": f.actor(f.projectOnly), "none": stranger, "incident work": qaWork} {
+		if _, err := f.m.Get(f.ctx, a, inc.ID); err == nil {
+			t.Fatalf("%s read an organization security incident", name)
+		}
+		if list, _, err := f.m.List(f.ctx, a, incidents.ListFilter{Source: incidents.SourceSecurity}); err != nil || len(list) != 0 {
+			t.Fatalf("%s incident list = %d, %v", name, len(list), err)
+		}
+	}
+	// The security access does not open the ordinary organization incidents.
+	if _, err := f.m.Create(f.ctx, secWork, incidents.CreateInput{Title: "Outage", Severity: "sev2"}); err == nil {
+		t.Fatal("security access opened an ordinary organization incident")
+	}
+	manual, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Outage", Severity: "sev2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.Get(f.ctx, secRead, manual.ID); err == nil {
+		t.Fatal("security access read an ordinary organization incident")
+	}
+	// A finding links to an organization security incident, and the work access changes the incident.
+	link := incidents.FindingInput{Version: 3, Title: "Leaked key", Severity: "high", Status: "triaged", AssigneeUserID: &secWork.UserID, IncidentID: &inc.ID}
+	if got, err := f.m.GetFinding(f.ctx, secWork, first.ID); err != nil {
+		t.Fatal(err)
+	} else {
+		link.Version = got.Version
+	}
+	if got, err := f.m.UpdateFinding(f.ctx, secWork, first.ID, link); err != nil || got.IncidentID == nil {
+		t.Fatalf("link: %+v %v", got, err)
+	}
+	if _, err := f.m.Archive(f.ctx, secRead, inc.ID, true); err == nil {
+		t.Fatal("read archived an incident")
 	}
 }
