@@ -414,10 +414,26 @@ func canFinding(a Actor, f Finding, p authz.Permission) bool {
 	return a.Access.CanIn(*f.ProjectID, p)
 }
 
-// checkFindingPerson checks a finding's assignee: a member of its project, or for an organization
-// finding someone who works on organization security.
+// checkFindingPerson checks a finding's assignee: somebody who may change the finding, so naming a
+// person never gives them more than their role does: a maintainer of its project, or for an
+// organization finding someone who works on organization security.
 func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID, project *uuid.UUID, user uuid.UUID) error {
-	return m.checkPersonFor(ctx, q, tenantID, Incident{ProjectID: project, Source: SourceSecurity}, user, "assigneeUserId", false)
+	if project == nil {
+		return m.checkPersonFor(ctx, q, tenantID, Incident{Source: SourceSecurity}, user, "assigneeUserId", true)
+	}
+	if err := m.checkPerson(ctx, q, tenantID, *project, user, "assigneeUserId", false); err != nil {
+		return err
+	}
+	ok, err := q.UserManagesProjectSecurity(ctx, incidentsdb.UserManagesProjectSecurityParams{TenantID: tenantID, UserID: user, ProjectID: *project})
+	if err != nil {
+		return fmt.Errorf("incidents: person: %w", err)
+	}
+	if !ok {
+		verr := &validation.Error{}
+		verr.Add("assigneeUserId", "may not change security findings in the project")
+		return verr
+	}
+	return nil
 }
 
 // checkFindingIncident requires a linked incident to be one the actor may see, in the same project;

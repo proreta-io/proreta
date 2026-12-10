@@ -378,6 +378,10 @@ export function FindingForm({
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
   const people = usePeople(values.project || null, "security");
+  // Only somebody who may change findings can be named: a maintainer of the project (the server refuses others).
+  const assignable = people.people.filter(
+    (p) => !p.role || p.role === "owner" || p.role === "maintainer",
+  );
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
     queryKey: [...incidentKeys.list(values.project, {}), "picker"],
@@ -585,12 +589,12 @@ export function FindingForm({
               >
                 <option value="">Nobody</option>
                 {values.assigneeUserId &&
-                  !people.people.some((p) => p.userId === values.assigneeUserId) && (
+                  !assignable.some((p) => p.userId === values.assigneeUserId) && (
                     <option value={values.assigneeUserId}>
                       {people.nameOf(values.assigneeUserId)}
                     </option>
                   )}
-                {people.people.map((p) => (
+                {assignable.map((p) => (
                   <option key={p.userId} value={p.userId}>
                     {p.name}
                   </option>

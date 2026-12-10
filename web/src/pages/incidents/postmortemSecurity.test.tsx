@@ -614,6 +614,38 @@ describe("security findings register", () => {
     });
   });
 
+  it("offers only people who may change findings as the responsible person of a project finding", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/projects/p1/members": () =>
+        json({
+          items: [
+            {
+              userId: "u2",
+              login: "bob@example.com",
+              displayName: "Bob",
+              effectiveRole: "maintainer",
+            },
+            { userId: "u3", login: "cy@example.com", displayName: "Cy", effectiveRole: "member" },
+            { userId: "u4", login: "di@example.com", displayName: "Di", effectiveRole: "viewer" },
+          ],
+        }),
+      "GET /api/v1/security-findings": () =>
+        json({ items: [finding({ assigneeUserId: null })], nextCursor: null }),
+    });
+    renderApp("/security-findings");
+    const row = await screen.findByRole("row", { name: /FND-6/ });
+    await userEvent.click(within(row).getByRole("button", { name: "Edit FND-6" }));
+    const select = within(screen.getByRole("form", { name: "Edit FND-6" })).getByLabelText(
+      "Responsible (optional)",
+    );
+    await waitFor(() =>
+      expect(within(select).getByRole("option", { name: "Bob" })).toBeInTheDocument(),
+    );
+    expect(within(select).queryByRole("option", { name: "Cy" })).not.toBeInTheDocument();
+    expect(within(select).queryByRole("option", { name: "Di" })).not.toBeInTheDocument();
+  });
+
   it("shows an empty register and no editing to people without security.manage", async () => {
     mockApi({
       ...base("member"),

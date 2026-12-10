@@ -2375,6 +2375,30 @@ func (q *Queries) UserLabel(ctx context.Context, id uuid.UUID) (string, error) {
 	return column_1, err
 }
 
+const userManagesProjectSecurity = `-- name: UserManagesProjectSecurity :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = $1 AND ms.user_id = $2::uuid AND ms.role IN ('owner', 'maintainer')
+    UNION ALL
+    SELECT 1 FROM project_members AS pm WHERE pm.tenant_id = $1 AND pm.user_id = $2::uuid AND pm.project_id = $3
+      AND pm.role IN ('owner', 'maintainer')
+)::boolean
+`
+
+type UserManagesProjectSecurityParams struct {
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Whether a person may change the security findings of a project: a maintainer or owner, by
+// organization role or by direct project role.
+func (q *Queries) UserManagesProjectSecurity(ctx context.Context, arg UserManagesProjectSecurityParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userManagesProjectSecurity, arg.TenantID, arg.UserID, arg.ProjectID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const userSeesProject = `-- name: UserSeesProject :one
 SELECT EXISTS (
     SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = $1 AND ms.user_id = $2::uuid AND ms.role IS NOT NULL

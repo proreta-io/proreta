@@ -253,13 +253,16 @@ func TestIntegrationFindingAssignee(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "assigneeUserId") {
 		t.Fatalf("stranger accepted: %v", err)
 	}
-	fnd, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &f.member})
-	if err != nil || fnd.AssigneeUserID == nil || *fnd.AssigneeUserID != f.member {
+	if _, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &f.member}); err == nil || !strings.Contains(err.Error(), "assigneeUserId") {
+		t.Fatalf("a member who may not change findings was named: %v", err)
+	}
+	fnd, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &f.maintainer})
+	if err != nil || fnd.AssigneeUserID == nil || *fnd.AssigneeUserID != f.maintainer {
 		t.Fatalf("create: %+v %v", fnd, err)
 	}
 	in := incidents.FindingInput{Version: fnd.Version, Title: "X2", Severity: "low", AssigneeUserID: fnd.AssigneeUserID}
 	upd, err := f.m.UpdateFinding(f.ctx, owner, fnd.ID, in)
-	if err != nil || upd.AssigneeUserID == nil || *upd.AssigneeUserID != f.member {
+	if err != nil || upd.AssigneeUserID == nil || *upd.AssigneeUserID != f.maintainer {
 		t.Fatalf("kept: %+v %v", upd, err)
 	}
 	in.Version, in.AssigneeUserID = upd.Version, &stranger
@@ -289,7 +292,7 @@ func TestIntegrationFindingStats(t *testing.T) {
 		}
 	}
 	mk("critical", "open", &past, nil)
-	mk("high", "in_progress", nil, &f.member)
+	mk("high", "in_progress", nil, &f.maintainer)
 	mk("low", "fixed", nil, nil)
 	mk("low", "false_positive", nil, nil)
 	st, err := f.m.FindingStats(f.ctx, owner, nil)
@@ -404,10 +407,12 @@ func TestIntegrationRestrictedNeverOnStatusPage(t *testing.T) {
 // else without it does, and the assignee cannot change it.
 func TestIntegrationFindingAssigneeReads(t *testing.T) {
 	f := newMgr(t, "incfindingassigneeread")
-	fnd, err := f.m.CreateFinding(f.ctx, f.actor(f.owner), incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &f.member})
+	fnd, err := f.m.CreateFinding(f.ctx, f.actor(f.owner), incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Findings assigned to a member before naming needed the right to change them still read.
+	f.exec(`UPDATE security_findings SET assignee_user_id = $1 WHERE id = $2`, f.member, fnd.ID)
 	if got, err := f.m.GetFinding(f.ctx, f.actor(f.member), fnd.ID); err != nil || got.ID != fnd.ID {
 		t.Fatalf("assignee get: %v", err)
 	}

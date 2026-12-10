@@ -121,6 +121,16 @@ SELECT EXISTS (
       AND pm.role IN ('owner', 'maintainer', 'member')
 )::boolean;
 
+-- name: UserManagesProjectSecurity :one
+-- Whether a person may change the security findings of a project: a maintainer or owner, by
+-- organization role or by direct project role.
+SELECT EXISTS (
+    SELECT 1 FROM memberships AS ms WHERE ms.tenant_id = @tenant_id AND ms.user_id = @user_id::uuid AND ms.role IN ('owner', 'maintainer')
+    UNION ALL
+    SELECT 1 FROM project_members AS pm WHERE pm.tenant_id = @tenant_id AND pm.user_id = @user_id::uuid AND pm.project_id = @project_id
+      AND pm.role IN ('owner', 'maintainer')
+)::boolean;
+
 -- name: IncidentListsProjects :one
 -- Whether an organization incident lists one of the projects, directly or through a linked monitor.
 SELECT (EXISTS (SELECT 1 FROM incident_projects AS ip

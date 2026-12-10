@@ -71,6 +71,8 @@ export function VisibilityBadge({ incident }: { incident: Pick<ManagedIncident, 
 export interface Person {
   userId: string;
   name: string;
+  /** The effective project role; unset for the organization's people, whom the server already filters. */
+  role?: string;
 }
 
 /**
@@ -87,6 +89,7 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
         ? (await listProjectMembers(projectId)).items.map((m) => ({
             userId: m.userId,
             name: m.displayName || m.login || "Unnamed",
+            role: m.effectiveRole,
           }))
         : (await listIncidentPeople(kind)).items.map((p) => ({ userId: p.userId, name: p.name })),
     staleTime: 60_000,
