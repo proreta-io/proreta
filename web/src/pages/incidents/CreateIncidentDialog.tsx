@@ -43,13 +43,11 @@ type Errors = Partial<
 /** Opens a manual or security incident in a project the person may open incidents in. */
 export default function CreateIncidentDialog({
   projectId,
-  defaultKind = "manual",
   onClose,
   onCreated,
 }: {
   /** The project of the list, preselected. */
   projectId: string | undefined;
-  defaultKind?: "manual" | "security";
   onClose: () => void;
   onCreated: (incident: ManagedIncident) => void;
 }) {
@@ -61,7 +59,7 @@ export default function CreateIncidentDialog({
   // every project the person sees.
   const choices = can.org("incident.create") ? can.projects : projects;
   const [project, setProject] = useState(projectId ?? choices[0]?.projectId ?? "");
-  const [kind, setKind] = useState<"manual" | "security">(defaultKind);
+  const [kind, setKind] = useState<"manual" | "security">("manual");
   const [title, setTitle] = useState("");
   const [publicTitle, setPublicTitle] = useState("");
   const [severity, setSeverity] = useState<IncidentSeverity>("sev3");
