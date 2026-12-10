@@ -2,6 +2,8 @@
 
 A customer can serve a status page at the root of its own host, such as `https://status.example.com/`, after proving control of the name in DNS. The feature is **off by default** and its API operations are still marked experimental. Proreta verifies hosts, routes them to the right page and tells a TLS proxy which hosts may get a certificate; **terminating TLS for customer hosts is the operator's job**, and the chart ships no proxy for it.
 
+A page limited to signed-in members cannot have a custom domain (see [members-only pages](status-page.md#members-only-pages)): the sign-in cookie exists only on the installation's host.
+
 ## Before you turn it on
 - `statuspage.enabled: true` and a working [status page](status-page.md) on the installation host.
 - A host name of your own for customers to point at (`cnameTarget`, for example `customers.example.net`) that resolves to the proxy or Gateway terminating TLS for customer hosts.
@@ -24,9 +26,9 @@ statuspage:
 |---|---|---|
 | `enabled` | `PRORETA_STATUS_PAGE_CUSTOM_DOMAINS` (api, jobs, statuspage) | Turns the feature on for the api, jobs and the renderer together. Off, the domain operations answer 404 `custom-domains-disabled`, the app shows a "not turned on" note in place of the section and the renderer ignores the `Host` header |
 | `cnameTarget` | `PRORETA_STATUSPAGE_CNAME_TARGET` (api, jobs) | Required. The host customers point their CNAME at: lowercase, no trailing dot. The render fails without it |
-| `installationHosts` | `PRORETA_STATUSPAGE_INSTALLATION_HOSTS` (api, statuspage) | Hosts that keep the `/status/<slug>` routes and that no customer may claim. Empty: `httpRoute.hostnames` without wildcards, plus the host of `config.publicUrl` |
+| `installationHosts` | `PRORETA_STATUSPAGE_INSTALLATION_HOSTS` (api, statuspage) | Hosts that keep the `/status/<slug>` routes and that no customer may claim. Empty: the top-level `httpRoute.hostnames` without wildcards (not the list under `statuspage.customDomains.httpRoute`), plus the host of `config.publicUrl` |
 | `abuseUrl` | `PRORETA_ABUSE_URL` (statuspage) | An `https://` URL or `mailto:` address for the "Report abuse" link in the footer of customer-domain pages |
-| `dns.resolver`, `dns.timeout` | `PRORETA_DNS_RESOLVER`, `PRORETA_DNS_TIMEOUT` (jobs) | Resolver (`ip` or `ip:port`) and per-lookup timeout (500ms to 10s, default 3s) of the verification job. Empty resolver: the resolver of the pod |
+| `dns.resolver`, `dns.timeout` | `PRORETA_DNS_RESOLVER`, `PRORETA_DNS_TIMEOUT` (jobs) | Resolver (`ip` or `ip:port`) and per-lookup timeout (500ms to 10s, default 3s) of the verification job. Empty resolver: the resolver of the pod. The chart passes these to `jobs` only. The api reads the same variables for **Check now** (capped at 10 s) but the chart does not set them there, so **Check now** uses the pod's resolver; set `PRORETA_DNS_RESOLVER` in `api.env` too when the pod's resolver is the problem |
 | `tlsAsk.*`, `secrets.tlsAsk.*` | `PRORETA_STATUSPAGE_TLS_ASK_ADDR`, `PRORETA_STATUSPAGE_TLS_ASK_TOKEN` (statuspage) | The permission endpoint for an on-demand TLS proxy, see below |
 | `httpRoute.*` | | A second HTTPRoute for customer hosts your own Gateway terminates, see below |
 
@@ -49,10 +51,37 @@ statuspage:
     tlsAsk:
       enabled: true
       proxy:
-        namespace: caddy        # with networkPolicy.enabled: the only source admitted to the port
+        namespace: caddy        # with networkPolicy.enabled: the only source admitted to the ask port (9091)
 ```
 
-The proxy asks `http://<fullname>-statuspage.<namespace>:9091/internal/tls/allow` (port `tls-ask` of the statuspage Service; `<fullname>` is the release name, `<release>-proreta` when the release name does not contain `proreta`, or `fullnameOverride`). `proretactl status-domains list -format caddy` prints a Caddyfile fragment to start from. New verified hosts need no reload. The chart does not generate the token; with External Secrets use `secrets.tlsAsk.remoteKey` (property `token`) instead of `existingSecret`.
+The proxy asks `http://<fullname>-statuspage.<namespace>:9091/internal/tls/allow` (port `tls-ask` of the statuspage Service; `<fullname>` is the release name, `<release>-proreta` when the release name does not contain `proreta`, or `fullnameOverride`). `proretactl status-domains list -format caddy` prints a Caddyfile fragment to start from; a complete example is below. New verified hosts need no reload. The chart does not generate the token; with External Secrets use `secrets.tlsAsk.remoteKey` (property `token`) instead of `existingSecret`.
+
+**With `networkPolicy.enabled: true` the proxy needs a second rule.** `tlsAsk.proxy` opens only the ask port (9091). The main policy admits one namespace, `networkPolicy.gatewayNamespace` (default: `httpRoute.parentRef.namespace`, else the release namespace), to the HTTP ports of the pods of the release: api, web, `statuspage` (8080) and `speculagw` when enabled. A proxy in another namespace (`caddy` above) can therefore ask for permission and get its certificate, but cannot forward customer traffic to `statuspage:8080`, and every customer host times out. Two ways out:
+- Run the proxy in the namespace named by `networkPolicy.gatewayNamespace`.
+- Set `networkPolicy.gatewayNamespace` to the proxy's namespace. Side effect: that namespace replaces the Gateway's one for the HTTP ports of all components, so the Gateway's own proxies lose access unless they run in the same namespace, and every pod in the proxy's namespace can reach the api and web ports.
+
+The same applies to your own Gateway in a namespace other than `gatewayNamespace`. The policy only matters where the cluster's network plugin enforces it.
+
+### A complete Caddy example
+```caddyfile
+{
+	on_demand_tls {
+		# Token from the Secret above; keep this file out of version control.
+		ask http://proreta-statuspage.proreta:9091/internal/tls/allow?token={$PRORETA_TLS_ASK_TOKEN}
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	# The statuspage Service: http://<fullname>-statuspage.<namespace>:8080. reverse_proxy keeps the
+	# original Host header, which the renderer needs.
+	reverse_proxy http://proreta-statuspage.proreta:8080
+}
+```
+
+Caddy adds `&domain=<host>` to the ask URL. Check the syntax against the Caddy version you run: its permission options have changed between versions. Without on-demand TLS, use the static allow list from `proretactl status-domains list -format caddy` and reload Caddy after each change.
 
 **Your own Gateway.** Add a listener with its certificate for each customer host and list the hosts in `httpRoute.hostnames` (with `httpRoute.enabled: true` and `httpRoute.parentRef.name`); the chart renders the HTTPRoute `<fullname>-customer-hosts`, which sends every path of those hosts to the `statuspage` Service. Every new customer host is a values change, so this suits a handful of known hosts. The render fails when the list contains an installation host.
 
@@ -113,9 +142,9 @@ The `jobs` process checks due domains every minute (`check_status_page_domains`)
 
 ## Troubleshooting
 - **The section is missing in the app, or the API answers 404 `custom-domains-disabled`.** `statuspage.customDomains.enabled` is off, or the api pods were not restarted with it.
-- **A domain stays `pending`.** Check the TXT record from outside: `dig +short TXT _proreta-status.status.example.com` must print `"proreta-verify=<token>"` exactly as shown in the app. Some DNS providers append the zone name to what is typed: there the record name is entered without the zone (`_proreta-status.status`, not the full name). A TXT record with an old or wrong token counts as `txt-missing` (the token changes when a host is removed and added again). `txt-mismatch` in the checks metric means the host is already served for another organization, so this claim stays pending until its own token is the only one in DNS. Many `dns-error` results point at the resolver: set `dns.resolver`.
+- **A domain stays `pending`.** Check the TXT record from outside: `dig +short TXT _proreta-status.status.example.com` must print `"proreta-verify=<token>"` exactly as shown in the app. Some DNS providers append the zone name to what is typed: there the record name is entered without the zone (`_proreta-status.status`, not the full name). A TXT record with an old or wrong token counts as `txt-missing` (the token changes when a host is removed and added again). `txt-mismatch` in the checks metric means the host is already served for another organization, so this claim stays pending until its own token is the only one in DNS. Many `dns-error` results point at the resolver: set `dns.resolver` (it applies to the verification job; **Check now** in the app uses the api's own resolver, see the table above).
 - **A domain stays `verified`.** The CNAME chain does not end at `cnameTarget`: `dig +short CNAME status.example.com`. A proxied or flattened record at the customer's DNS provider hides the CNAME; the page is served anyway. "The CNAME target is not set up on this installation yet" in the app means `cnameTarget` is empty for the api.
-- **The host is verified but the browser shows a certificate error.** TLS is terminated before Proreta: look at the proxy. With on-demand TLS, `proreta_statuspage_tls_allow_total{result}` shows whether the proxy asks and what it is told (`unauthorized`: wrong token; no samples: the proxy cannot reach the port, check the network policy).
+- **The host is verified but the browser shows a certificate error.** TLS is terminated before Proreta: look at the proxy. With on-demand TLS, `proreta_statuspage_tls_allow_total{result}` shows whether the proxy asks and what it is told (`unauthorized`: wrong token; no samples: the proxy cannot reach the ask port, check the network policy). A certificate that was issued but a page that times out is the other way round: the proxy reaches port 9091 but not the HTTP port 8080, see the NetworkPolicy note above.
 - **The host answers 404.** The same 404 covers an unknown, unverified, failed, disabled or released host, an unpublished page and a suspended organization. Check the state with `proretactl status-domains list -all`, that the page is published, and that the proxy forwards the original `Host`. A change takes about 15 seconds at the renderer plus 30 seconds of browser cache.
 - **`/status/<slug>` answers 404 on the customer host.** By design: on a customer host the page is at `/`. Installation hosts keep `/status/<slug>`.
 
@@ -140,7 +169,7 @@ GET /internal/tls/allow?domain=<host>
 | `429` | Too many lookups; the proxy should retry later (the limit is per replica: 100 burst, then 50 per second, and answers are cached for 10 seconds, so repeated asks for one host are free) |
 | `503` | The database could not be asked; nothing is allowed |
 
-The body is always empty. The host is lowercased and a trailing dot removed before the lookup; IP addresses, wildcards, reserved names, non-ASCII names and public suffixes are refused without touching the database.
+The body is always empty. The host is lowercased and a trailing dot removed before the lookup; IP addresses, wildcards, reserved names, non-ASCII names and public suffixes are refused without touching the database. Any method other than `GET` answers `405`, any other path `404`, and a token longer than 256 characters is refused as `401`.
 
 ### Where it runs and how it is protected
 It runs on its **own listener** of the `statuspage` process, never behind the public Gateway and not on the admin port (`:9090`, metrics and probes). Its own port lets a network policy admit only the proxy while Prometheus and the probes keep the admin port. It is off unless you set the address; the chart sets both variables from `statuspage.customDomains.tlsAsk` and `secrets.tlsAsk`.

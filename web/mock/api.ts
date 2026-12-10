@@ -635,6 +635,7 @@ const statusPage = {
   accentColor: null,
   published: true,
   passwordProtected: false,
+  membersOnly: false,
   publicUrl: "http://localhost:5173/status/acme",
   componentCount: 0,
   createdAt: day(20),

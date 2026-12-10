@@ -12,18 +12,18 @@ Errors stay `application/problem+json` (RFC 9457); clients match on the `type` U
 The Specula API ([api/specula.yaml](../api/specula.yaml), the wire contract between the gateway and executors in customer networks) follows the same rules: executors of the previous minor release must keep working against a newer gateway. It is checked against the Go shapes by a test, linted with spectral, and compared with `oasdiff breaking` against the base branch in CI, like the main contract.
 
 ## Making a breaking change
-It needs a written decision (an ADR in the maintainers' records) and an entry in [api/oasdiff-err-ignore.txt](../api/oasdiff-err-ignore.txt) with a comment naming it. The file is empty at 1.0. Prefer a new operation or a new version of the path over changing an existing one.
+It needs a maintainer-approved decision, explained in the pull request, and an entry in [api/oasdiff-err-ignore.txt](../api/oasdiff-err-ignore.txt) with a comment naming it. The file is empty at 1.0. Prefer a new operation or a new version of the path over changing an existing one.
 
 ## Deprecation
 An operation or field is first marked `deprecated: true` with the release and a replacement in its description, and stays working for at least one minor release (and at least 90 days) before it can be removed, which then is a breaking change that needs the decision above. The release notes of the version that deprecates it say so.
 
 ## Experimental operations
-An operation marked `x-experimental: true` is not frozen: it may change in any release without an ADR. CI leaves these operations out of the comparison (`scripts/strip-experimental.py`); an operation that is stable on the base branch and experimental on the head is reported as removed, so a stable operation cannot be demoted by accident. Graduating an operation (removing the marker) needs no decision; it is frozen from the next release.
+An operation marked `x-experimental: true` is not frozen: it may change in any release without such a decision. CI leaves these operations out of the comparison (`scripts/strip-experimental.py`); an operation that is stable on the base branch and experimental on the head is reported as removed, so a stable operation cannot be demoted by accident. Graduating an operation (removing the marker) needs no such decision; it is frozen from the next release.
 
 Experimental today:
 - every operation under `/api/v1/admin/` (the platform admin API behind the bundled admin panel; a test requires the marker on all of them);
-- the status page domain operations: `listStatusPageDomains`, `addStatusPageDomain`, `setPrimaryStatusPageDomain`, `removeStatusPageDomain`, `verifyStatusPageDomain` (`/api/v1/status-pages/{statusPageId}/domains`).
-- the Specula slot losses: `getSpeculaSlotLosses`;
+- the status page domain operations: `listStatusPageDomains`, `addStatusPageDomain`, `setPrimaryStatusPageDomain`, `removeStatusPageDomain`, `verifyStatusPageDomain` (`/api/v1/status-pages/{statusPageId}/domains`);
+- `getSpeculaSlotLosses` (`GET /api/v1/specula/{speculaId}/slot-losses`);
 - every operation of the `incidents` tag (incident management): `listIncidents`, `listProjectIncidents`, `createIncident`, `getIncident`, `updateIncident`, `listIncidentEvents`, `postIncidentEvent`, `redactIncidentEvent`, `setIncidentStatus`, `acknowledgeIncident`, `setIncidentCommander`, `linkIncidentMonitor`, `unlinkIncidentMonitor`, `publishIncident`, `unpublishIncident`, `setIncidentTags`, `listIncidentFollowups`, `createIncidentFollowup`, `updateIncidentFollowup`, `getPostmortem`, `putPostmortem`, `setPostmortemStatus`, `getPostmortemTemplate`, `listIncidentDeadlines`, `addIncidentDeadline`, `completeIncidentDeadline`, `listIncidentAccess`, `grantIncidentAccess`, `revokeIncidentAccess`, `getIncidentStats`, `listSecurityFindings`, `createSecurityFinding`, `getSecurityFinding`, `updateSecurityFinding`.
 
 Adding or removing the marker changes this list; keep it in sync.

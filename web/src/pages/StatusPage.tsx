@@ -43,6 +43,7 @@ import {
   Textarea,
   TriangleShape,
   WriteOnlyValue,
+  Checkbox,
 } from "../components/ui";
 import { DomainsSection } from "./StatusPageDomains";
 import { channelScopeLabel } from "../lib/projects";
@@ -374,6 +375,7 @@ function PublishState({ page }: { page: Page }) {
         </Badge>
       )}
       {page.passwordProtected && <Badge tone="strong">Password</Badge>}
+      {page.membersOnly && <Badge tone="strong">Members only</Badge>}
     </span>
   );
 }
@@ -458,6 +460,7 @@ function Editor({ page }: { page: Page }) {
         </div>
         <Branding page={page} value={branding} onChange={setBranding} />
         <Components page={page} />
+        <Access page={page} />
         <Password page={page} />
         <Embed page={page} />
         <DomainsSection page={page} canManage />
@@ -878,6 +881,37 @@ function ComponentEditor({ page, initial }: { page: Page; initial: StatusPageCom
   );
 }
 
+function Access({ page }: { page: Page }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [error, setError] = useState<string>();
+  const change = useMutation({
+    mutationFn: (membersOnly: boolean) => updateStatusPage(page.id, { membersOnly }),
+    onSuccess: (p) => {
+      setError(undefined);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.statusPages });
+      toast(p.membersOnly ? "Only members can open the page" : "The page is open to everyone");
+    },
+    onError: (err) => setError(fieldErrors(err).membersOnly ?? errorMessage(err)),
+  });
+  const scope = page.projectId ? "this project" : "this organization";
+  return (
+    <section aria-labelledby="access-h" className="flex flex-col gap-3">
+      <h2 id="access-h" className="text-lead font-semibold">
+        Access
+      </h2>
+      <Checkbox
+        label="Only people signed in to Proreta"
+        description={`Visitors who are not signed in are sent to the sign-in and back. Only people of ${scope} can open the page. It has no badge, JSON or RSS feed and cannot use a custom domain. Applies within about a minute.`}
+        checked={page.membersOnly}
+        disabled={change.isPending}
+        error={error}
+        onChange={(e) => change.mutate(e.target.checked)}
+      />
+    </section>
+  );
+}
+
 function Password({ page }: { page: Page }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -916,72 +950,85 @@ function Password({ page }: { page: Page }) {
       <h2 id="password-h" className="text-lead font-semibold">
         Password
       </h2>
-      <p className="text-caption text-muted-foreground">
-        Optional. A protected page asks for the password once per browser (12 hours) and has no
-        badge, JSON or RSS feed. Changing the password signs every visitor out. Setting, changing or
-        removing it applies within about a minute: until then visitors and caches may still see the
-        previous state.
-      </p>
-      {page.passwordProtected && !editing ? (
-        <div className="flex flex-col gap-2">
-          <WriteOnlyValue label="Password" onReplace={() => setEditing(true)} />
-          <div>
-            <Button variant="ghost-destructive" size="small" onClick={() => setClearing(true)}>
-              Remove password
-            </Button>
-          </div>
-        </div>
+      {page.membersOnly ? (
+        <p className="text-caption text-muted-foreground">
+          Not available while the page is limited to signed-in members. Switch that off to use a
+          password.
+        </p>
       ) : (
-        <form
-          noValidate
-          aria-label="Set a password"
-          className="flex flex-col gap-2 sm:flex-row sm:items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const pe = passwordError(value);
-            setError(pe);
-            if (!pe) set.mutate();
-          }}
-        >
-          <Field label="New password" error={error} className="sm:w-80">
-            {(c) => (
-              <Input
-                {...c}
-                type="password"
-                autoComplete="new-password"
-                value={value}
-                onChange={(e) => {
-                  setValue(e.target.value);
-                  setError(undefined);
-                }}
-              />
-            )}
-          </Field>
-          <span className="flex gap-2">
-            <Button type="submit" busy={set.isPending} className={error ? "sm:mb-7" : undefined}>
-              Set password
-            </Button>
-            {page.passwordProtected && (
-              <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
-                Cancel
-              </Button>
-            )}
-          </span>
-        </form>
-      )}
-      {clearing && (
-        <ConfirmDialog
-          title="Remove the password?"
-          confirmLabel="Remove password"
-          busy={clear.isPending}
-          onConfirm={() => clear.mutate()}
-          onCancel={() => setClearing(false)}
-        >
-          <p>
-            Anyone with the link can open the page again, and its badge, JSON and RSS work, within
-            about a minute.
+        <>
+          <p className="text-caption text-muted-foreground">
+            Optional. A protected page asks for the password once per browser (12 hours) and has no
+            badge, JSON or RSS feed. Changing the password signs every visitor out. Setting,
+            changing or removing it applies within about a minute: until then visitors and caches
+            may still see the previous state.
           </p>
-        </ConfirmDialog>
+          {page.passwordProtected && !editing ? (
+            <div className="flex flex-col gap-2">
+              <WriteOnlyValue label="Password" onReplace={() => setEditing(true)} />
+              <div>
+                <Button variant="ghost-destructive" size="small" onClick={() => setClearing(true)}>
+                  Remove password
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form
+              noValidate
+              aria-label="Set a password"
+              className="flex flex-col gap-2 sm:flex-row sm:items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const pe = passwordError(value);
+                setError(pe);
+                if (!pe) set.mutate();
+              }}
+            >
+              <Field label="New password" error={error} className="sm:w-80">
+                {(c) => (
+                  <Input
+                    {...c}
+                    type="password"
+                    autoComplete="new-password"
+                    value={value}
+                    onChange={(e) => {
+                      setValue(e.target.value);
+                      setError(undefined);
+                    }}
+                  />
+                )}
+              </Field>
+              <span className="flex gap-2">
+                <Button
+                  type="submit"
+                  busy={set.isPending}
+                  className={error ? "sm:mb-7" : undefined}
+                >
+                  Set password
+                </Button>
+                {page.passwordProtected && (
+                  <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+                    Cancel
+                  </Button>
+                )}
+              </span>
+            </form>
+          )}
+          {clearing && (
+            <ConfirmDialog
+              title="Remove the password?"
+              confirmLabel="Remove password"
+              busy={clear.isPending}
+              onConfirm={() => clear.mutate()}
+              onCancel={() => setClearing(false)}
+            >
+              <p>
+                Anyone with the link can open the page again, and its badge, JSON and RSS work,
+                within about a minute.
+              </p>
+            </ConfirmDialog>
+          )}
+        </>
       )}
     </section>
   );
@@ -994,9 +1041,11 @@ function Embed({ page }: { page: Page }) {
       <h2 id="embed-h" className="text-lead font-semibold">
         Embed and feeds
       </h2>
-      {page.passwordProtected ? (
+      {page.passwordProtected || page.membersOnly ? (
         <p className="text-muted-foreground">
-          A protected page has no badge, JSON or RSS feed. Remove the password to use them.
+          {page.membersOnly
+            ? "A members-only page has no badge, JSON or RSS feed."
+            : "A protected page has no badge, JSON or RSS feed. Remove the password to use them."}
         </p>
       ) : (
         <>

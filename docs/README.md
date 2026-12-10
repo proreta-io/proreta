@@ -8,6 +8,7 @@ Operator and contributor documentation for Proreta.
 - [Helm chart](../deploy/helm/proreta/README.md) and its [example values](../deploy/helm/proreta/values.example.yaml)
 - [Running locally](development.md): throwaway database in Docker, all processes with `go run`, no Kubernetes
 - [Contributing](../CONTRIBUTING.md): development setup, conventions, tests, migrations
+- [Releasing](releasing.md): cutting a pre-release and a final release, tags, release notes, the baseline pin
 
 ## Using Proreta
 - [Monitor requests](monitor-requests.md): method, headers and body of an HTTP check, what is stored and what is never shown
@@ -32,7 +33,7 @@ Operator and contributor documentation for Proreta.
 | [Self-monitoring](runbooks/self-monitoring.md) | The six shipped alert rules for Prometheus or vmalert, using them from your own alerts repository, the optional chart template, watching Proreta and Alertmanager both ways |
 
 ## Releases
-- [Release notes](release-notes/): what is new, breaking changes and known limitations (one file per release, named by its version)
+- [Release notes](release-notes/): what is new, breaking changes and known limitations, one file per release named by its version. The directory holds the template `X.Y.Z.md` until the first final release; until then see the [GitHub releases](https://github.com/proreta-io/proreta/releases)
 
 ## API
 - [API compatibility](api.md): what is frozen from 1.0, what counts as breaking, alpha operations, deprecation

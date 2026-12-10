@@ -536,6 +536,7 @@ status_pages.10 created_at timestamp with time zone not null default now()
 status_pages.11 updated_at timestamp with time zone not null default now()
 status_pages.12 deleted_at timestamp with time zone
 status_pages.13 project_id uuid
+status_pages.14 members_only boolean not null default false
 tenants.1 id uuid not null
 tenants.2 slug text not null
 tenants.3 name text not null
@@ -948,6 +949,7 @@ status_pages status_pages_accent_color_check CHECK (((accent_color IS NULL) OR (
 status_pages status_pages_deleted_unpublished CHECK (((deleted_at IS NULL) OR (NOT published)))
 status_pages status_pages_description_check CHECK ((char_length(description) <= 500))
 status_pages status_pages_logo_url_check CHECK (((logo_url IS NULL) OR ((char_length(logo_url) <= 500) AND (logo_url ~ '^https://[^\s/?#@]+'::text))))
+status_pages status_pages_members_only_no_password CHECK (((NOT members_only) OR (password_hash IS NULL)))
 status_pages status_pages_password_hash_check CHECK (((password_hash IS NULL) OR (password_hash ~~ '$argon2id$%'::text)))
 status_pages status_pages_pkey PRIMARY KEY (id)
 status_pages status_pages_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
@@ -1182,6 +1184,7 @@ notification_deliveries tenant_isolation cmd=* permissive=true to=public using (
 org_auth_domains owner_domain_lookup cmd=r permissive=true to=proreta_owner using true
 org_auth_domains tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 postmortems tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+project_members owner_project_member_lookup cmd=r permissive=true to=proreta_owner using true
 project_members tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 projects owner_invitation_project_lookup cmd=r permissive=true to=proreta_owner using true
 projects tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -1328,6 +1331,7 @@ status_page_domains_export(boolean) owner=proreta_owner definer=true acl=proreta
 status_page_incident_impacts(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incident_updates(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incidents(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+status_page_member_access(text,bytea) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_statuspage=X/proreta_owner
 status_page_published_pages() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_slug_held(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_snapshot(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_statuspage=X/proreta_owner
@@ -4100,7 +4104,7 @@ AS $function$
         JOIN tenants AS t ON t.id = d.tenant_id
         WHERE d.host = p_host
           AND d.state IN ('verified', 'active') AND d.disabled_at IS NULL AND d.released_at IS NULL
-          AND p.deleted_at IS NULL
+          AND p.deleted_at IS NULL AND NOT p.members_only
           AND t.status = 'active' AND t.deleted_at IS NULL)
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_domain_counts()
@@ -4138,7 +4142,7 @@ AS $function$
     JOIN tenants AS t ON t.id = d.tenant_id
     WHERE d.host = p_host
       AND d.state IN ('verified', 'active') AND d.disabled_at IS NULL AND d.released_at IS NULL
-      AND p.published AND p.deleted_at IS NULL
+      AND p.published AND p.deleted_at IS NULL AND NOT p.members_only
       AND t.status = 'active' AND t.deleted_at IS NULL
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_domain_record_check(p_tenant uuid, p_id uuid, p_txt text, p_cname text, p_error text)
@@ -4389,6 +4393,29 @@ BEGIN
     LIMIT 200;
 END
 $function$
+CREATE OR REPLACE FUNCTION public.status_page_member_access(p_slug text, p_token_hash bytea)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT COALESCE((
+        SELECT CASE
+            WHEN s.user_id IS NULL THEN 'login'
+            WHEN EXISTS (SELECT 1 FROM memberships AS m
+                         WHERE m.tenant_id = p.tenant_id AND m.user_id = s.user_id AND m.role IS NOT NULL)
+              OR (p.project_id IS NOT NULL AND EXISTS (
+                         SELECT 1 FROM project_members AS pm
+                         WHERE pm.tenant_id = p.tenant_id AND pm.project_id = p.project_id AND pm.user_id = s.user_id))
+            THEN 'ok'
+            ELSE 'forbidden' END
+        FROM status_pages AS p
+        JOIN tenants AS t ON t.id = p.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
+        LEFT JOIN LATERAL (
+            SELECT se.user_id FROM sessions AS se JOIN users AS u ON u.id = se.user_id AND u.status = 'active'
+            WHERE se.token_hash = p_token_hash AND se.expires_at > now()) AS s ON true
+        WHERE p.slug = p_slug AND p.published AND p.deleted_at IS NULL AND p.members_only), 'login')
+$function$
 CREATE OR REPLACE FUNCTION public.status_page_published_pages()
  RETURNS TABLE(tenant_id uuid, page_id uuid)
  LANGUAGE sql
@@ -4415,12 +4442,12 @@ AS $function$
           AND r.released_at > now() - interval '30 days')
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_snapshot(p_slug text)
- RETURNS TABLE(payload jsonb, etag text, generated_at timestamp with time zone, password_hash text)
+ RETURNS TABLE(payload jsonb, etag text, generated_at timestamp with time zone, password_hash text, members_only boolean)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-    SELECT s.payload, s.etag, s.generated_at, p.password_hash
+    SELECT s.payload, s.etag, s.generated_at, p.password_hash, p.members_only
     FROM status_pages AS p
     JOIN status_page_snapshots AS s ON s.tenant_id = p.tenant_id AND s.page_id = p.id AND s.slug = p.slug
     JOIN tenants AS t ON t.id = p.tenant_id

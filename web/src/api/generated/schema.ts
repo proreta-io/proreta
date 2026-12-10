@@ -442,9 +442,11 @@ export interface paths {
      *     verified address only. Without a linked user, an account is created only with a valid
      *     invitation, a Google Workspace domain (`hd`) claimed by an organization, or open
      *     registration. An email that already belongs to an active account without a linked
-     *     identity links the provider to that account (password, memberships and data stay, the
-     *     email counts as verified, every other session of the account ends,
-     *     `auth.identity_linked`); an account that already has an identity, a disabled account and
+     *     identity links the provider to that account (memberships and data stay, the email counts
+     *     as verified, every other session of the account ends, `auth.identity_linked` with
+     *     `passwordRemoved`). The password stays when the address was already verified; when it
+     *     was not, the password and the account's open reset and verification links are removed,
+     *     because its holder never proved the address; an account that already has an identity, a disabled account and
      *     the admin accounts answer `account_exists` (sign in the usual way, then link). Success sets the session
      *     cookie like a password login and redirects to `/`.
      *
@@ -2478,8 +2480,9 @@ export interface paths {
      * @description For a person without an account. Same rules, the same email option and the same `expiresIn`
      *     and `bindToEmail` as
      *     `POST /api/v1/invitations` (roles `maintainer`, `member`, `viewer`; the link is in the answer
-     *     only and is never logged or audited; `email` is sent only when the installation has a tested
-     *     mail server and the invitations switch is on). Open invitations count toward the plan's
+     *     only and is never logged or audited; `email` is sent whenever the installation has a tested
+     *     mail server, whatever the invitations switch says: the switch only sets the default of
+     *     the invite dialog). Open invitations count toward the plan's
      *     member limit (409 `urn:proreta:problem:plan-limit-reached`). A deleted organization
      *     cannot be changed (409 `urn:proreta:problem:organization-deleted`). Audited in the
      *     organization as `admin.invitation.created` (role and whether an email was queued, never
@@ -5481,6 +5484,8 @@ export interface components {
       accentColor: string | null;
       published: boolean;
       passwordProtected: boolean;
+      /** @description Only signed-in people of the page's project (or organization, for an organization-level page) can open it; others are sent to the sign-in. Excludes a password and custom domains. */
+      membersOnly: boolean;
       /**
        * @description Where visitors open the page (`<public URL>/status/<slug>`); answers 404 while unpublished
        * @example https://proreta.example.com/status/acme
@@ -5619,6 +5624,8 @@ export interface components {
       /** @description Empty removes the accent colour */
       accentColor?: string;
       published?: boolean;
+      /** @description true limits the page to signed-in members; 422 while the page has a password or a custom domain */
+      membersOnly?: boolean;
     };
     StatusPagePasswordPut: {
       /** Format: password */

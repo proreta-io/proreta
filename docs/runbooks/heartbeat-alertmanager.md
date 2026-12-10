@@ -1,6 +1,6 @@
 # Runbook: heartbeat monitors with Prometheus Alertmanager
 
-A heartbeat (watchdog) monitor is a dead man's switch: Proreta expects a ping on a secret URL at least every *expected interval*; when none arrives for the interval plus the *grace*, the monitor goes down, an incident opens and Slack is told. The next ping resolves it.
+A heartbeat (watchdog) monitor is a dead man's switch: Proreta expects a ping on a secret URL at least every *expected interval*; when none arrives for the interval plus the *grace*, the monitor goes down, an incident opens and its notification channels (Slack or webhook) are told. The next ping resolves it. Which channels get the alert is set per monitor, see [Which channels get an alert](alerts-webhook.md#which-channels-get-an-alert). Because this monitor exists to report that Alertmanager is down, send its alerts to a channel that does not depend on that Alertmanager, for example a webhook channel to a different tool.
 
 Prometheus setups have an always-firing alert for exactly this, usually called `Watchdog` (kube-prometheus-stack ships it). Alertmanager sends it to a receiver every `repeat_interval`; when Prometheus, the rules, Alertmanager or its network path break, the pings stop.
 
@@ -17,7 +17,7 @@ The response shows the ping URL once, in `heartbeat.pingUrl`:
 https://proreta.example.com/api/v1/heartbeat/<token>
 ```
 
-Copy it now. Only a hash of the token is stored, so Proreta cannot show it again; if it is lost, regenerate it (section 5). Heartbeats have their own plan limit (`max_heartbeats`) and do not count against the HTTPS monitors.
+Copy it now. Only a hash of the token is stored, so Proreta cannot show it again; if it is lost, regenerate it (section 5). Heartbeats have their own plan limit (`max_heartbeats`) and do not count against the limit of the other monitors (HTTP and TCP).
 
 ## 2. Configure Alertmanager
 The URL is a secret: anybody who has it can keep the heartbeat green. Keep it out of Git and out of the main configuration: put it in a file (from a Kubernetes Secret, Vault and so on) and reference it with the webhook receiver's `url_file` (available in current Alertmanager releases; on an old one, keep the whole configuration file in a Secret instead).
@@ -63,8 +63,8 @@ The Proreta web app shows the same configuration and command right after creatin
 
 ## 3. How deadlines work
 - **Deadline** = the newer of the last ping and the start of the wait, plus the expected interval, plus the grace. The start of the wait is the creation time, or the time of the last resume.
-- Proreta evaluates heartbeats every 30 seconds. When the deadline has passed, the heartbeat becomes **down** with the reason `heartbeat_missed`, and one incident opens, starting at the deadline. Slack gets one message (when *Notify Slack* is on and a Slack webhook is configured); a heartbeat that stays silent is not reported again.
-- The next ping resolves the incident within 30 seconds, and Slack gets the "back up" message.
+- Proreta evaluates heartbeats every 30 seconds. When the deadline has passed, the heartbeat becomes **down** with the reason `heartbeat_missed`, and one incident opens, starting at the deadline. The channels of the monitor get one message each (when the monitor's notifications are on; the form calls the switch *Notify Slack*, but it covers every channel type); a heartbeat that stays silent is not reported again.
+- The next ping resolves the incident within 30 seconds, and the channels get the "back up" message.
 - **Never pinged:** a new heartbeat is *Pending* (`unknown`) until its first ping (then up) or until its first deadline passes (then down). Configure Alertmanager before the first deadline (interval plus grace after creation) to avoid a first false alarm.
 - **Paused:** no evaluation, pings answer `204` but are not recorded, and an open incident is closed without a notification. **Resume** restarts the wait from that moment; the heartbeat is pending until the next ping or deadline.
 - **Deleted:** pings answer `204` and change nothing; the URL is dead for good.

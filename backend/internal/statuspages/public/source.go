@@ -30,6 +30,32 @@ type Entry struct {
 	ETag string
 	// PasswordHash is the argon2id hash of a protected page, "" for a public one.
 	PasswordHash string
+	// MembersOnly marks a page only signed-in people of its project or organization may open.
+	MembersOnly bool
+}
+
+// Member access answers of MemberSource.
+const (
+	AccessOK        = "ok"        // a person of the page's project or organization
+	AccessForbidden = "forbidden" // a valid session of somebody else
+	AccessLogin     = "login"     // no valid session
+)
+
+// MemberSource tells what the holder of a session token may do on a members-only page.
+type MemberSource interface {
+	MemberAccess(ctx context.Context, slug string, tokenHash []byte) (string, error)
+}
+
+// MemberAccess implements MemberSource through the definer function; it never says why a session fails.
+func (s DBSource) MemberAccess(ctx context.Context, slug string, tokenHash []byte) (string, error) {
+	var res string
+	err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT status_page_member_access($1, $2)`, slug, tokenHash).Scan(&res)
+	})
+	if err != nil {
+		return "", fmt.Errorf("public: member access: %w", err)
+	}
+	return res, nil
 }
 
 // Source looks a slug up. The database implementation calls status_page_snapshot; tests use a fake.
@@ -47,10 +73,11 @@ func (s DBSource) Lookup(ctx context.Context, slug string) (Entry, error) {
 	var payload []byte
 	var etag string
 	var hash *string
+	var membersOnly bool
 	err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
 		var generated time.Time
-		return tx.QueryRow(ctx, `SELECT payload, etag, generated_at, password_hash FROM status_page_snapshot($1)`, slug).
-			Scan(&payload, &etag, &generated, &hash)
+		return tx.QueryRow(ctx, `SELECT payload, etag, generated_at, password_hash, members_only FROM status_page_snapshot($1)`, slug).
+			Scan(&payload, &etag, &generated, &hash, &membersOnly)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Entry{}, nil
@@ -58,7 +85,9 @@ func (s DBSource) Lookup(ctx context.Context, slug string) (Entry, error) {
 	if err != nil {
 		return Entry{}, fmt.Errorf("public: snapshot: %w", err)
 	}
-	return newEntry(payload, etag, hash)
+	e, err := newEntry(payload, etag, hash)
+	e.MembersOnly = membersOnly
+	return e, err
 }
 
 func newEntry(payload []byte, etag string, hash *string) (Entry, error) {

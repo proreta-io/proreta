@@ -39,7 +39,17 @@ A Secret left over from an earlier database does not skip: the owner login or th
 With `database.bootstrap.enabled: false` from the start, create the database Secret yourself before the install, with the keys `api_url`, `worker_url`, `statuspage_url` (only with `statuspage.enabled`) and `owner_url` (libpq URLs of the four roles), and set `database.secretName` to its name (or name it `<fullname>-db`). The roles and grants must match what the bootstrap creates; running the bootstrap once (Job or manual fallback below) is the supported way.
 
 ## Manual fallback
-Run the same command by hand against a server you can reach, with the environment variables the Job uses (`PRORETA_BOOTSTRAP_HOST`, `PRORETA_BOOTSTRAP_PORT`, `PRORETA_BOOTSTRAP_ADMIN_USER`, `PRORETA_BOOTSTRAP_ADMIN_PASSWORD`, `PRORETA_BOOTSTRAP_DB_NAME`, `PRORETA_BOOTSTRAP_SSLMODE`, `PRORETA_BOOTSTRAP_SECRET_NAME`, `PRORETA_BOOTSTRAP_NAMESPACE`), from a pod or machine with access to the Kubernetes API for the Secret. Never pass passwords as command arguments and never commit them.
+Run the same command by hand against a server you can reach, with the environment variables the Job uses (`PRORETA_BOOTSTRAP_HOST`, `PRORETA_BOOTSTRAP_PORT`, `PRORETA_BOOTSTRAP_ADMIN_USER`, `PRORETA_BOOTSTRAP_ADMIN_PASSWORD`, `PRORETA_BOOTSTRAP_DB_NAME`, `PRORETA_BOOTSTRAP_SSLMODE`, `PRORETA_BOOTSTRAP_SECRET_NAME`, `PRORETA_BOOTSTRAP_NAMESPACE`), from a pod or machine with access to the Kubernetes API for the Secret. Without Kubernetes, set `PRORETA_BOOTSTRAP_SECRET_FILE` to a file of `key=value` lines with the same keys as the Secret `proreta-db` instead (`make dev-db` does this). `PRORETA_BOOTSTRAP_FORCE=true` runs the full bootstrap even when the database is already set up. The admin login is temporarily granted `proreta_owner` during the run and the membership is revoked at the end (Amazon RDS requires this), so it must be allowed to grant that role. Never pass passwords as command arguments and never commit them.
+
+## What the roles are limited to
+| Role | Connection limit | `statement_timeout` | `idle_in_transaction_session_timeout` |
+|---|---|---|---|
+| `proreta_owner` (migrations) | 3 | 5 min | not set |
+| `proreta_api` | 20 | 15 s | 30 s |
+| `proreta_worker` (also `jobs` and the Specula gateway) | 20 | 30 s | 30 s |
+| `proreta_statuspage` (read-only) | 10 | 5 s | 10 s |
+
+The pools of the processes must fit in these limits, and their sum in the server's `max_connections` ([sizing](../install.md#sizing)). A migration longer than 5 minutes is cancelled; see [Adding a migration](migrations.md#adding-a-migration).
 
 ## Notes
 - `sslmode=require` encrypts the connection but does not verify the server certificate. Use `verify-full` and, when the server's CA is not a public one, `database.tlsCA.existingSecret` (a Secret with the PEM bundle under `ca.crt`); the Job reads it through `PGSSLROOTCERT`. By hand, export `PGSSLROOTCERT` the same way.

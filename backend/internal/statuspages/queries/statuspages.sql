@@ -6,7 +6,7 @@ INSERT INTO status_pages (id, tenant_id, project_id, slug, title, description, l
 VALUES (@id, @tenant_id, sqlc.narg(project_id), @slug, @title, @description, sqlc.narg(logo_url), sqlc.narg(accent_color));
 
 -- name: ListPages :many
-SELECT p.id, p.project_id, p.slug, p.title, p.description, p.logo_url, p.accent_color, (p.password_hash IS NOT NULL)::boolean AS protected,
+SELECT p.id, p.project_id, p.slug, p.title, p.description, p.logo_url, p.accent_color, (p.password_hash IS NOT NULL)::boolean AS protected, p.members_only,
        p.published, p.created_at, p.updated_at,
        (SELECT count(*) FROM status_page_components AS c
         JOIN monitors AS m ON m.tenant_id = c.tenant_id AND m.id = c.monitor_id AND m.deleted_at IS NULL
@@ -16,7 +16,7 @@ WHERE p.tenant_id = @tenant_id AND p.deleted_at IS NULL
 ORDER BY p.created_at, p.id;
 
 -- name: LockPage :one
-SELECT id, project_id, slug, title, description, logo_url, accent_color, password_hash, published
+SELECT id, project_id, slug, title, description, logo_url, accent_color, password_hash, members_only, published
 FROM status_pages
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL
 FOR UPDATE;
@@ -29,7 +29,7 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 -- name: UpdatePage :exec
 UPDATE status_pages
 SET slug = @slug, title = @title, description = @description, logo_url = sqlc.narg(logo_url),
-    accent_color = sqlc.narg(accent_color), published = @published, updated_at = now()
+    accent_color = sqlc.narg(accent_color), published = @published, members_only = @members_only, updated_at = now()
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 
 -- name: SetPagePassword :exec

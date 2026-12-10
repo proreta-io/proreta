@@ -143,6 +143,11 @@ func (s *Service) AddDomain(ctx context.Context, a Actor, pageID uuid.UUID, rawH
 		if err := a.checkManage(page.ProjectID); err != nil {
 			return err
 		}
+		if page.MembersOnly {
+			var verr validation.Error
+			verr.Add("host", "a members-only page cannot have a custom domain")
+			return &verr
+		}
 		host, err := s.dom.Rules.Validate(rawHost)
 		if err != nil {
 			return err

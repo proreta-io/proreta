@@ -7,10 +7,10 @@ Thank you for your interest. Before larger changes, please open an issue to disc
 ## Development setup
 
 Requirements:
-- Go (the version in `backend/go.mod`).
+- Go (the version in `backend/go.mod`; the release images are built with the Go version pinned in the Dockerfiles).
 - Node.js 22 (`web/.nvmrc`) and npm.
 - PostgreSQL 16 for the integration tests, the version CI runs (a throwaway local instance or a container).
-- Optional: `golangci-lint` v2.15.0 (the version CI uses), `helm`, `kubeconform`, Python 3 with PyYAML (chart checks).
+- Optional: `golangci-lint` v2.15.0 (the version CI uses), `helm`, `kubeconform`, Python 3 with PyYAML (chart checks), `actionlint`, `shellcheck` and `gitleaks` (CI runs them too).
 
 Code generators (sqlc, oapi-codegen) are pinned in `backend/tools/go.mod` and run with `go tool`; nothing else needs a global install.
 
@@ -23,6 +23,7 @@ make test-e2e         # end-to-end test with the proretatest build tag (needs a 
 make lint             # golangci-lint run
 make generate         # regenerate sqlc and oapi-codegen output
 make check-generated  # generate, then fail if the committed code differs
+make tidy             # go mod tidy for backend and backend/tools
 ```
 
 Integration tests run when `TEST_DATABASE_ADMIN_URL` points at a superuser of a scratch PostgreSQL server; they create and drop their own databases and roles. Never point it at a server that holds data you care about.
@@ -56,6 +57,8 @@ More in [web/README.md](web/README.md).
 bash scripts/validate-chart.sh   # helm lint and template for every value combination, invariants, kubeconform
 ```
 
+Locally this is weaker than CI: without `kubeconform` installed that step is skipped, and the schema checks for the Gateway API `HTTPRoute` and External Secrets objects run only when `CRD_SCHEMA_DIR` points at a checkout laid out like the datreeio CRDs catalog. `KUBERNETES_VERSION` (default 1.31.0) sets the schema version.
+
 ## How the code is organised
 
 - **Package by feature** under `backend/internal/<domain>`. Each table has one owning module; other modules change it only through the owner's service. Read-only cross-table queries for the dashboard live in `internal/queries`.
@@ -71,7 +74,7 @@ bash scripts/validate-chart.sh   # helm lint and template for every value combin
 
 ## Database migrations
 
-Migrations are SQL files for goose in `backend/migrations`, embedded in the `migrate` binary and applied by the chart's migration Job as `proreta_owner`. The schema starts from one baseline migration; details, the schema snapshot and the rules for the next migration: [docs/runbooks/migrations.md](docs/runbooks/migrations.md).
+Migrations are SQL files for goose in `backend/migrations`, embedded in the `migrate` binary and applied by the chart's migration Job as `proreta_owner`. The schema starts from one baseline migration, with later migrations after it; details, the schema snapshot and the rules for the next migration: [docs/runbooks/migrations.md](docs/runbooks/migrations.md).
 
 - Forward-only: no `+goose Down`. File names are UTC timestamps: `YYYYMMDDHHMMSS_snake_case.sql`.
 - Expand/contract: a migration must work with the previous application version.
@@ -80,7 +83,10 @@ Migrations are SQL files for goose in `backend/migrations`, embedded in the `mig
 - New tenant tables: `tenant_id`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, a policy on `app.tenant_id`, composite keys. The schema-lint integration test fails on a missing policy.
 - The database and its roles are created by `proretactl db bootstrap`, never by migrations.
 - Never edit a migration that a release has shipped; write a new one.
-- A schema change also updates the catalog snapshot `backend/migrations/testdata/schema.sql` (`go test ./migrations -run TestIntegrationSchemaSnapshot -update`).
+- A schema change also updates the catalog snapshot `backend/migrations/testdata/schema.sql`:
+  ```sh
+  cd backend && TEST_DATABASE_ADMIN_URL=postgres://... go test ./migrations -run TestIntegrationSchemaSnapshot -update
+  ```
 
 ## Tests
 
@@ -97,7 +103,7 @@ Migrations are SQL files for goose in `backend/migrations`, embedded in the `mig
 - **Small pull requests:** one vertical slice per pull request; split unrelated changes.
 - **Title and description:** the pull request title and description become the squash commit message on `main`. Use the conventional style `type(scope): summary` (`feat`, `fix`, `docs`, `refactor`, `test`, `ci`, `chore`, `build`), with a short description of what and why. Plain text only, no internal record ids. A `Co-Authored-By` trailer crediting a human collaborator is welcome; AI attribution is not allowed in titles, descriptions or commit messages: no trailer naming an AI model or tool, no generated-with lines. Individual commit messages inside the branch are discarded by the squash, but keep them plain too.
 - **CI must be green:** the required check is `ci-ok`, an aggregate of every CI job (jobs skipped because a change does not touch their area count as passed). The branch must be up to date with `main`; when it is behind, rebase onto `main` or merge `main` into the branch and push again.
-- **Merge:** squash-merge only; the head branch is deleted after the merge. Auto-merge may be enabled once the checks are required and green. Only `release` (container images) runs after the merge; tests run on the pull request, not again on `main`.
+- **Merge:** squash-merge only; the head branch is deleted after the merge. Auto-merge may be enabled once the checks are required and green. CI runs on every pull request and again on every push to `main`; `release` (images, charts) runs only for a release tag or by hand, see [Releasing](docs/releasing.md).
 - **Update the documentation** under `docs/` when operator-visible behaviour changes.
 - Comments explain the non-obvious *why*. Code and documentation are written in English.
 
@@ -110,6 +116,9 @@ bash scripts/validate-chart.sh     # chart, when deploy/helm/ changed
 bash scripts/check-todos.sh        # TODO format
 bash scripts/check-internal-refs.sh  # no internal record ids
 actionlint                         # workflows, when .github/workflows/ changed
+git ls-files -z '*.sh' | xargs -0 shellcheck -S style   # shell scripts, when one changed
+gitleaks git --redact --no-banner  # no secrets in the history
+(cd backend && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...)   # known vulnerabilities in dependencies
 ```
 
 ### Pull requests with a migration
@@ -125,7 +134,11 @@ Every `TODO` or `FIXME` must reference a GitHub issue: `TODO(#123): ...`. CI fai
 
 ### References in comments
 
-Do not reference internal records (decision-record numbers, ticket or work-item ids) in code, comments, tests or docs. State the rule or the reason itself; link a public GitHub issue (`#123`) when a reference is needed. `scripts/check-internal-refs.sh` fails CI on `ADR-` numbers and work-item ids.
+Do not reference internal records (decision-record numbers, ticket or work-item ids) in code, comments, tests or docs. State the rule or the reason itself; link a public GitHub issue (`#123`) when a reference is needed. `scripts/check-internal-refs.sh` fails CI on `ADR-` numbers and work-item ids (a letter, a dash and two or three digits).
+
+## Releasing
+
+Releases are cut by maintainers from a tag: see [Releasing](docs/releasing.md) for the tag rules, pre-releases (`-rc.N`), release notes, the baseline pin and the checks.
 
 ## Code of conduct
 

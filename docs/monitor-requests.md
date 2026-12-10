@@ -8,7 +8,7 @@ An HTTP monitor calls its URL once a minute. By default that is a plain `GET`. T
 `POST`, `PUT`, `PATCH` and `DELETE` act on the target system every minute. The form warns for them; use them only against endpoints that are safe to call that often. A failed check is not retried beyond the monitor's "alert after" setting.
 
 ## Headers
-Up to 10 custom headers, each a name and a value.
+Up to 10 custom headers, each a name and a value. A name is at most 64 bytes and an HTTP token (letters, digits and ``!#$%&'*+-.^_`|~``); a value is at most 2048 bytes. A header that breaks a rule is refused with `422` on `headers[i].name` or `headers[i].value`.
 
 - Refused: `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Expect` and every `Proxy-*` header.
 - `User-Agent` replaces the default `Proreta/1 (+uptime check)`.
@@ -28,7 +28,7 @@ Header values and the body can hold tokens, so they are write-only:
 Installations that have no request keys (the Secret `<release>-request`, see the [chart README](../deploy/helm/proreta/README.md)) accept a method but refuse headers and a body with an error on the form.
 
 ## Redirects
-A check with custom headers or a body follows redirects only on the same host. A redirect to another host ends the check with the error kind `redirect`, so a token or a body is never sent to a third party. A plain `GET` without headers or body keeps following redirects (up to three, HTTPS only) as before. Every hop goes through the same address checks as the first request.
+A check with custom headers or a body follows redirects only on the same host. A redirect to another host ends the check with the error kind `redirect`, so a token or a body is never sent to a third party. A plain `GET` without headers or body keeps following redirects (up to three, HTTPS only) as before. Every hop goes through the same address checks as the first request. At a [Specula](runbooks/specula.md) there are no address checks, and a redirect to `http` is followed as well.
 
 ## Back up the key
 The request key is generated in the cluster like the other Secrets; see [Back up the secrets](install.md#back-up-the-secrets). If it is lost, the stored header values and bodies cannot be decrypted: the affected monitors fail their checks until you enter the values again.

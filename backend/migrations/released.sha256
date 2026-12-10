@@ -4,3 +4,5 @@
 # The baseline is frozen at the FINAL tag: the owner appends its hash last, before tagging vX.Y.Z (the release
 # workflow fails a final tag without it; pre-releases such as -rc.N pass without). Never change or delete a line:
 #   cd backend/migrations && shasum -a 256 20261119111332_baseline.sql >> released.sha256
+e3b34da7891e376addd7171e5519bdd2d9c60e942217763d16b65594b86b68e6  20261119111332_baseline.sql
+6a2e348060631df714a6a195e9c7baa65e77427c0dae8ec3c1e56706e90820b7  20261126120000_tcp_probe_capability.sql

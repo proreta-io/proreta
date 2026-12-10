@@ -4,8 +4,17 @@ A webhook channel sends every alert of its events to an `https` endpoint you cho
 
 Owners and maintainers of a project (or of the organization, for an organization-wide channel) create channels under **Settings → Notification channels → Add channel → Webhook**. The permission is the same as for Slack channels (`channel.manage`, see [Roles and permissions](../roles.md)).
 
+## Which channels get an alert
+This applies to Slack and webhook channels alike.
+- A monitor can select up to 10 channels (`channelIds`), each a channel of the monitor's own project or an organization-wide one. Selected channels get the monitor's incidents.
+- With no channel selected, the monitor notifies the **active channels of its own project only**; organization-wide channels are not included unless selected.
+- With `notificationsEnabled: false` (the "notify" switch of the monitor) no channel is notified.
+- A channel then only sends the events it subscribes to (`events`), and reminders only when it has `reminderMinutes` set and subscribes to `down`. A channel that is not `active` (for example after a `404`) is skipped.
+- Specula offline and online alerts do not depend on a monitor. They go to every active organization-wide channel that subscribes to `agent_offline` or `agent_online`, and to every active project channel of a project the Specula serves (every project when the Specula is shared with all of them).
+- Only channels that were sent the `down` message of an incident get its reminders and `recovered` message (see Delivery below).
+
 ## What is sent
-For each event of the channel (`down`, `recovered`, `tls_expiring`, `agent_offline`, `agent_online`, reminders while an incident stays open, and the incident management events `incident_opened`, `incident_updated` and `incident_resolved`, see [Incident management](incidents.md)) Proreta renders the template and sends:
+A channel subscribes to events: `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online` (a new channel gets the first three), and the incident management events `incident_opened`, `incident_updated` and `incident_resolved` (see [Incident management](incidents.md)). The `{{event}}` placeholder uses another vocabulary: `down` is sent as `opened`, `recovered` as `resolved`, and the Specula events keep their names. Reminders are not an event: a channel with `reminderMinutes` of 5 to 1440 that subscribes to `down` gets an `event` of `reminder` every that many minutes while the incident stays open. For each such message Proreta renders the template and sends:
 
 - `POST <your URL>`
 - `Content-Type: application/json` for the content type **JSON**, `text/plain; charset=utf-8` for **Plain text**
@@ -21,12 +30,12 @@ Write a placeholder as `{{name}}` (spaces inside the braces are ignored). A name
 |---|---|
 | `event` | `opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`, `agent_online`, `incident_opened`, `incident_updated`, `incident_resolved` or `test` |
 | `status` | `down` (opened, reminder, test), `up` (resolved, tls_expiring), `offline` or `online` (the Specula events), the incident status for the incident management events |
-| `monitor.id`, `monitor.name`, `monitor.type` | The monitor's id, name and type (`http` or `heartbeat`) |
+| `monitor.id`, `monitor.name`, `monitor.type` | The monitor's id, name and type (`http`, `tcp` or `heartbeat`) |
 | `monitor.url` | The monitor URL without query string or fragment (they often carry tokens) |
 | `project.name`, `organization.name` | Names of the monitor's project and of the organization |
 | `incident.id` | The incident id (not for `tls_expiring`) |
 | `incident.startedAt`, `incident.resolvedAt` | RFC 3339, UTC; `resolvedAt` only when the incident is resolved |
-| `incident.duration` | Human readable, for example `5m` or `2h 5m`; `resolved` and `reminder` only |
+| `incident.duration` | Human readable, for example `5m` or `2h 5m`; `resolved`, `reminder` and `agent_online` only |
 | `specula.id`, `specula.name` | The Specula; `agent_offline` and `agent_online` only (`monitor.*` is empty for them and `link` opens the Specula page) |
 | `error.kind` | Why the monitor went down, for example `timeout` or `heartbeat_missed` |
 | `tls.expiresAt`, `tls.daysLeft` | `tls_expiring` only |
@@ -55,7 +64,7 @@ The default JSON template is:
 The default text template is `[{{event}}] {{monitor.name}} is {{status}} {{monitor.url}} {{link}}`.
 
 ## Escaping
-- **JSON:** every substituted value is escaped as the inside of a JSON string (`"` becomes `\"`, a backslash `\\`, a newline `\n`, control characters `\u00XX`), so a monitor called `My "API"` cannot break the document. Put placeholders inside string quotes: `"name": "{{monitor.name}}"`. A placeholder outside a string, such as `"count": {{tls.daysLeft}}`, is refused unless the result is still valid JSON, and a delivery whose rendered body is not valid JSON fails with `bad_template` instead of sending a malformed request.
+- **JSON:** every substituted value is escaped as the inside of a JSON string (`"` becomes `\"`, a backslash `\\`, a newline `\n`, control characters `\u00XX`), so a monitor called `My "API"` cannot break the document. Put placeholders inside string quotes: `"name": "{{monitor.name}}"`. A placeholder outside a string, such as `"count": {{tls.daysLeft}}`, is refused when the channel is saved if it names a value that only some events carry (`monitor.id`, `specula.id`, `specula.name`, `error.kind`, `incident.*`, `tls.*`, `observedAt`): for the other events it renders empty and breaks the JSON. Always-present values such as `{{late}}` are accepted outside quotes. A delivery whose rendered body is not valid JSON fails with `bad_template` instead of sending a malformed request.
 - **Plain text:** values are inserted as they are.
 
 The template is checked when the channel is saved: it must be at most 8 KB, use only known placeholders and, for JSON, render with sample data to one valid JSON document (the error names the position of the problem). The template is not a secret: it is stored as plain text and shown to everybody who can manage the channel. People who only use an organization-wide channel do not see its settings.
@@ -73,10 +82,10 @@ The same guard as for monitors applies on every delivery, not only at save time.
 ## Delivery, retries and failures
 Webhook deliveries use the same queue as Slack (`notification_deliveries`), written in the same transaction as the incident change.
 
-- A network error, timeout, `5xx` or other non-2xx status is retried with backoff, up to 5 attempts, then the delivery is `failed` (the last reason is in `last_error`).
-- `429` is retried after the `Retry-After` delay (at most one hour).
-- `404` or `410` marks the channel `failed`: nothing more is sent until you store a new URL (which makes it `active` again).
-- A delivery is not sent, and ends `failed`, when the channel was deleted (`channel_deleted`), when the monitor or the channel moved to another project so that the channel no longer serves the monitor (`route_changed`), when the incident was resolved before a reminder was due, or when the template no longer renders (`bad_template`). Alerts of a suspended organization wait as described in the [admin panel runbook](admin-panel.md).
+- A network error, timeout, `5xx` or other non-2xx status is retried up to 5 attempts, waiting 1 s, 5 s, 30 s and 2 minutes between them, then the delivery is `failed` (the last reason is in `last_error`). The whole retry window is about 2.6 minutes: an endpoint that is down for longer loses the message, and a later `recovered` may arrive for an outage the endpoint never saw.
+- `429` does not use up an attempt. It is retried after the `Retry-After` delay, kept between 1 second and 10 minutes (2 minutes without the header) plus up to 25% jitter. A throttled delivery that is older than one hour ends `failed`; the one-hour limit is the age of the delivery, not the delay.
+- `404` or `410` marks the channel `failed`: nothing more is sent until you store a new URL (which makes it `active` again). Every queued message to that channel ends `failed` with `channel_failed`. This also hits an endpoint that returns 404 only for a short time, such as a receiver in the middle of a deploy, so fix and re-save the URL when that happens.
+- A delivery is not sent, and ends `failed`, with one of these reasons in `last_error`: `channel_deleted`; `channel_missing`; `channel_undecryptable` (the encryption key no longer opens the stored URL); `channel_failed` (see above); `route_changed` (the monitor or the channel moved to another project so that the channel no longer serves the monitor); `incident_resolved` (the incident was resolved before a reminder was due); `late_incident_resolved` (a late "down" for an incident that was already over); or `bad_template` (the template no longer renders). Alerts of a suspended organization wait as described in the [admin panel runbook](admin-panel.md).
 - Only channels that were sent the `down` message of an incident get its reminders and its `recovered` message: a channel created, selected or moved into the monitor's route while the incident is open gets neither, and a channel that moved out of the route still gets the `recovered`.
 - Delivery is at least once: after a crash an alert can arrive twice. Use `incident.id` and `event` to deduplicate.
 - The metric `proreta_jobs_deliveries_total` has `channel_type="webhook"` for these channels ([Observability](observability.md)).

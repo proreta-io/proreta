@@ -35,6 +35,7 @@ type fakeSource struct {
 type stored struct {
 	payload string
 	hash    string
+	members bool
 }
 
 func (f *fakeSource) Lookup(_ context.Context, slug string) (Entry, error) {
@@ -52,7 +53,9 @@ func (f *fakeSource) Lookup(_ context.Context, slug string) (Entry, error) {
 	if p.hash != "" {
 		hash = &p.hash
 	}
-	return newEntry([]byte(p.payload), "0123456789abcdef0123456789abcdef", hash)
+	e, err := newEntry([]byte(p.payload), "0123456789abcdef0123456789abcdef", hash)
+	e.MembersOnly = p.members
+	return e, err
 }
 
 const xss = `<script>alert(1)</script>"'><img src=x onerror=alert(2)></style>`

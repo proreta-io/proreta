@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -96,6 +97,8 @@ type Deps struct {
 	// Hosts maps a customer's host to a slug (host mode); nil uses Source when it implements HostSource.
 	Hosts   HostSource
 	Cookies *CookieSigner
+	// Members decides access to members-only pages; nil uses Source when it implements MemberSource.
+	Members MemberSource
 	Clock   clock.Clock
 	Logger  *slog.Logger
 	// Registerer receives the renderer's metrics; nil keeps them unregistered.
@@ -108,6 +111,7 @@ type handler struct {
 	cfg      Config
 	cache    *Cache
 	cookies  *CookieSigner
+	members  MemberSource
 	clock    clock.Clock
 	log      *slog.Logger
 	views    *Limiter
@@ -190,7 +194,11 @@ func NewHandler(cfg Config, deps Deps) http.Handler {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	h := &handler{cfg: cfg, cache: NewCache(deps.Source, clk), cookies: deps.Cookies, clock: clk, log: log,
+	members := deps.Members
+	if members == nil {
+		members, _ = deps.Source.(MemberSource)
+	}
+	h := &handler{cfg: cfg, cache: NewCache(deps.Source, clk), cookies: deps.Cookies, members: members, clock: clk, log: log,
 		views:     NewLimiter(viewRate, viewBurst, maxLimiterKeys, clk),
 		unlockIP:  NewLimiter(float64(unlockPerIP)/unlockWindow.Seconds(), unlockPerIP, maxLimiterKeys, clk),
 		pageFails: NewLimiter(float64(failuresPerPage)/unlockWindow.Seconds(), failuresPerPage, maxLimiterKeys, clk),
@@ -494,7 +502,7 @@ func (h *handler) serveRobots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := "User-agent: *\nAllow: /\n"
-	if e.PasswordHash != "" {
+	if e.PasswordHash != "" || e.MembersOnly {
 		body = "User-agent: *\nDisallow: /\n"
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -548,8 +556,11 @@ func (h *handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.lookupMiss(w, r, err)
 		return
 	}
-	protected := e.PasswordHash != ""
-	if protected && !h.unlocked(r, slug, e) {
+	if e.MembersOnly && !h.memberAllowed(w, r, slug) {
+		return
+	}
+	protected := e.PasswordHash != "" || e.MembersOnly
+	if e.PasswordHash != "" && !h.unlocked(r, slug, e) {
 		h.renderLock(w, r, slug, e, "", http.StatusOK)
 		return
 	}
@@ -567,6 +578,53 @@ func (h *handler) servePage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Vary", "Cookie")
 	}
 	_, _ = w.Write(buf.Bytes())
+}
+
+// Names of the application's session cookie (internal/api). The renderer only reads it; it has no
+// session of its own and asks the database through status_page_member_access.
+const (
+	sessionCookieSecure   = "__Host-proreta_session"
+	sessionCookieInsecure = "proreta_session"
+)
+
+// memberAllowed lets a signed-in person of the page's project or organization through. Anyone else
+// is answered here: a visitor without a session is sent to the sign-in and back, a person without
+// access gets a 403. A custom host never serves such a page.
+func (h *handler) memberAllowed(w http.ResponseWriter, r *http.Request, slug string) bool {
+	if infoOf(r).custom || h.members == nil {
+		h.notFound(w, r)
+		return false
+	}
+	name := sessionCookieInsecure
+	if h.cfg.CookieSecure {
+		name = sessionCookieSecure
+	}
+	access := AccessLogin
+	if c, err := r.Cookie(name); err == nil && c.Value != "" {
+		sum := sha256.Sum256([]byte(c.Value))
+		access, err = h.members.MemberAccess(r.Context(), slug, sum[:])
+		if err != nil {
+			h.m.errors.Inc()
+			h.log.ErrorContext(r.Context(), "status page member access failed", "error", err)
+			h.unavailable(w)
+			return false
+		}
+	}
+	if access == AccessOK {
+		return true
+	}
+	hd := w.Header()
+	hd.Set("Cache-Control", "private, no-store")
+	hd.Set("Vary", "Cookie")
+	hd.Set("X-Robots-Tag", "noindex, nofollow")
+	if access == AccessForbidden {
+		hd.Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("You do not have access to this status page.\n"))
+		return false
+	}
+	http.Redirect(w, r, "/login?next="+url.QueryEscape("/status/"+slug), http.StatusFound)
+	return false
 }
 
 func (h *handler) unlocked(r *http.Request, slug string, e Entry) bool {
@@ -686,7 +744,7 @@ func (h *handler) verify(ctx context.Context, password, hash string) bool {
 // publicOnly serves a JSON, RSS, badge or embed answer only for a page without a password.
 func (h *handler) publicOnly(w http.ResponseWriter, r *http.Request) (string, Entry, bool) {
 	slug, e, ok, err := h.lookup(r)
-	if !ok || e.PasswordHash != "" {
+	if !ok || e.PasswordHash != "" || e.MembersOnly {
 		h.lookupMiss(w, r, err)
 		return "", Entry{}, false
 	}
