@@ -45,6 +45,7 @@ export const PROJECT_PERMISSIONS: Record<MembershipRole, string[]> = {
 const ORGANIZATION_READ = ["organization.members.read", "organization.statuspages.read"];
 const ORGANIZATION_MANAGE = [
   ...ORGANIZATION_READ,
+  "incident.settings",
   "organization.members.manage",
   "organization.statuspages.manage",
   "project.create",

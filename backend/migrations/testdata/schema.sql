@@ -11,6 +11,7 @@ goose_db_version kind=r owner=proreta_owner rls=false force=false acl=proreta_ap
 goose_db_version_id_seq kind=S owner=proreta_owner rls=false force=false
 heartbeat_tokens kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 incident_access kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+incident_approvals kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 incident_counters kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_deadlines kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_events kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=a/proreta_owner
@@ -18,6 +19,7 @@ incident_followups kind=r owner=proreta_owner rls=true force=true acl=proreta_ap
 incident_monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
 incident_org_counters kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+incident_settings kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_status_pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_tags kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incidents kind=r owner=proreta_owner rls=true force=true acl=proreta_api=rw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=arw/proreta_owner
@@ -127,6 +129,18 @@ incident_access.2 incident_id uuid not null
 incident_access.3 user_id uuid not null
 incident_access.4 granted_by uuid
 incident_access.5 created_at timestamp with time zone not null default now()
+incident_approvals.1 id uuid not null
+incident_approvals.2 tenant_id uuid not null
+incident_approvals.3 incident_id uuid not null
+incident_approvals.4 kind text not null
+incident_approvals.5 status text not null default 'pending'::text
+incident_approvals.6 requested_from text not null default ''::text
+incident_approvals.7 note text not null default ''::text
+incident_approvals.8 requested_by uuid
+incident_approvals.9 requested_at timestamp with time zone not null default now()
+incident_approvals.10 decided_by uuid
+incident_approvals.11 decided_at timestamp with time zone
+incident_approvals.12 decision_note text not null default ''::text
 incident_counters.1 tenant_id uuid not null
 incident_counters.2 project_id uuid not null
 incident_counters.3 kind text not null
@@ -175,6 +189,10 @@ incident_org_counters.3 last_number integer not null
 incident_projects.1 tenant_id uuid not null
 incident_projects.2 incident_id uuid not null
 incident_projects.3 project_id uuid not null
+incident_settings.1 tenant_id uuid not null
+incident_settings.2 postmortem_template text
+incident_settings.3 updated_by uuid
+incident_settings.4 updated_at timestamp with time zone not null default now()
 incident_status_pages.1 tenant_id uuid not null
 incident_status_pages.2 incident_id uuid not null
 incident_status_pages.3 status_page_id uuid not null
@@ -589,6 +607,17 @@ incident_access incident_access_granted_by_fkey FOREIGN KEY (granted_by) REFEREN
 incident_access incident_access_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_access incident_access_pkey PRIMARY KEY (tenant_id, incident_id, user_id)
 incident_access incident_access_user_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+incident_approvals incident_approvals_decided_by_fkey FOREIGN KEY (decided_by) REFERENCES users(id)
+incident_approvals incident_approvals_decided_check CHECK (((status = 'pending'::text) = (decided_at IS NULL)))
+incident_approvals incident_approvals_decision_note_check CHECK ((char_length(decision_note) <= 2000))
+incident_approvals incident_approvals_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
+incident_approvals incident_approvals_kind_check CHECK ((kind ~ '^[a-z][a-z_]{1,39}$'::text))
+incident_approvals incident_approvals_note_check CHECK ((char_length(note) <= 2000))
+incident_approvals incident_approvals_pkey PRIMARY KEY (id)
+incident_approvals incident_approvals_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES users(id)
+incident_approvals incident_approvals_requested_from_check CHECK ((char_length(requested_from) <= 200))
+incident_approvals incident_approvals_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])))
+incident_approvals incident_approvals_tenant_id_id_key UNIQUE (tenant_id, id)
 incident_counters incident_counters_kind_check CHECK ((kind = ANY (ARRAY['incident'::text, 'restricted'::text, 'finding'::text])))
 incident_counters incident_counters_last_number_check CHECK ((last_number >= 1))
 incident_counters incident_counters_pkey PRIMARY KEY (tenant_id, project_id, kind)
@@ -607,7 +636,7 @@ incident_events incident_events_audience_check CHECK ((audience = ANY (ARRAY['in
 incident_events incident_events_body_check CHECK ((char_length(body) <= 20000))
 incident_events incident_events_data_check CHECK (((jsonb_typeof(data) = 'object'::text) AND (pg_column_size(data) <= 8192)))
 incident_events incident_events_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
-incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text])))
+incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text])))
 incident_events incident_events_pkey PRIMARY KEY (id)
 incident_events incident_events_redacted_by_fkey FOREIGN KEY (redacted_by) REFERENCES users(id)
 incident_events incident_events_redacted_check CHECK (((redacted_at IS NULL) OR ((body = ''::text) AND (data = '{}'::jsonb))))
@@ -632,6 +661,10 @@ incident_org_counters incident_org_counters_tenant_fkey FOREIGN KEY (tenant_id) 
 incident_projects incident_projects_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_projects incident_projects_pkey PRIMARY KEY (incident_id, project_id)
 incident_projects incident_projects_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
+incident_settings incident_settings_pkey PRIMARY KEY (tenant_id)
+incident_settings incident_settings_template_check CHECK (((char_length(postmortem_template) >= 1) AND (char_length(postmortem_template) <= 20000)))
+incident_settings incident_settings_tenant_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+incident_settings incident_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id)
 incident_status_pages incident_status_pages_impact_check CHECK ((impact = ANY (ARRAY['none'::text, 'degraded'::text, 'outage'::text])))
 incident_status_pages incident_status_pages_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 incident_status_pages incident_status_pages_page_fkey FOREIGN KEY (tenant_id, status_page_id) REFERENCES status_pages(tenant_id, id)
@@ -950,6 +983,10 @@ CREATE UNIQUE INDEX heartbeat_tokens_tenant_id_monitor_id_key ON public.heartbea
 CREATE UNIQUE INDEX heartbeat_tokens_token_hash_key ON public.heartbeat_tokens USING btree (token_hash)
 CREATE UNIQUE INDEX incident_access_pkey ON public.incident_access USING btree (tenant_id, incident_id, user_id)
 CREATE INDEX incident_access_user_idx ON public.incident_access USING btree (tenant_id, user_id)
+CREATE INDEX incident_approvals_incident_idx ON public.incident_approvals USING btree (tenant_id, incident_id, requested_at)
+CREATE UNIQUE INDEX incident_approvals_pending_idx ON public.incident_approvals USING btree (tenant_id, incident_id, kind) WHERE (status = 'pending'::text)
+CREATE UNIQUE INDEX incident_approvals_pkey ON public.incident_approvals USING btree (id)
+CREATE UNIQUE INDEX incident_approvals_tenant_id_id_key ON public.incident_approvals USING btree (tenant_id, id)
 CREATE UNIQUE INDEX incident_counters_pkey ON public.incident_counters USING btree (tenant_id, project_id, kind)
 CREATE INDEX incident_deadlines_incident_idx ON public.incident_deadlines USING btree (tenant_id, incident_id, due_at)
 CREATE UNIQUE INDEX incident_deadlines_pkey ON public.incident_deadlines USING btree (id)
@@ -966,6 +1003,7 @@ CREATE UNIQUE INDEX incident_monitors_pkey ON public.incident_monitors USING btr
 CREATE UNIQUE INDEX incident_org_counters_pkey ON public.incident_org_counters USING btree (tenant_id, kind)
 CREATE UNIQUE INDEX incident_projects_pkey ON public.incident_projects USING btree (incident_id, project_id)
 CREATE INDEX incident_projects_project_idx ON public.incident_projects USING btree (tenant_id, project_id)
+CREATE UNIQUE INDEX incident_settings_pkey ON public.incident_settings USING btree (tenant_id)
 CREATE INDEX incident_status_pages_page_idx ON public.incident_status_pages USING btree (tenant_id, status_page_id)
 CREATE UNIQUE INDEX incident_status_pages_pkey ON public.incident_status_pages USING btree (tenant_id, incident_id, status_page_id)
 CREATE UNIQUE INDEX incident_tags_pkey ON public.incident_tags USING btree (tenant_id, incident_id, tag)
@@ -1092,6 +1130,7 @@ heartbeat_tokens owner_heartbeat_ping cmd=w permissive=true to=proreta_owner usi
 heartbeat_tokens owner_heartbeat_read cmd=r permissive=true to=proreta_owner using true
 heartbeat_tokens tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_access tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+incident_approvals tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_counters tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_deadlines tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_events tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -1100,6 +1139,7 @@ incident_monitors owner_specula_offline_incident_monitors cmd=a permissive=true 
 incident_monitors tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_org_counters tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_projects tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+incident_settings tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_status_pages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incident_tags tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 incidents owner_reminder_read cmd=r permissive=true to=proreta_owner using true

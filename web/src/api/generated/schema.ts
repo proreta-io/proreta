@@ -3492,8 +3492,63 @@ export interface paths {
      * @description The blameless Markdown template a new postmortem starts from, with its version.
      */
     get: operations["getPostmortemTemplate"];
-    put?: never;
+    /**
+     * Replace the postmortem template of the organization
+     * @description Sets the Markdown template new postmortems start from (`incident.settings`: owner and
+     *     maintainer; at most 200 KB, same link rules as a postmortem, 422 otherwise). An empty
+     *     `bodyMd` goes back to the built-in template. Existing postmortems are not changed.
+     */
+    put: operations["setPostmortemTemplate"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/approvals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask for an approval on an incident
+     * @description Marks the incident as waiting for an approval of `kind` (`incident.update`), noting who the
+     *     request came from. One request per kind may be pending: 409 while one is. The request and
+     *     its decision are timeline entries.
+     */
+    post: operations["requestIncidentApproval"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/incidents/{incidentId}/approvals/{approvalId}/decision": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        approvalId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve or reject a request
+     * @description Decides a pending request (`incident.manage`); 409 when it was decided already.
+     */
+    post: operations["decideIncidentApproval"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5774,6 +5829,10 @@ export interface components {
       version: number;
       monitorIds?: string[];
       references?: components["schemas"]["IncidentReferences"];
+      /** @description The kinds of approval still asked for; present in lists and on one incident */
+      pendingApprovals?: components["schemas"]["IncidentApprovalKind"][];
+      /** @description Every approval request of the incident, newest first (on one incident only) */
+      approvals?: components["schemas"]["IncidentApproval"][];
       /** @description The projects an organization incident was linked to by hand (see `linkIncidentProject`) */
       affectedProjectIds?: string[];
       statusPageIds?: string[];
@@ -5997,8 +6056,51 @@ export interface components {
       version: number;
     };
     PostmortemTemplate: {
+      /** @description The built-in template's version; 0 for the organization's own */
       version: number;
       bodyMd: string;
+      /** @description true when the organization replaced the built-in template */
+      custom: boolean;
+    };
+    PostmortemTemplateUpdate: {
+      /** @description The new template; empty resets to the built-in one */
+      bodyMd: string;
+    };
+    IncidentApprovalRequest: {
+      kind: components["schemas"]["IncidentApprovalKind"];
+      /** @description Who or what the request came from (a team, a person outside, an integration) */
+      requestedFrom?: string;
+      note?: string;
+    };
+    IncidentApprovalDecision: {
+      /** @enum {string} */
+      decision: "approved" | "rejected";
+      note?: string;
+    };
+    /**
+     * @description What is to be approved. `incident`: the incident itself; more kinds can follow.
+     * @enum {string}
+     */
+    IncidentApprovalKind: "incident";
+    IncidentApproval: {
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["IncidentApprovalKind"];
+      /** @enum {string} */
+      status: "pending" | "approved" | "rejected";
+      requestedFrom: string;
+      note: string;
+      /** Format: uuid */
+      requestedBy?: string | null;
+      requestedByName?: string;
+      /** Format: date-time */
+      requestedAt: string;
+      /** Format: uuid */
+      decidedBy?: string | null;
+      decidedByName?: string;
+      /** Format: date-time */
+      decidedAt?: string | null;
+      decisionNote: string;
     };
     /** @enum {string} */
     IncidentDeadlinePreset:
@@ -11855,6 +11957,113 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setPostmortemTemplate: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PostmortemTemplateUpdate"];
+      };
+    };
+    responses: {
+      /** @description The template now in use */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostmortemTemplate"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  requestIncidentApproval: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentApprovalRequest"];
+      };
+    };
+    responses: {
+      /** @description The incident with its approvals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  decideIncidentApproval: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        approvalId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentApprovalDecision"];
+      };
+    };
+    responses: {
+      /** @description The incident with its approvals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

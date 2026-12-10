@@ -61,6 +61,7 @@ import {
   SeverityBadge,
   useIncidentFeature,
   usePeople,
+  ApprovalBadge,
   VisibilityBadge,
 } from "./shared";
 
@@ -335,6 +336,7 @@ function IncidentList() {
                         </Link>
                         <Badge>{SOURCE_LABELS[i.source]}</Badge>
                         <VisibilityBadge incident={i} />
+                        <ApprovalBadge incident={i} />
                       </span>
                       <span className="flex flex-wrap gap-2 sm:hidden">
                         <SeverityBadge severity={i.severity} />

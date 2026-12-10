@@ -1246,6 +1246,31 @@ export const setPostmortemStatus = (
 
 export const getPostmortemTemplate = () => unwrap(client.GET("/api/v1/postmortem-template"));
 
+/** Replaces the built-in template for the organization; an empty text goes back to the built-in one. */
+export const setPostmortemTemplate = (bodyMd: string) =>
+  unwrap(client.PUT("/api/v1/postmortem-template", { body: { bodyMd } }));
+
+export const requestIncidentApproval = (incidentId: string, requestedFrom: string, note: string) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/approvals", {
+      ...incidentPath(incidentId),
+      body: { kind: "incident", requestedFrom, note },
+    }),
+  );
+
+export const decideIncidentApproval = (
+  incidentId: string,
+  approvalId: string,
+  decision: "approved" | "rejected",
+  note: string,
+) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/approvals/{approvalId}/decision", {
+      params: { path: { incidentId, approvalId } },
+      body: { decision, note },
+    }),
+  );
+
 export const listIncidentDeadlines = (incidentId: string) =>
   unwrap(client.GET("/api/v1/incidents/{incidentId}/deadlines", incidentPath(incidentId)));
 

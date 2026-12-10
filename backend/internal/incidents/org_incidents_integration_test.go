@@ -1,6 +1,7 @@
 package incidents_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -491,5 +492,74 @@ func TestIntegrationOrganizationReferences(t *testing.T) {
 	}
 	if _, err := f.m.ListOrgPeople(f.ctx, f.secure("read"), true); err != nil {
 		t.Fatalf("security read: %v", err)
+	}
+}
+
+// An approval is asked for, shown as pending, decided once by someone who manages the incident, and
+// the organization's own postmortem template replaces the built-in one.
+func TestIntegrationApprovalsAndTemplate(t *testing.T) {
+	f := newMgr(t, "incappr")
+	maint := f.actor(f.maintainer)
+	inc, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Title: "Needs sign-off", Severity: "sev2", ProjectID: f.project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.RequestApproval(f.ctx, maint, inc.ID, "nope", "", ""); err == nil {
+		t.Fatal("unknown kind accepted")
+	}
+	got, err := f.m.RequestApproval(f.ctx, maint, inc.ID, incidents.ApprovalIncident, "Legal team", "customer data may be involved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.PendingApprovals) != 1 || len(got.Approvals) != 1 || got.Approvals[0].RequestedFrom != "Legal team" || got.Approvals[0].RequestedByName == "" {
+		t.Fatalf("approvals = %+v pending %v", got.Approvals, got.PendingApprovals)
+	}
+	if _, err := f.m.RequestApproval(f.ctx, maint, inc.ID, incidents.ApprovalIncident, "", ""); !errors.Is(err, incidents.ErrConflict) {
+		t.Fatalf("second pending request: %v", err)
+	}
+	list, _, err := f.m.List(f.ctx, maint, incidents.ListFilter{})
+	if err != nil || len(list) == 0 || len(list[0].PendingApprovals) != 1 {
+		t.Fatalf("list pending: %v %+v", err, list)
+	}
+	// A member may ask but not decide.
+	if _, err := f.m.DecideApproval(f.ctx, f.actor(f.member), inc.ID, got.Approvals[0].ID, true, ""); err == nil {
+		t.Fatal("a member decided")
+	}
+	done, err := f.m.DecideApproval(f.ctx, maint, inc.ID, got.Approvals[0].ID, true, "ok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(done.PendingApprovals) != 0 || done.Approvals[0].Status != incidents.ApprovalApproved || done.Approvals[0].DecidedByName == "" {
+		t.Fatalf("decided = %+v", done.Approvals)
+	}
+	if _, err := f.m.DecideApproval(f.ctx, maint, inc.ID, got.Approvals[0].ID, false, ""); !errors.Is(err, incidents.ErrConflict) {
+		t.Fatalf("decided twice: %v", err)
+	}
+	if _, err := f.m.DecideApproval(f.ctx, maint, inc.ID, uuid.New(), true, ""); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("unknown approval: %v", err)
+	}
+	// A new request is possible once the earlier one is decided.
+	if _, err := f.m.RequestApproval(f.ctx, maint, inc.ID, incidents.ApprovalIncident, "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	body, custom, err := f.m.PostmortemTemplateText(f.ctx, maint)
+	if err != nil || custom || body != incidents.PostmortemTemplate {
+		t.Fatalf("default template: %v %v", custom, err)
+	}
+	if err := f.m.SetPostmortemTemplate(f.ctx, maint, "# Ours\n\nWhat happened"); err != nil {
+		t.Fatal(err)
+	}
+	if body, custom, _ = f.m.PostmortemTemplateText(f.ctx, maint); !custom || body != "# Ours\n\nWhat happened" {
+		t.Fatalf("custom template: %q %v", body, custom)
+	}
+	if err := f.m.SetPostmortemTemplate(f.ctx, maint, "[x](javascript:alert(1))"); err == nil {
+		t.Fatal("bad link accepted")
+	}
+	if err := f.m.SetPostmortemTemplate(f.ctx, maint, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, custom, _ = f.m.PostmortemTemplateText(f.ctx, maint); custom {
+		t.Fatal("reset left the custom template")
 	}
 }

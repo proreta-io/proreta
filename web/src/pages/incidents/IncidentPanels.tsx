@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
+  decideIncidentApproval,
   grantIncidentAccess,
   incidentKeys,
   linkIncidentMonitor,
@@ -12,6 +13,7 @@ import {
   listStatusPages,
   publishIncident,
   queryKeys,
+  requestIncidentApproval,
   revokeIncidentAccess,
   setIncidentTags,
   unlinkIncidentMonitor,
@@ -34,6 +36,7 @@ import {
   Input,
   Loading,
   Select,
+  Textarea,
 } from "../../components/ui";
 import {
   defaultImpact,
@@ -744,3 +747,113 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
     </Panel>
   );
 }
+
+/**
+ * Approvals asked for on the incident: who the request came from, and its state. Anybody who may
+ * change the incident can ask; deciding takes the right to manage it.
+ */
+export function ApprovalsPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i, canUpdate, canManage, fail } = ctx;
+  const apply = useApply(i.id);
+  const toast = useToast();
+  const [from, setFrom] = useState("");
+  const [note, setNote] = useState("");
+  const approvals = i.approvals ?? [];
+  const pending = approvals.some((a) => a.status === "pending");
+  const ask = useMutation({
+    mutationFn: () => requestIncidentApproval(i.id, from, note),
+    onSuccess: (incident) => {
+      apply(incident);
+      setFrom("");
+      setNote("");
+      toast("Approval requested");
+    },
+    onError: (err) => fail(err, "Could not ask for it."),
+  });
+  const decide = useMutation({
+    mutationFn: (v: { id: string; decision: "approved" | "rejected" }) =>
+      decideIncidentApproval(i.id, v.id, v.decision, ""),
+    onSuccess: (incident) => {
+      apply(incident);
+      toast("Decision saved");
+    },
+    onError: (err) => fail(err, "Could not save the decision."),
+  });
+  if (approvals.length === 0 && !canUpdate) return null;
+  return (
+    <Panel id="approvals-heading" title="Approval">
+      {approvals.length === 0 && <EmptyNote>No approval was asked for.</EmptyNote>}
+      {approvals.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {approvals.map((a) => (
+            <li key={a.id} className="flex flex-col gap-1">
+              <span className="flex flex-wrap items-center gap-2">
+                <Badge tone={APPROVAL_TONES[a.status]}>{APPROVAL_LABELS[a.status]}</Badge>
+                <span className="text-caption text-muted-foreground">
+                  Asked by {a.requestedByName ?? "someone"}
+                  {a.requestedFrom ? ` for ${a.requestedFrom}` : ""}
+                  {a.decidedByName ? ` · decided by ${a.decidedByName}` : ""}
+                </span>
+              </span>
+              {a.note && <span className="[overflow-wrap:anywhere]">{a.note}</span>}
+              {a.status === "pending" && canManage && (
+                <span className="flex gap-2">
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={decide.isPending}
+                    onClick={() => decide.mutate({ id: a.id, decision: "approved" })}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    disabled={decide.isPending}
+                    onClick={() => decide.mutate({ id: a.id, decision: "rejected" })}
+                  >
+                    Reject
+                  </Button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canUpdate && !pending && (
+        <div className="flex flex-col gap-2">
+          <Field label="Request came from">
+            {(c) => (
+              <Input
+                {...c}
+                value={from}
+                maxLength={200}
+                placeholder="A team, a person or a system"
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="What needs approving">
+            {(c) => (
+              <Textarea
+                {...c}
+                rows={2}
+                maxLength={2000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            )}
+          </Field>
+          <div>
+            <Button variant="secondary" busy={ask.isPending} onClick={() => ask.mutate()}>
+              Ask for approval
+            </Button>
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+const APPROVAL_LABELS = { pending: "Needs approval", approved: "Approved", rejected: "Rejected" };
+const APPROVAL_TONES = { pending: "warning", approved: "success", rejected: "danger" } as const;

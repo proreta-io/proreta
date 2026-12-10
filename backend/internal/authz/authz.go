@@ -319,6 +319,7 @@ var permissions = []Definition{
 	{"organization.statuspages.read", LevelOrganization, "Read the organization-level status pages"},
 	{"organization.statuspages.manage", LevelOrganization, "Configure, protect and publish organization-level status pages"},
 	{"specula.read", LevelProject, "List the Specula executors the project may use"},
+	{"incident.settings", LevelOrganization, "Set the postmortem template of the organization"},
 	{"specula.manage", LevelOrganization, "Register, rename, share and revoke Specula executors"},
 }
 
@@ -331,7 +332,7 @@ var grants = map[Role][]Permission{
 		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
 		"incident.read", "incident.create", "incident.update", "incident.manage", "postmortem.read", "postmortem.write", "postmortem.publish", "security.read", "security.manage",
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
-		"organization.statuspages.read", "organization.statuspages.manage",
+		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings",
 		"specula.read", "specula.manage",
 	},
 	Maintainer: {
@@ -341,7 +342,7 @@ var grants = map[Role][]Permission{
 		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
 		"incident.read", "incident.create", "incident.update", "incident.manage", "postmortem.read", "postmortem.write", "postmortem.publish", "security.read", "security.manage",
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
-		"organization.statuspages.read", "organization.statuspages.manage",
+		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings",
 		"specula.read", "specula.manage",
 	},
 	Member: {
@@ -489,6 +490,9 @@ var operations = map[string]Permission{
 	"createincident":             "incident.create",
 	"createorganizationincident": "incident.create",
 	"listincidentpeople":         "incident.read",
+	"setpostmortemtemplate":      "incident.settings",
+	"requestincidentapproval":    "incident.update",
+	"decideincidentapproval":     "incident.manage",
 	"linkincidentproject":        "incident.update",
 	"unlinkincidentproject":      "incident.update",
 	"setmemberincidentaccess":    "organization.members.manage",

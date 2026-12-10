@@ -44,6 +44,7 @@ Permissions of the `organization` level are held only through an organization ro
 | `organization.statuspages.read` | organization | Read the organization-level status pages | yes | yes | yes | yes |
 | `organization.statuspages.manage` | organization | Configure, protect and publish organization-level status pages | yes | yes | | |
 | `specula.read` | project | List the Specula executors the project may use | yes | yes | yes | yes |
+| `incident.settings` | organization | Set the postmortem template of the organization | yes | yes | | |
 | `specula.manage` | organization | Register, rename, share and revoke Specula executors | yes | yes | | |
 
 ## Operations
@@ -145,6 +146,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `RevokeIncidentAccess` | `DELETE /api/v1/incidents/{incidentId}/access/{userId}` | `incident.manage` |
 | `GrantIncidentAccess` | `PUT /api/v1/incidents/{incidentId}/access/{userId}` | `incident.manage` |
 | `AcknowledgeIncident` | `POST /api/v1/incidents/{incidentId}/acknowledge` | `incident.update` |
+| `RequestIncidentApproval` | `POST /api/v1/incidents/{incidentId}/approvals` | `incident.update` |
+| `DecideIncidentApproval` | `POST /api/v1/incidents/{incidentId}/approvals/{approvalId}/decision` | `incident.manage` |
 | `UnarchiveIncident` | `DELETE /api/v1/incidents/{incidentId}/archive` | `incident.update` |
 | `ArchiveIncident` | `PUT /api/v1/incidents/{incidentId}/archive` | `incident.update` |
 | `SetIncidentCommander` | `PUT /api/v1/incidents/{incidentId}/commander` | `incident.update` |
@@ -197,6 +200,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `LeaveOrganization` | `POST /api/v1/organization/leave` | `account.use` |
 | `GetPermissions` | `GET /api/v1/permissions` | `account.use` |
 | `GetPostmortemTemplate` | `GET /api/v1/postmortem-template` | `postmortem.read` |
+| `SetPostmortemTemplate` | `PUT /api/v1/postmortem-template` | `incident.settings` |
 | `ListProjects` | `GET /api/v1/projects` | `project.read` |
 | `CreateProject` | `POST /api/v1/projects` | `project.create` |
 | `DeleteProject` | `DELETE /api/v1/projects/{projectId}` | `project.delete` |

@@ -190,6 +190,9 @@ type Incident struct {
 	// PageImpacts is what the incident does to the components and bars of each page it is on.
 	PageImpacts map[uuid.UUID]string
 	Tags        []string
+	// PendingApprovals are the kinds of approval still asked for; Approvals (all of them) only on Get.
+	PendingApprovals []string
+	Approvals        []Approval
 	// Refs name what the incident is about, whatever the reader may see (filled by Get).
 	Refs Refs
 	// listed: an organization incident lists a project the actor reads incidents in (set by load).
@@ -520,6 +523,14 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 	if in.Refs, err = m.refs(ctx, q, a.TenantID, id); err != nil {
 		return Incident{}, err
 	}
+	if in.Approvals, err = m.approvals(ctx, q, a.TenantID, id); err != nil {
+		return Incident{}, err
+	}
+	for _, ap := range in.Approvals {
+		if ap.Status == ApprovalPending {
+			in.PendingApprovals = append(in.PendingApprovals, ap.Kind)
+		}
+	}
 	if in.Tags, err = q.ListTags(ctx, incidentsdb.ListTagsParams(k)); err != nil {
 		return Incident{}, fmt.Errorf("incidents: tags: %w", err)
 	}
@@ -579,7 +590,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 				MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version, ArchivedAt: r.ArchivedAt,
 			}))
 		}
-		return nil
+		return fillPending(ctx, q, a.TenantID, out)
 	})
 	if err != nil {
 		return nil, "", err

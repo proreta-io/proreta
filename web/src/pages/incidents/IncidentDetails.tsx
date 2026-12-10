@@ -58,6 +58,7 @@ import { useNow } from "../../lib/useNow";
 import IncidentFollowups from "./IncidentFollowups";
 import {
   AccessPanel,
+  ApprovalsPanel,
   FindingsPanel,
   MonitorsPanel,
   ProjectsPanel,
@@ -73,6 +74,7 @@ import {
   SeverityBadge,
   useIncidentFeature,
   usePeople,
+  ApprovalBadge,
   VisibilityBadge,
 } from "./shared";
 
@@ -249,6 +251,7 @@ function Header({ ctx }: { ctx: IncidentContext }) {
         <Badge>{SOURCE_LABELS[i.source]}</Badge>
         {automatic && <Badge tone="strong">Automatic</Badge>}
         <VisibilityBadge incident={i} />
+        <ApprovalBadge incident={i} />
       </div>
       <h1 className="text-headline leading-[1.15] font-semibold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-display">
         {incidentTitle(i)}
@@ -672,6 +675,7 @@ function Overview({ ctx }: { ctx: IncidentContext }) {
       <aside className="flex min-w-0 flex-col gap-8">
         <MonitorsPanel ctx={ctx} />
         {isOrganizationIncident(i) && <ProjectsPanel ctx={ctx} />}
+        <ApprovalsPanel ctx={ctx} />
         <TagsPanel ctx={ctx} />
         <FindingsPanel ctx={ctx} />
         <PublishPanel ctx={ctx} />

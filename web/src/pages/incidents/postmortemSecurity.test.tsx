@@ -68,6 +68,45 @@ describe("postmortem", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks for an approval, shows who asked and lets a maintainer decide", async () => {
+    const asked = {
+      id: "ap1",
+      kind: "incident",
+      status: "pending",
+      requestedFrom: "Legal team",
+      note: "Customer data may be involved",
+      requestedByName: "Ann",
+      requestedAt: "2026-12-04T12:00:00Z",
+      decisionNote: "",
+    };
+    const mock = mockApi({
+      ...routes({ approvals: [], pendingApprovals: [] }),
+      "POST /api/v1/incidents/i1/approvals": () =>
+        json(incident({ approvals: [asked], pendingApprovals: ["incident"] } as never)),
+      "POST /api/v1/incidents/i1/approvals/ap1/decision": () =>
+        json(
+          incident({
+            approvals: [{ ...asked, status: "approved", decidedByName: "Bob" }],
+            pendingApprovals: [],
+          } as never),
+        ),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.type(await screen.findByLabelText("Request came from"), "Legal team");
+    await userEvent.type(screen.getByLabelText("What needs approving"), "Customer data");
+    await userEvent.click(screen.getByRole("button", { name: "Ask for approval" }));
+    expect(await screen.findByText("Asked by Ann for Legal team")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/incidents/i1/approvals"))[0]!.body).toEqual({
+      kind: "incident",
+      requestedFrom: "Legal team",
+      note: "Customer data",
+    });
+    expect(screen.getAllByText("Needs approval").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText(/decided by Bob/)).toBeInTheDocument();
+    expect(screen.queryByText("Needs approval")).not.toBeInTheDocument();
+  });
+
   it("starts from the template, previews safely and creates it", async () => {
     const mock = mockApi({
       ...routes({ status: "resolved", resolvedAt: "2026-12-04T12:00:00Z" }),

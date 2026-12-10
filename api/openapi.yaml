@@ -6300,6 +6300,134 @@ paths:
           $ref: "#/components/responses/Forbidden"
         default:
           $ref: "#/components/responses/Error"
+    put:
+      operationId: setPostmortemTemplate
+      x-experimental: true
+      summary: Replace the postmortem template of the organization
+      description: |
+        Sets the Markdown template new postmortems start from (`incident.settings`: owner and
+        maintainer; at most 200 KB, same link rules as a postmortem, 422 otherwise). An empty
+        `bodyMd` goes back to the built-in template. Existing postmortems are not changed.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostmortemTemplateUpdate"
+      responses:
+        "200":
+          description: The template now in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/approvals:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: requestIncidentApproval
+      x-experimental: true
+      summary: Ask for an approval on an incident
+      description: |
+        Marks the incident as waiting for an approval of `kind` (`incident.update`), noting who the
+        request came from. One request per kind may be pending: 409 while one is. The request and
+        its decision are timeline entries.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentApprovalRequest"
+      responses:
+        "200":
+          description: The incident with its approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/approvals/{approvalId}/decision:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+      - name: approvalId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: decideIncidentApproval
+      x-experimental: true
+      summary: Approve or reject a request
+      description: Decides a pending request (`incident.manage`); 409 when it was decided already.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentApprovalDecision"
+      responses:
+        "200":
+          description: The incident with its approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/deadlines:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -10497,6 +10625,16 @@ components:
             format: uuid
         references:
           $ref: "#/components/schemas/IncidentReferences"
+        pendingApprovals:
+          type: array
+          description: The kinds of approval still asked for; present in lists and on one incident
+          items:
+            $ref: "#/components/schemas/IncidentApprovalKind"
+        approvals:
+          type: array
+          description: Every approval request of the incident, newest first (on one incident only)
+          items:
+            $ref: "#/components/schemas/IncidentApproval"
         affectedProjectIds:
           type: array
           description: The projects an organization incident was linked to by hand (see `linkIncidentProject`)
@@ -10934,11 +11072,90 @@ components:
     PostmortemTemplate:
       type: object
       additionalProperties: false
-      required: [version, bodyMd]
+      required: [version, bodyMd, custom]
       properties:
         version:
           type: integer
+          description: The built-in template's version; 0 for the organization's own
         bodyMd:
+          type: string
+        custom:
+          type: boolean
+          description: true when the organization replaced the built-in template
+    PostmortemTemplateUpdate:
+      type: object
+      additionalProperties: false
+      required: [bodyMd]
+      properties:
+        bodyMd:
+          type: string
+          description: The new template; empty resets to the built-in one
+    IncidentApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/IncidentApprovalKind"
+        requestedFrom:
+          type: string
+          maxLength: 200
+          description: Who or what the request came from (a team, a person outside, an integration)
+        note:
+          type: string
+          maxLength: 2000
+    IncidentApprovalDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approved, rejected]
+        note:
+          type: string
+          maxLength: 2000
+    IncidentApprovalKind:
+      type: string
+      description: "What is to be approved. `incident`: the incident itself; more kinds can follow."
+      enum: [incident]
+    IncidentApproval:
+      type: object
+      additionalProperties: false
+      required: [id, kind, status, requestedFrom, note, requestedAt, decisionNote]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/IncidentApprovalKind"
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        requestedFrom:
+          type: string
+        note:
+          type: string
+        requestedBy:
+          type: string
+          format: uuid
+          nullable: true
+        requestedByName:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+          format: uuid
+          nullable: true
+        decidedByName:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+          nullable: true
+        decisionNote:
           type: string
     IncidentDeadlinePreset:
       type: string

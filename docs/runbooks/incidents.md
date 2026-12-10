@@ -86,6 +86,14 @@ Besides monitors, an organization incident can list the projects it affects by h
 
 Monitors of any project the person sees can be linked; the incident list shows an organization incident under a project too while one of its monitors is in that project. The commander needs an organization role of `member` or higher, or `work`. Notifications go to the organization-wide channels subscribed to the event (a project channel is never used). A security finding may link to an organization incident.
 
+### Approval
+
+Anybody who may change an incident can mark it as waiting for an approval (`POST /api/v1/incidents/{id}/approvals`), saying who or what the request came from and what needs approving. The incident shows a "Needs approval" badge in the list and on its page until somebody who manages the incident approves or rejects the request. One request per kind may be pending at a time. The only kind today is `incident`; the kind is open text in the database, so a new kind is a name in the code, not a migration. The request and the decision are timeline entries and audit rows (`incident.approval_requested`, `incident.approval_decided`).
+
+### Postmortem template
+
+The built-in blameless template is what a new postmortem starts from, unless the owner or a maintainer replaced it under Settings, Postmortem template (`PUT /api/v1/postmortem-template`; an empty text goes back to the built-in one). One template per organization; postmortems that already exist are not changed.
+
 ### What a reader without a project sees
 
 An incident carries `references`: the names of its linked monitors (with their project), its affected projects and the **published** status pages it is on. A person who reads an organization incident through an organization role or access, with no role in those projects, therefore sees what it is about by name (not the monitors, projects or pages themselves). `GET /api/v1/incident-people` (`source=security` for organization security) lists the people who work on organization incidents, so the commander's name is shown and a person with `work` access can name a commander without being allowed to list the members.

@@ -103,3 +103,9 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
     };
   }, [query.data, query.isError]);
 }
+
+/** A badge for an incident that waits for an approval (lists and the header). */
+export function ApprovalBadge({ incident }: { incident: ManagedIncident }) {
+  if ((incident.pendingApprovals ?? []).length === 0) return null;
+  return <Badge tone="warning">Needs approval</Badge>;
+}

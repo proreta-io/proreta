@@ -519,7 +519,61 @@ func (s *server) GetPostmortemTemplate(ctx context.Context, _ gen.GetPostmortemT
 	if _, err := s.incidentActor(ctx); err != nil {
 		return nil, err
 	}
-	return gen.GetPostmortemTemplate200JSONResponse{Version: incidents.PostmortemTemplateVersion, BodyMd: incidents.PostmortemTemplate}, nil
+	return s.template(ctx)
+}
+
+func (s *server) template(ctx context.Context) (gen.GetPostmortemTemplate200JSONResponse, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return gen.GetPostmortemTemplate200JSONResponse{}, err
+	}
+	body, custom, err := s.incidents.PostmortemTemplateText(ctx, a)
+	if err != nil {
+		return gen.GetPostmortemTemplate200JSONResponse{}, err
+	}
+	version := incidents.PostmortemTemplateVersion
+	if custom {
+		version = 0
+	}
+	return gen.GetPostmortemTemplate200JSONResponse{Version: version, BodyMd: body, Custom: custom}, nil
+}
+
+func (s *server) SetPostmortemTemplate(ctx context.Context, req gen.SetPostmortemTemplateRequestObject) (gen.SetPostmortemTemplateResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.SetPostmortemTemplate(ctx, a, req.Body.BodyMd); err != nil {
+		return nil, err
+	}
+	t, err := s.template(ctx)
+	return gen.SetPostmortemTemplate200JSONResponse(t), err
+}
+
+func (s *server) RequestIncidentApproval(ctx context.Context, req gen.RequestIncidentApprovalRequestObject) (gen.RequestIncidentApprovalResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	in, err := s.incidents.RequestApproval(ctx, a, req.IncidentId, string(b.Kind), deref(b.RequestedFrom), deref(b.Note))
+	if err != nil {
+		return nil, err
+	}
+	return gen.RequestIncidentApproval200JSONResponse(toManagedIncident(in, true)), nil
+}
+
+func (s *server) DecideIncidentApproval(ctx context.Context, req gen.DecideIncidentApprovalRequestObject) (gen.DecideIncidentApprovalResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	in, err := s.incidents.DecideApproval(ctx, a, req.IncidentId, req.ApprovalId, b.Decision == gen.IncidentApprovalDecisionDecisionApproved, deref(b.Note))
+	if err != nil {
+		return nil, err
+	}
+	return gen.DecideIncidentApproval200JSONResponse(toManagedIncident(in, true)), nil
 }
 
 func (s *server) ListIncidentDeadlines(ctx context.Context, req gen.ListIncidentDeadlinesRequestObject) (gen.ListIncidentDeadlinesResponseObject, error) {
@@ -776,6 +830,11 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 		sev := gen.IncidentSeverity(in.Severity)
 		out.Severity = &sev
 	}
+	pending := make([]gen.IncidentApprovalKind, len(in.PendingApprovals))
+	for i, k := range in.PendingApprovals {
+		pending[i] = gen.IncidentApprovalKind(k)
+	}
+	out.PendingApprovals = &pending
 	if detail {
 		monitorIDs, pageIDs, tags, projectIDs := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags), orEmpty(in.AffectedProjectIDs)
 		out.MonitorIds, out.StatusPageIds, out.Tags, out.AffectedProjectIds = &monitorIDs, &pageIDs, &tags, &projectIDs
@@ -790,6 +849,13 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 			refs.StatusPages = append(refs.StatusPages, gen.IncidentReference{Id: p.ID, Name: p.Name})
 		}
 		out.References = &refs
+		approvals := make([]gen.IncidentApproval, len(in.Approvals))
+		for i, ap := range in.Approvals {
+			approvals[i] = gen.IncidentApproval{Id: ap.ID, Kind: gen.IncidentApprovalKind(ap.Kind), Status: gen.IncidentApprovalStatus(ap.Status), RequestedFrom: ap.RequestedFrom,
+				Note: ap.Note, RequestedBy: ap.RequestedBy, RequestedByName: nonEmpty(ap.RequestedByName), RequestedAt: ap.RequestedAt,
+				DecidedBy: ap.DecidedBy, DecidedByName: nonEmpty(ap.DecidedByName), DecidedAt: ap.DecidedAt, DecisionNote: ap.DecisionNote}
+		}
+		out.Approvals = &approvals
 		impacts := make(map[string]gen.StatusPageImpact, len(in.PageImpacts))
 		for id, v := range in.PageImpacts {
 			impacts[id.String()] = gen.StatusPageImpact(v)

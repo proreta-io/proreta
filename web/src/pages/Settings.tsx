@@ -64,6 +64,7 @@ import { useTheme } from "../lib/theme";
 import { channelScopeLabel } from "../lib/projects";
 import { useProjectScope } from "../lib/useProjectScope";
 import { countOf, useUsage } from "../lib/usage";
+import PostmortemTemplateSettings from "./PostmortemTemplateSettings";
 
 export default function Settings() {
   const auth = useAuth();
@@ -97,6 +98,15 @@ export default function Settings() {
           description="People with a Google Workspace account of a claimed domain join this organization on their first sign-in with Google. Only the owner manages this."
         >
           <SignInDomains />
+        </SettingsSection>
+      )}
+      {can.org("incident.settings") && (
+        <SettingsSection
+          id="postmortem-template"
+          title="Postmortem template"
+          description="New postmortems start from this text. Existing ones are not changed."
+        >
+          <PostmortemTemplateSettings />
         </SettingsSection>
       )}
       <SettingsSection id="appearance" title="Appearance" description="Saved in this browser only.">

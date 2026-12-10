@@ -775,7 +775,11 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         return { body: f };
       },
     ],
-    ["GET", "/api/v1/postmortem-template", () => ({ body: { version: 1, bodyMd: TEMPLATE } })],
+    [
+      "GET",
+      "/api/v1/postmortem-template",
+      () => ({ body: { version: 1, custom: false, bodyMd: TEMPLATE } }),
+    ],
     [
       "GET",
       "/api/v1/incidents/:id/postmortem",

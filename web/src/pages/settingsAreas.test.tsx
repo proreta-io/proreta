@@ -36,7 +36,7 @@ const personas: Persona[] = [
     role: "owner",
     projects: everywhere("owner"),
     nav: NAV,
-    sections: AREAS("Organization", "Projects", "Plan", "Sign-in domains"),
+    sections: AREAS("Organization", "Projects", "Plan", "Sign-in domains", "Postmortem template"),
     organization: [...MANAGE_ORG.slice(0, 4), "Sign-in domains", "Plan and usage"],
     managed: ["Default", "Alpha"],
   },
@@ -45,7 +45,7 @@ const personas: Persona[] = [
     role: "maintainer",
     projects: everywhere("maintainer"),
     nav: NAV,
-    sections: AREAS("Organization", "Projects", "Plan"),
+    sections: AREAS("Organization", "Projects", "Plan", "Postmortem template"),
     organization: MANAGE_ORG,
     managed: ["Default", "Alpha"],
   },
@@ -134,6 +134,7 @@ function serve(p: Persona, extra: Record<string, () => Response> = {}) {
       json({ summary: { up: 0, down: 0, paused: 0, unknown: 0 }, items: [] }),
     "GET /api/v1/channels": () => json({ items: [] }),
     "GET /api/v1/status-pages": () => json({ items: [] }),
+    "GET /api/v1/postmortem-template": () => json({ version: 1, custom: false, bodyMd: "# T" }),
     ...extra,
   });
 }
