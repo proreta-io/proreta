@@ -567,7 +567,7 @@ func (s *server) CreateSecurityFinding(ctx context.Context, req gen.CreateSecuri
 	b := req.Body
 	in := incidents.FindingInput{ProjectID: b.ProjectId, Title: b.Title, Description: deref(b.Description), Severity: string(b.Severity),
 		CVSSVector: deref(b.CvssVector), CVSSScore: b.CvssScore, Component: deref(b.Component), IncidentID: b.IncidentId,
-		DueOn: dateOf(b.DueOn), ReportedBy: deref(b.ReportedBy)}
+		DueOn: dateOf(b.DueOn), ReportedBy: deref(b.ReportedBy), AssigneeUserID: b.AssigneeUserId}
 	if b.Status != nil {
 		in.Status = string(*b.Status)
 	}
@@ -603,7 +603,7 @@ func (s *server) UpdateSecurityFinding(ctx context.Context, req gen.UpdateSecuri
 	}
 	b := req.Body
 	in := incidents.FindingInput{Version: b.Version, Title: cur.Title, Description: cur.Description, Severity: cur.Severity, CVSSVector: cur.CVSSVector,
-		CVSSScore: cur.CVSSScore, Status: cur.Status, Component: cur.Component, IncidentID: cur.IncidentID, DueOn: cur.DueOn, ReportedBy: cur.ReportedBy}
+		CVSSScore: cur.CVSSScore, Status: cur.Status, Component: cur.Component, IncidentID: cur.IncidentID, DueOn: cur.DueOn, ReportedBy: cur.ReportedBy, AssigneeUserID: cur.AssigneeUserID}
 	set(&in.Title, b.Title)
 	set(&in.Description, b.Description)
 	set(&in.CVSSVector, b.CvssVector)
@@ -624,6 +624,9 @@ func (s *server) UpdateSecurityFinding(ctx context.Context, req gen.UpdateSecuri
 	if b.DueOn != nil {
 		in.DueOn = dateOf(b.DueOn)
 	}
+	if b.AssigneeUserId != nil {
+		in.AssigneeUserID = b.AssigneeUserId
+	}
 	for _, c := range deref(b.Clear) {
 		switch c {
 		case gen.SecurityFindingUpdateClearCvssVector:
@@ -636,6 +639,8 @@ func (s *server) UpdateSecurityFinding(ctx context.Context, req gen.UpdateSecuri
 			in.IncidentID = nil
 		case gen.SecurityFindingUpdateClearDueOn:
 			in.DueOn = nil
+		case gen.SecurityFindingUpdateClearAssigneeUserId:
+			in.AssigneeUserID = nil
 		}
 	}
 	f, err := s.incidents.UpdateFinding(ctx, a, req.FindingId, in)
@@ -703,7 +708,7 @@ func toFinding(f incidents.Finding) gen.SecurityFinding {
 	return gen.SecurityFinding{Id: f.ID, ProjectId: f.ProjectID, Number: f.Number, Title: f.Title, Description: f.Description,
 		Severity: gen.SecurityFindingSeverity(f.Severity), CvssVector: nonEmpty(f.CVSSVector), CvssScore: f.CVSSScore,
 		Status: gen.SecurityFindingStatus(f.Status), Component: nonEmpty(f.Component), IncidentId: f.IncidentID, DueOn: toDate(f.DueOn),
-		ReportedBy: f.ReportedBy, CreatedBy: f.CreatedBy, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, Version: f.Version}
+		ReportedBy: f.ReportedBy, CreatedBy: f.CreatedBy, AssigneeUserId: f.AssigneeUserID, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, Version: f.Version}
 }
 
 func durations(p50, p90 *time.Duration) gen.IncidentDurations {

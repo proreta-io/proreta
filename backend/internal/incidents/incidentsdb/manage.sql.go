@@ -203,7 +203,7 @@ func (q *Queries) GetEventIncident(ctx context.Context, arg GetEventIncidentPara
 
 const getFinding = `-- name: GetFinding :one
 SELECT id, project_id, number, title, description, severity, cvss_vector, COALESCE(cvss_score::float8, -1)::float8 AS cvss_score, status, component,
-       incident_id, due_on, reported_by, created_by, created_at, updated_at, version
+       incident_id, due_on, reported_by, created_by, assignee_user_id, created_at, updated_at, version
 FROM security_findings WHERE tenant_id = $1 AND id = $2
 `
 
@@ -213,23 +213,24 @@ type GetFindingParams struct {
 }
 
 type GetFindingRow struct {
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	Number      int32
-	Title       string
-	Description string
-	Severity    string
-	CvssVector  *string
-	CvssScore   float64
-	Status      string
-	Component   *string
-	IncidentID  *uuid.UUID
-	DueOn       pgtype.Date
-	ReportedBy  string
-	CreatedBy   *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Version     int32
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	Number         int32
+	Title          string
+	Description    string
+	Severity       string
+	CvssVector     *string
+	CvssScore      float64
+	Status         string
+	Component      *string
+	IncidentID     *uuid.UUID
+	DueOn          pgtype.Date
+	ReportedBy     string
+	CreatedBy      *uuid.UUID
+	AssigneeUserID *uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Version        int32
 }
 
 // cvss_score -1: none recorded.
@@ -251,6 +252,7 @@ func (q *Queries) GetFinding(ctx context.Context, arg GetFindingParams) (GetFind
 		&i.DueOn,
 		&i.ReportedBy,
 		&i.CreatedBy,
+		&i.AssigneeUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
@@ -693,27 +695,28 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 const insertFinding = `-- name: InsertFinding :exec
 
 INSERT INTO security_findings (id, tenant_id, project_id, number, title, description, severity, cvss_vector, cvss_score,
-                               status, component, incident_id, due_on, reported_by, created_by)
+                               status, component, incident_id, due_on, reported_by, created_by, assignee_user_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text, $9::float8,
-        $10, $11::text, $12::uuid, $13, $14, $15)
+        $10, $11::text, $12::uuid, $13, $14, $15, $16::uuid)
 `
 
 type InsertFindingParams struct {
-	ID          uuid.UUID
-	TenantID    uuid.UUID
-	ProjectID   uuid.UUID
-	Number      int32
-	Title       string
-	Description string
-	Severity    string
-	CvssVector  *string
-	CvssScore   *float64
-	Status      string
-	Component   *string
-	IncidentID  *uuid.UUID
-	DueOn       pgtype.Date
-	ReportedBy  string
-	CreatedBy   *uuid.UUID
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	ProjectID      uuid.UUID
+	Number         int32
+	Title          string
+	Description    string
+	Severity       string
+	CvssVector     *string
+	CvssScore      *float64
+	Status         string
+	Component      *string
+	IncidentID     *uuid.UUID
+	DueOn          pgtype.Date
+	ReportedBy     string
+	CreatedBy      *uuid.UUID
+	AssigneeUserID *uuid.UUID
 }
 
 // Security ---------------------------------------------------------------------------------------
@@ -734,6 +737,7 @@ func (q *Queries) InsertFinding(ctx context.Context, arg InsertFindingParams) er
 		arg.DueOn,
 		arg.ReportedBy,
 		arg.CreatedBy,
+		arg.AssigneeUserID,
 	)
 	return err
 }
@@ -1045,7 +1049,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 
 const listFindings = `-- name: ListFindings :many
 SELECT f.id, f.project_id, f.number, f.title, f.description, f.severity, f.cvss_vector, COALESCE(f.cvss_score::float8, -1)::float8 AS cvss_score, f.status, f.component,
-       f.incident_id, f.due_on, f.reported_by, f.created_by, f.created_at, f.updated_at, f.version
+       f.incident_id, f.due_on, f.reported_by, f.created_by, f.assignee_user_id, f.created_at, f.updated_at, f.version
 FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = $1
@@ -1078,23 +1082,24 @@ type ListFindingsParams struct {
 }
 
 type ListFindingsRow struct {
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	Number      int32
-	Title       string
-	Description string
-	Severity    string
-	CvssVector  *string
-	CvssScore   float64
-	Status      string
-	Component   *string
-	IncidentID  *uuid.UUID
-	DueOn       pgtype.Date
-	ReportedBy  string
-	CreatedBy   *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Version     int32
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	Number         int32
+	Title          string
+	Description    string
+	Severity       string
+	CvssVector     *string
+	CvssScore      float64
+	Status         string
+	Component      *string
+	IncidentID     *uuid.UUID
+	DueOn          pgtype.Date
+	ReportedBy     string
+	CreatedBy      *uuid.UUID
+	AssigneeUserID *uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Version        int32
 }
 
 // Findings the actor may read: in projects where it holds security.read (read_project_ids, or
@@ -1137,6 +1142,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 			&i.DueOn,
 			&i.ReportedBy,
 			&i.CreatedBy,
+			&i.AssigneeUserID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Version,
@@ -1730,23 +1736,24 @@ const updateFinding = `-- name: UpdateFinding :exec
 UPDATE security_findings
 SET title = $1, description = $2, severity = $3, cvss_vector = $4::text,
     cvss_score = $5::float8, status = $6, component = $7::text,
-    incident_id = $8::uuid, due_on = $9, reported_by = $10, updated_at = now(), version = version + 1
-WHERE tenant_id = $11 AND id = $12
+    incident_id = $8::uuid, due_on = $9, reported_by = $10, assignee_user_id = $11::uuid, updated_at = now(), version = version + 1
+WHERE tenant_id = $12 AND id = $13
 `
 
 type UpdateFindingParams struct {
-	Title       string
-	Description string
-	Severity    string
-	CvssVector  *string
-	CvssScore   *float64
-	Status      string
-	Component   *string
-	IncidentID  *uuid.UUID
-	DueOn       pgtype.Date
-	ReportedBy  string
-	TenantID    uuid.UUID
-	ID          uuid.UUID
+	Title          string
+	Description    string
+	Severity       string
+	CvssVector     *string
+	CvssScore      *float64
+	Status         string
+	Component      *string
+	IncidentID     *uuid.UUID
+	DueOn          pgtype.Date
+	ReportedBy     string
+	AssigneeUserID *uuid.UUID
+	TenantID       uuid.UUID
+	ID             uuid.UUID
 }
 
 func (q *Queries) UpdateFinding(ctx context.Context, arg UpdateFindingParams) error {
@@ -1761,6 +1768,7 @@ func (q *Queries) UpdateFinding(ctx context.Context, arg UpdateFindingParams) er
 		arg.IncidentID,
 		arg.DueOn,
 		arg.ReportedBy,
+		arg.AssigneeUserID,
 		arg.TenantID,
 		arg.ID,
 	)

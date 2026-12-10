@@ -310,6 +310,49 @@ func TestIntegrationManyIncidents(t *testing.T) {
 	}
 }
 
+// A monitor that does not publish its incidents still has them (the checks and bars are unchanged),
+// but the page lists none for it.
+func TestIntegrationUnlistedMonitorIncidents(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("statuspageunlisted"))
+	ctx := context.Background()
+	f := fixture{t: t, admin: env.AdminConn(t)}
+	tenant := uuid.NewString()
+	f.exec(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'unlisted', 'U')`, tenant)
+	f.exec(`INSERT INTO users (id, email) VALUES ($1, 'owner@example.com')`, owner)
+	now := time.Now().UTC()
+	quiet := f.monitor(tenant, "quiet", "heartbeat", "up", 0, now.AddDate(0, 0, -30))
+	loud := f.monitor(tenant, "loud", "http", "down", 2, now.AddDate(0, 0, -30))
+	f.incident(tenant, quiet, now.Add(-3*time.Hour), func() *time.Time { x := now.Add(-2 * time.Hour); return &x }())
+	f.incident(tenant, loud, now.Add(-time.Hour), nil)
+
+	svc := statuspages.NewService(env.Pool(t, env.APIURL, 2), statuspages.Options{})
+	a := ownerOf(tenant)
+	page, err := svc.Create(ctx, a, statuspages.CreateInput{Slug: "unlisted", Title: "U"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PutComponents(ctx, a, page.ID, []statuspages.ComponentInput{{MonitorID: quiet, PublicName: "Cron"}, {MonitorID: loud, PublicName: "API"}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.Preview(ctx, a, page.ID)
+	if err != nil || len(before.ActiveIncidents) != 1 || len(before.PastIncidents) != 1 {
+		t.Fatalf("listed: %+v %v", before, err)
+	}
+	f.exec(`UPDATE monitors SET incidents_on_status_page = false WHERE tenant_id = $1`, tenant)
+	after, err := svc.Preview(ctx, a, page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.ActiveIncidents) != 0 || len(after.PastIncidents) != 0 {
+		t.Fatalf("still listed: %+v", after)
+	}
+	// The component and the heartbeat's bars still follow the checks.
+	if after.Components[1].Status != statuspages.Outage || after.Components[0].Uptime == nil || *after.Components[0].Uptime >= 100 ||
+		*after.Components[0].Uptime != *before.Components[0].Uptime {
+		t.Fatalf("checks changed: %+v / %+v", after.Components, before.Components)
+	}
+}
+
 // TestIntegrationPauseAndDeleteRefreshThePage: pausing and deleting a monitor change a published
 // page in the same transaction, without waiting for jobs.
 func TestIntegrationPauseAndDeleteRefreshThePage(t *testing.T) {

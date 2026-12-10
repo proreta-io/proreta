@@ -371,6 +371,39 @@ describe("security findings register", () => {
     });
   });
 
+  it("names the responsible person of a finding and lets it be changed or cleared", async () => {
+    const members = {
+      "GET /api/v1/members": () =>
+        json({
+          items: [{ userId: "u2", login: "bob@example.com", displayName: "Bob" }],
+          nextCursor: null,
+        }),
+      "GET /api/v1/projects/p1/members": () =>
+        json({ items: [{ userId: "u2", login: "bob@example.com", displayName: "Bob" }] }),
+    };
+    const mock = mockApi({
+      ...register(),
+      ...members,
+      "GET /api/v1/security-findings": () =>
+        json({ items: [finding({ assigneeUserId: "u2" })], nextCursor: null }),
+      "PATCH /api/v1/security-findings/sf1": () => json(finding({ assigneeUserId: null })),
+    });
+    renderApp("/security-findings");
+    const row = await screen.findByRole("row", { name: /FND-6/ });
+    expect(await within(row).findByText("Bob")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Edit FND-6" }));
+    const form = screen.getByRole("form", { name: "Edit FND-6" });
+    const select = within(form).getByLabelText("Responsible (optional)");
+    await waitFor(() => expect(select).toHaveValue("u2"));
+    await userEvent.selectOptions(select, "");
+    await userEvent.click(within(form).getByRole("button", { name: "Save finding" }));
+    expect(await screen.findByText("FND-6 saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf1")).at(-1)!.body).toEqual({
+      version: 2,
+      clear: ["assigneeUserId"],
+    });
+  });
+
   it("shows an empty register and no editing to people without security.manage", async () => {
     mockApi({
       ...base("member"),

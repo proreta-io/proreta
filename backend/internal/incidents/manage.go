@@ -159,7 +159,7 @@ type Incident struct {
 	PageIDs    []uuid.UUID
 	// PageImpacts is what the incident does to the components and bars of each page it is on.
 	PageImpacts map[uuid.UUID]string
-	Tags       []string
+	Tags        []string
 }
 
 // Automatic reports whether checks opened the incident.

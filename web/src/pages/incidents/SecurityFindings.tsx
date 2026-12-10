@@ -44,7 +44,7 @@ import {
 } from "../../lib/incidents";
 import { usePermissions } from "../../lib/permissions";
 import { useProjectScope } from "../../lib/useProjectScope";
-import { FeatureUnavailable, useIncidentFeature } from "./shared";
+import { FeatureUnavailable, useIncidentFeature, usePeople } from "./shared";
 
 export default function SecurityFindings() {
   return useIncidentFeature() ? <Register /> : <FeatureUnavailable />;
@@ -74,6 +74,7 @@ function Register() {
   const [status, setStatus] = useState<SecurityFindingStatus | "">("");
   const [editing, setEditing] = useState<SecurityFinding | "new" | null>(null);
   const projectId = scope.projectId;
+  const people = usePeople(projectId ?? null);
   const findings = useInfiniteQuery({
     queryKey: incidentKeys.findings(projectId, status),
     queryFn: ({ pageParam }) => listSecurityFindings(projectId, status || undefined, pageParam),
@@ -158,6 +159,7 @@ function Register() {
                 <Th>Finding</Th>
                 <Th>Severity</Th>
                 <Th className="max-sm:hidden">CVSS</Th>
+                <Th className="max-md:hidden">Responsible</Th>
                 <Th>Status</Th>
                 {canManage && (
                   <Th>
@@ -206,6 +208,17 @@ function Register() {
                       >
                         {f.cvssVector}
                       </span>
+                    )}
+                  </Td>
+                  <Td className="text-caption max-md:hidden">
+                    {f.assigneeUserId ? (
+                      people.people.length > 0 ? (
+                        people.nameOf(f.assigneeUserId)
+                      ) : (
+                        "Assigned"
+                      )
+                    ) : (
+                      <span className="text-subtle-foreground">—</span>
                     )}
                   </Td>
                   <Td className="text-caption">{FINDING_STATUS_LABELS[f.status]}</Td>
@@ -257,6 +270,7 @@ interface Values {
   incidentId: string;
   dueOn: string;
   reportedBy: string;
+  assigneeUserId: string;
 }
 type Errors = Partial<Record<keyof Values | "general", string>>;
 
@@ -273,10 +287,18 @@ function valuesOf(f: SecurityFinding | undefined, projectId: string): Values {
     incidentId: f?.incidentId ?? "",
     dueOn: f?.dueOn ?? "",
     reportedBy: f?.reportedBy ?? "",
+    assigneeUserId: f?.assigneeUserId ?? "",
   };
 }
 
-const OPTIONAL = ["cvssVector", "cvssScore", "component", "incidentId", "dueOn"] as const;
+const OPTIONAL = [
+  "cvssVector",
+  "cvssScore",
+  "component",
+  "incidentId",
+  "dueOn",
+  "assigneeUserId",
+] as const;
 
 /** The PATCH body: changed fields, and `clear` for optional values that were emptied. */
 export function findingUpdate(f: SecurityFinding, v: Values): SecurityFindingUpdate {
@@ -323,6 +345,7 @@ function FindingForm({
     setValues((v) => ({ ...v, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
+  const people = usePeople(values.project || null);
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
     queryKey: [...incidentKeys.list(values.project, {}), "picker"],
@@ -347,6 +370,7 @@ function FindingForm({
             ...(values.incidentId ? { incidentId: values.incidentId } : {}),
             ...(values.dueOn ? { dueOn: values.dueOn } : {}),
             ...(values.reportedBy.trim() ? { reportedBy: values.reportedBy.trim() } : {}),
+            ...(values.assigneeUserId ? { assigneeUserId: values.assigneeUserId } : {}),
           }),
     onSuccess: (saved) => {
       void queryClient.invalidateQueries({ queryKey: incidentKeys.findingsAll });
@@ -513,6 +537,28 @@ function FindingForm({
                 value={values.reportedBy}
                 onChange={(e) => set("reportedBy", e.target.value)}
               />
+            )}
+          </Field>
+          <Field label="Responsible (optional)" error={errors.assigneeUserId}>
+            {(c) => (
+              <Select
+                {...c}
+                value={values.assigneeUserId}
+                onChange={(e) => set("assigneeUserId", e.target.value)}
+              >
+                <option value="">Nobody</option>
+                {values.assigneeUserId &&
+                  !people.people.some((p) => p.userId === values.assigneeUserId) && (
+                    <option value={values.assigneeUserId}>
+                      {people.nameOf(values.assigneeUserId)}
+                    </option>
+                  )}
+                {people.people.map((p) => (
+                  <option key={p.userId} value={p.userId}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
             )}
           </Field>
           <Field label="Linked incident (optional)" error={errors.incidentId}>

@@ -233,14 +233,14 @@ WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
 
 -- name: InsertFinding :exec
 INSERT INTO security_findings (id, tenant_id, project_id, number, title, description, severity, cvss_vector, cvss_score,
-                               status, component, incident_id, due_on, reported_by, created_by)
+                               status, component, incident_id, due_on, reported_by, created_by, assignee_user_id)
 VALUES (@id, @tenant_id, @project_id, @number, @title, @description, @severity, sqlc.narg(cvss_vector)::text, sqlc.narg(cvss_score)::float8,
-        @status, sqlc.narg(component)::text, sqlc.narg(incident_id)::uuid, @due_on, @reported_by, @created_by);
+        @status, sqlc.narg(component)::text, sqlc.narg(incident_id)::uuid, @due_on, @reported_by, @created_by, sqlc.narg(assignee_user_id)::uuid);
 
 -- name: GetFinding :one
 -- cvss_score -1: none recorded.
 SELECT id, project_id, number, title, description, severity, cvss_vector, COALESCE(cvss_score::float8, -1)::float8 AS cvss_score, status, component,
-       incident_id, due_on, reported_by, created_by, created_at, updated_at, version
+       incident_id, due_on, reported_by, created_by, assignee_user_id, created_at, updated_at, version
 FROM security_findings WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: LockFinding :one
@@ -250,14 +250,14 @@ SELECT version FROM security_findings WHERE tenant_id = @tenant_id AND id = @id 
 UPDATE security_findings
 SET title = @title, description = @description, severity = @severity, cvss_vector = sqlc.narg(cvss_vector)::text,
     cvss_score = sqlc.narg(cvss_score)::float8, status = @status, component = sqlc.narg(component)::text,
-    incident_id = sqlc.narg(incident_id)::uuid, due_on = @due_on, reported_by = @reported_by, updated_at = now(), version = version + 1
+    incident_id = sqlc.narg(incident_id)::uuid, due_on = @due_on, reported_by = @reported_by, assignee_user_id = sqlc.narg(assignee_user_id)::uuid, updated_at = now(), version = version + 1
 WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListFindings :many
 -- Findings the actor may read: in projects where it holds security.read (read_project_ids, or
 -- all), its own, and those linked to an incident it may see.
 SELECT f.id, f.project_id, f.number, f.title, f.description, f.severity, f.cvss_vector, COALESCE(f.cvss_score::float8, -1)::float8 AS cvss_score, f.status, f.component,
-       f.incident_id, f.due_on, f.reported_by, f.created_by, f.created_at, f.updated_at, f.version
+       f.incident_id, f.due_on, f.reported_by, f.created_by, f.assignee_user_id, f.created_at, f.updated_at, f.version
 FROM security_findings AS f
 LEFT JOIN incidents AS i ON i.tenant_id = f.tenant_id AND i.id = f.incident_id
 WHERE f.tenant_id = @tenant_id

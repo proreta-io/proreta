@@ -231,6 +231,41 @@ func TestIntegrationFindingsFilterByIncident(t *testing.T) {
 	}
 }
 
+// A finding has a responsible person who must see its project; leaving the field out on an update
+// keeps the person, and clearing it removes them.
+func TestIntegrationFindingAssignee(t *testing.T) {
+	f := newMgr(t, "incfindingassignee")
+	stranger := uuid.New()
+	f.exec(`INSERT INTO users (id, email, display_name) VALUES ($1, 'stranger@example.com', 'Stranger')`, stranger)
+	owner := f.actor(f.owner)
+	_, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &stranger})
+	if err == nil || !strings.Contains(err.Error(), "assigneeUserId") {
+		t.Fatalf("stranger accepted: %v", err)
+	}
+	fnd, err := f.m.CreateFinding(f.ctx, owner, incidents.FindingInput{ProjectID: f.project, Title: "X", Severity: "low", AssigneeUserID: &f.member})
+	if err != nil || fnd.AssigneeUserID == nil || *fnd.AssigneeUserID != f.member {
+		t.Fatalf("create: %+v %v", fnd, err)
+	}
+	in := incidents.FindingInput{Version: fnd.Version, Title: "X2", Severity: "low", AssigneeUserID: fnd.AssigneeUserID}
+	upd, err := f.m.UpdateFinding(f.ctx, owner, fnd.ID, in)
+	if err != nil || upd.AssigneeUserID == nil || *upd.AssigneeUserID != f.member {
+		t.Fatalf("kept: %+v %v", upd, err)
+	}
+	in.Version, in.AssigneeUserID = upd.Version, &stranger
+	if _, err := f.m.UpdateFinding(f.ctx, owner, fnd.ID, in); err == nil {
+		t.Fatal("stranger accepted on update")
+	}
+	in.AssigneeUserID = nil
+	cleared, err := f.m.UpdateFinding(f.ctx, owner, fnd.ID, in)
+	if err != nil || cleared.AssigneeUserID != nil {
+		t.Fatalf("cleared: %+v %v", cleared, err)
+	}
+	list, _, err := f.m.ListFindings(f.ctx, owner, incidents.FindingFilter{})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+}
+
 // A restricted incident never reaches a status page: publishing it is refused, one that became
 // restricted after it was published leaves the page, and unpublishing it still works.
 func TestIntegrationRestrictedNeverOnStatusPage(t *testing.T) {

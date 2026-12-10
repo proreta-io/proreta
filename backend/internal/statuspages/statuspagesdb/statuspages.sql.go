@@ -239,7 +239,7 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) error {
 
 const listComponents = `-- name: ListComponents :many
 SELECT c.monitor_id, c.public_name, c.group_name, c.position, m.name AS monitor_name, m.type AS monitor_type,
-       m.project_id, m.paused, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
+       m.project_id, m.paused, m.incidents_on_status_page, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
        (SELECT count(*) FROM monitor_location_state AS l
         WHERE l.tenant_id = c.tenant_id AND l.monitor_id = c.monitor_id AND l.status <> 'down' AND l.consecutive_failures > 0)::integer AS failing_locations,
        (SELECT count(*) FROM monitor_location_state AS l
@@ -257,18 +257,19 @@ type ListComponentsParams struct {
 }
 
 type ListComponentsRow struct {
-	MonitorID        uuid.UUID
-	PublicName       string
-	GroupName        *string
-	Position         int32
-	MonitorName      string
-	MonitorType      string
-	ProjectID        uuid.UUID
-	Paused           bool
-	MonitorCreatedAt time.Time
-	MonitorStatus    string
-	FailingLocations int32
-	DownLocations    int32
+	MonitorID             uuid.UUID
+	PublicName            string
+	GroupName             *string
+	Position              int32
+	MonitorName           string
+	MonitorType           string
+	ProjectID             uuid.UUID
+	Paused                bool
+	IncidentsOnStatusPage bool
+	MonitorCreatedAt      time.Time
+	MonitorStatus         string
+	FailingLocations      int32
+	DownLocations         int32
 }
 
 // Components whose monitor is live (a deleted monitor's component is gone), in order.
@@ -290,6 +291,7 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 			&i.MonitorType,
 			&i.ProjectID,
 			&i.Paused,
+			&i.IncidentsOnStatusPage,
 			&i.MonitorCreatedAt,
 			&i.MonitorStatus,
 			&i.FailingLocations,

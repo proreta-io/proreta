@@ -341,6 +341,7 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
     type: "http",
     name,
     notificationsEnabled: true,
+    incidentsOnStatusPage: true,
     paused,
     status: paused ? "unknown" : status,
     statusSince: ago(status === "down" ? 42 : 60 * 24 * (i + 1)),

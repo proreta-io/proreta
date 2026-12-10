@@ -360,6 +360,7 @@ const listItem = (id: string, projectId: string): MonitorListItem => ({
   name: id,
   type: "http",
   notificationsEnabled: true,
+  incidentsOnStatusPage: true,
   paused: false,
   status: "up",
   statusSince: new Date().toISOString(),

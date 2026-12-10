@@ -180,25 +180,28 @@ type Finding struct {
 	DueOn       *time.Time
 	ReportedBy  string
 	CreatedBy   *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Version     int
+	// AssigneeUserID is the person responsible for the finding.
+	AssigneeUserID *uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Version        int
 }
 
 // FindingInput creates a finding or, with Version, replaces its fields.
 type FindingInput struct {
-	Version     int
-	ProjectID   uuid.UUID // create only
-	Title       string
-	Description string
-	Severity    string
-	CVSSVector  string
-	CVSSScore   *float64
-	Status      string
-	Component   string
-	IncidentID  *uuid.UUID
-	DueOn       *time.Time
-	ReportedBy  string
+	Version        int
+	ProjectID      uuid.UUID // create only
+	Title          string
+	Description    string
+	Severity       string
+	CVSSVector     string
+	CVSSScore      *float64
+	Status         string
+	Component      string
+	IncidentID     *uuid.UUID
+	DueOn          *time.Time
+	ReportedBy     string
+	AssigneeUserID *uuid.UUID
 }
 
 var (
@@ -253,6 +256,11 @@ func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (
 		if err := m.checkFindingIncident(ctx, q, a, in.ProjectID, in.IncidentID); err != nil {
 			return err
 		}
+		if in.AssigneeUserID != nil {
+			if err := m.checkPerson(ctx, q, a.TenantID, in.ProjectID, *in.AssigneeUserID, "assigneeUserId"); err != nil {
+				return err
+			}
+		}
 		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: "finding"})
 		if err != nil {
 			return fmt.Errorf("incidents: number: %w", err)
@@ -261,7 +269,7 @@ func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (
 		if err := q.InsertFinding(ctx, incidentsdb.InsertFindingParams{ID: id, TenantID: a.TenantID, ProjectID: in.ProjectID, Number: n,
 			Title: in.Title, Description: in.Description, Severity: in.Severity, CvssVector: nonEmpty(in.CVSSVector), CvssScore: in.CVSSScore,
 			Status: in.Status, Component: nonEmpty(strings.TrimSpace(in.Component)), IncidentID: in.IncidentID, DueOn: toDate(in.DueOn),
-			ReportedBy: strings.TrimSpace(in.ReportedBy), CreatedBy: &user}); err != nil {
+			ReportedBy: strings.TrimSpace(in.ReportedBy), CreatedBy: &user, AssigneeUserID: in.AssigneeUserID}); err != nil {
 			return fmt.Errorf("incidents: add finding: %w", err)
 		}
 		if err := m.audit(ctx, tx, a, "security.finding_created", "security_finding", id, map[string]any{
@@ -308,9 +316,14 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 		} else if err := m.checkFindingIncident(ctx, q, a, cur.ProjectID, in.IncidentID); err != nil {
 			return err
 		}
+		if in.AssigneeUserID != nil && (cur.AssigneeUserID == nil || *cur.AssigneeUserID != *in.AssigneeUserID) {
+			if err := m.checkPerson(ctx, q, a.TenantID, cur.ProjectID, *in.AssigneeUserID, "assigneeUserId"); err != nil {
+				return err
+			}
+		}
 		if err := q.UpdateFinding(ctx, incidentsdb.UpdateFindingParams{Title: in.Title, Description: in.Description, Severity: in.Severity,
 			CvssVector: nonEmpty(in.CVSSVector), CvssScore: in.CVSSScore, Status: in.Status, Component: nonEmpty(strings.TrimSpace(in.Component)),
-			IncidentID: in.IncidentID, DueOn: toDate(in.DueOn), ReportedBy: strings.TrimSpace(in.ReportedBy), TenantID: a.TenantID, ID: id}); err != nil {
+			IncidentID: in.IncidentID, DueOn: toDate(in.DueOn), ReportedBy: strings.TrimSpace(in.ReportedBy), AssigneeUserID: in.AssigneeUserID, TenantID: a.TenantID, ID: id}); err != nil {
 			return fmt.Errorf("incidents: update finding: %w", err)
 		}
 		if err := m.audit(ctx, tx, a, "security.finding_updated", "security_finding", id, map[string]any{
@@ -456,7 +469,7 @@ func getFinding(ctx context.Context, q *incidentsdb.Queries, tenantID, id uuid.U
 func findingFrom(r incidentsdb.GetFindingRow) Finding {
 	f := Finding{ID: r.ID, ProjectID: r.ProjectID, Number: int(r.Number), Title: r.Title, Description: r.Description, Severity: r.Severity,
 		CVSSVector: deref(r.CvssVector), Status: r.Status, Component: deref(r.Component), IncidentID: r.IncidentID, DueOn: fromDate(r.DueOn),
-		ReportedBy: r.ReportedBy, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: int(r.Version)}
+		ReportedBy: r.ReportedBy, CreatedBy: r.CreatedBy, AssigneeUserID: r.AssigneeUserID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: int(r.Version)}
 	if r.CvssScore >= 0 {
 		s := r.CvssScore
 		f.CVSSScore = &s

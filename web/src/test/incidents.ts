@@ -166,6 +166,7 @@ export const finding = (over: Partial<SecurityFinding> = {}): SecurityFinding =>
   dueOn: null,
   reportedBy: "Scanner",
   createdBy: "u1",
+  assigneeUserId: null,
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",
   version: 2,

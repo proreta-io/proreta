@@ -62,6 +62,8 @@ export interface MonitorFormValues {
   bodyDirty: boolean;
   failureThreshold: number;
   notificationsEnabled: boolean;
+  /** Whether status pages list the monitor's incidents. */
+  incidentsOnStatusPage: boolean;
   /** Selected notification channels; none means the active channels of the project. */
   channelIds: string[];
   /** The monitor's project; empty lets the server use the Default project. */
@@ -99,6 +101,7 @@ export const formFields = [
   "body",
   "failureThreshold",
   "notificationsEnabled",
+  "incidentsOnStatusPage",
   "channelIds",
   "projectId",
   "speculaId",
@@ -154,6 +157,7 @@ export const emptyMonitorForm: MonitorFormValues = {
   bodyDirty: false,
   failureThreshold: 2,
   notificationsEnabled: true,
+  incidentsOnStatusPage: true,
   channelIds: [],
   projectId: "",
   speculaId: "",
@@ -189,6 +193,7 @@ export function valuesFromMonitor(m: MonitorDetail): MonitorFormValues {
     failureThreshold:
       m.http?.failureThreshold ?? m.tcp?.failureThreshold ?? emptyMonitorForm.failureThreshold,
     notificationsEnabled: m.notificationsEnabled,
+    incidentsOnStatusPage: m.incidentsOnStatusPage,
     channelIds: m.channelIds,
     projectId: m.projectId,
     speculaId: m.location?.speculaId ?? "",
@@ -433,6 +438,7 @@ export function toMonitorRequest(v: MonitorFormValues): MonitorUpdate {
   return {
     name: v.name.trim(),
     notificationsEnabled: v.notificationsEnabled,
+    incidentsOnStatusPage: v.incidentsOnStatusPage,
     channelIds: v.channelIds,
     ...(v.projectId ? { projectId: v.projectId } : {}),
     // Heartbeats have no location.
@@ -463,6 +469,7 @@ export function toCreateRequest(v: MonitorFormValues): MonitorCreate {
     type: v.type,
     name: v.name.trim(),
     notificationsEnabled: v.notificationsEnabled,
+    incidentsOnStatusPage: v.incidentsOnStatusPage,
     channelIds: v.channelIds,
     ...(v.projectId ? { projectId: v.projectId } : {}),
     ...(v.type !== "heartbeat" && v.speculaId ? { location: locationOf(v) } : {}),

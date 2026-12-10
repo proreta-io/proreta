@@ -14,7 +14,7 @@ import (
 
 const getMonitor = `-- name: GetMonitor :one
 SELECT m.id, m.project_id, m.name, m.type, m.config, m.interval_seconds, m.timeout_seconds, m.failure_threshold,
-       m.notifications_enabled, m.paused, m.created_at, m.updated_at,
+       m.notifications_enabled, m.incidents_on_status_page, m.paused, m.created_at, m.updated_at,
        s.status, s.status_changed_at, s.last_error_kind, s.last_checked_at, s.tls_expires_at,
        s.current_incident_id
 FROM monitors AS m
@@ -28,24 +28,25 @@ type GetMonitorParams struct {
 }
 
 type GetMonitorRow struct {
-	ID                   uuid.UUID
-	ProjectID            uuid.UUID
-	Name                 string
-	Type                 string
-	Config               []byte
-	IntervalSeconds      int32
-	TimeoutSeconds       int32
-	FailureThreshold     int32
-	NotificationsEnabled bool
-	Paused               bool
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
-	Status               string
-	StatusChangedAt      time.Time
-	LastErrorKind        *string
-	LastCheckedAt        *time.Time
-	TlsExpiresAt         *time.Time
-	CurrentIncidentID    *uuid.UUID
+	ID                    uuid.UUID
+	ProjectID             uuid.UUID
+	Name                  string
+	Type                  string
+	Config                []byte
+	IntervalSeconds       int32
+	TimeoutSeconds        int32
+	FailureThreshold      int32
+	NotificationsEnabled  bool
+	IncidentsOnStatusPage bool
+	Paused                bool
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	Status                string
+	StatusChangedAt       time.Time
+	LastErrorKind         *string
+	LastCheckedAt         *time.Time
+	TlsExpiresAt          *time.Time
+	CurrentIncidentID     *uuid.UUID
 }
 
 func (q *Queries) GetMonitor(ctx context.Context, arg GetMonitorParams) (GetMonitorRow, error) {
@@ -61,6 +62,7 @@ func (q *Queries) GetMonitor(ctx context.Context, arg GetMonitorParams) (GetMoni
 		&i.TimeoutSeconds,
 		&i.FailureThreshold,
 		&i.NotificationsEnabled,
+		&i.IncidentsOnStatusPage,
 		&i.Paused,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -91,21 +93,22 @@ func (q *Queries) InsertHeartbeatToken(ctx context.Context, arg InsertHeartbeatT
 }
 
 const insertMonitor = `-- name: InsertMonitor :exec
-INSERT INTO monitors (id, tenant_id, project_id, name, type, config, interval_seconds, timeout_seconds, failure_threshold, notifications_enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO monitors (id, tenant_id, project_id, name, type, config, interval_seconds, timeout_seconds, failure_threshold, notifications_enabled, incidents_on_status_page)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertMonitorParams struct {
-	ID                   uuid.UUID
-	TenantID             uuid.UUID
-	ProjectID            uuid.UUID
-	Name                 string
-	Type                 string
-	Config               []byte
-	IntervalSeconds      int32
-	TimeoutSeconds       int32
-	FailureThreshold     int32
-	NotificationsEnabled bool
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	ProjectID             uuid.UUID
+	Name                  string
+	Type                  string
+	Config                []byte
+	IntervalSeconds       int32
+	TimeoutSeconds        int32
+	FailureThreshold      int32
+	NotificationsEnabled  bool
+	IncidentsOnStatusPage bool
 }
 
 func (q *Queries) InsertMonitor(ctx context.Context, arg InsertMonitorParams) error {
@@ -120,6 +123,7 @@ func (q *Queries) InsertMonitor(ctx context.Context, arg InsertMonitorParams) er
 		arg.TimeoutSeconds,
 		arg.FailureThreshold,
 		arg.NotificationsEnabled,
+		arg.IncidentsOnStatusPage,
 	)
 	return err
 }
@@ -189,7 +193,7 @@ func (q *Queries) LockHeartbeat(ctx context.Context, arg LockHeartbeatParams) (L
 }
 
 const lockMonitor = `-- name: LockMonitor :one
-SELECT id, project_id, name, type, config, interval_seconds, timeout_seconds, failure_threshold, notifications_enabled, paused
+SELECT id, project_id, name, type, config, interval_seconds, timeout_seconds, failure_threshold, notifications_enabled, incidents_on_status_page, paused
 FROM monitors
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR UPDATE
@@ -201,16 +205,17 @@ type LockMonitorParams struct {
 }
 
 type LockMonitorRow struct {
-	ID                   uuid.UUID
-	ProjectID            uuid.UUID
-	Name                 string
-	Type                 string
-	Config               []byte
-	IntervalSeconds      int32
-	TimeoutSeconds       int32
-	FailureThreshold     int32
-	NotificationsEnabled bool
-	Paused               bool
+	ID                    uuid.UUID
+	ProjectID             uuid.UUID
+	Name                  string
+	Type                  string
+	Config                []byte
+	IntervalSeconds       int32
+	TimeoutSeconds        int32
+	FailureThreshold      int32
+	NotificationsEnabled  bool
+	IncidentsOnStatusPage bool
+	Paused                bool
 }
 
 func (q *Queries) LockMonitor(ctx context.Context, arg LockMonitorParams) (LockMonitorRow, error) {
@@ -226,6 +231,7 @@ func (q *Queries) LockMonitor(ctx context.Context, arg LockMonitorParams) (LockM
 		&i.TimeoutSeconds,
 		&i.FailureThreshold,
 		&i.NotificationsEnabled,
+		&i.IncidentsOnStatusPage,
 		&i.Paused,
 	)
 	return i, err
@@ -367,18 +373,19 @@ func (q *Queries) SoftDeleteMonitor(ctx context.Context, arg SoftDeleteMonitorPa
 const updateMonitor = `-- name: UpdateMonitor :exec
 UPDATE monitors
 SET name = $1, config = $2, interval_seconds = $3, failure_threshold = $4,
-    notifications_enabled = $5, updated_at = now()
-WHERE tenant_id = $6 AND id = $7
+    notifications_enabled = $5, incidents_on_status_page = $6, updated_at = now()
+WHERE tenant_id = $7 AND id = $8
 `
 
 type UpdateMonitorParams struct {
-	Name                 string
-	Config               []byte
-	IntervalSeconds      int32
-	FailureThreshold     int32
-	NotificationsEnabled bool
-	TenantID             uuid.UUID
-	ID                   uuid.UUID
+	Name                  string
+	Config                []byte
+	IntervalSeconds       int32
+	FailureThreshold      int32
+	NotificationsEnabled  bool
+	IncidentsOnStatusPage bool
+	TenantID              uuid.UUID
+	ID                    uuid.UUID
 }
 
 func (q *Queries) UpdateMonitor(ctx context.Context, arg UpdateMonitorParams) error {
@@ -388,6 +395,7 @@ func (q *Queries) UpdateMonitor(ctx context.Context, arg UpdateMonitorParams) er
 		arg.IntervalSeconds,
 		arg.FailureThreshold,
 		arg.NotificationsEnabled,
+		arg.IncidentsOnStatusPage,
 		arg.TenantID,
 		arg.ID,
 	)

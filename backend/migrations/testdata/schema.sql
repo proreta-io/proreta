@@ -282,6 +282,7 @@ monitors.11 created_at timestamp with time zone not null default now()
 monitors.12 updated_at timestamp with time zone not null default now()
 monitors.13 deleted_at timestamp with time zone
 monitors.14 project_id uuid not null
+monitors.15 incidents_on_status_page boolean not null default true
 notification_channels.1 id uuid not null
 notification_channels.2 tenant_id uuid not null
 notification_channels.3 type text not null
@@ -410,6 +411,7 @@ security_findings.15 created_by uuid
 security_findings.16 created_at timestamp with time zone not null default now()
 security_findings.17 updated_at timestamp with time zone not null default now()
 security_findings.18 version integer not null default 1
+security_findings.19 assignee_user_id uuid
 sessions.1 id uuid not null
 sessions.2 user_id uuid not null
 sessions.3 tenant_id uuid not null
@@ -812,6 +814,7 @@ rollup_dirty_hours rollup_dirty_hours_pkey PRIMARY KEY (hour)
 rollup_state rollup_state_pkey PRIMARY KEY (singleton)
 rollup_state rollup_state_singleton_check CHECK (singleton)
 rollup_state rollup_state_watermark_check CHECK ((watermark = date_trunc('hour'::text, watermark, 'UTC'::text)))
+security_findings security_findings_assignee_fkey FOREIGN KEY (assignee_user_id) REFERENCES users(id)
 security_findings security_findings_component_check CHECK (((char_length(component) >= 1) AND (char_length(component) <= 200)))
 security_findings security_findings_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id)
 security_findings security_findings_cvss_score_check CHECK (((cvss_score >= (0)::numeric) AND (cvss_score <= (10)::numeric)))

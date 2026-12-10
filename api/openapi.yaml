@@ -957,6 +957,7 @@ paths:
                     type: http
                     name: Website
                     notificationsEnabled: true
+                    incidentsOnStatusPage: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -986,6 +987,7 @@ paths:
                     type: heartbeat
                     name: Nightly backup
                     notificationsEnabled: true
+                    incidentsOnStatusPage: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -7164,6 +7166,12 @@ components:
           type: boolean
           description: Whether incidents of the monitor notify its channels
           default: true
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         projectId:
           type: string
           format: uuid
@@ -7196,6 +7204,12 @@ components:
           maxLength: 80
         notificationsEnabled:
           type: boolean
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         projectId:
           type: string
           format: uuid
@@ -7276,7 +7290,7 @@ components:
       description: |
         A monitor in the list. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present
         and the other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
       properties:
         id:
           type: string
@@ -7292,6 +7306,12 @@ components:
         notificationsEnabled:
           type: boolean
           description: Whether incidents of the monitor notify its channels
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         paused:
           type: boolean
         status:
@@ -7471,7 +7491,7 @@ components:
       description: |
         One monitor. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present and the
         other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -7487,6 +7507,12 @@ components:
         notificationsEnabled:
           type: boolean
           description: Whether incidents of the monitor notify its channels
+        incidentsOnStatusPage:
+          type: boolean
+          description: |
+            Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+            notified and resolved, and the component and its bars still follow the checks, but the
+            page lists no incident for it.
         paused:
           type: boolean
         status:
@@ -10547,7 +10573,7 @@ components:
       type: object
       additionalProperties: false
       required: [id, projectId, number, title, description, severity, cvssVector, cvssScore, status, component, incidentId, dueOn, reportedBy,
-        createdBy, createdAt, updatedAt, version]
+        createdBy, assigneeUserId, createdAt, updatedAt, version]
       properties:
         id:
           type: string
@@ -10591,6 +10617,11 @@ components:
           type: string
           format: uuid
           nullable: true
+        assigneeUserId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The person responsible for the finding
         createdAt:
           type: string
           format: date-time
@@ -10651,6 +10682,10 @@ components:
         reportedBy:
           type: string
           maxLength: 200
+        assigneeUserId:
+          type: string
+          format: uuid
+          description: A person who sees the project
     SecurityFindingUpdate:
       type: object
       additionalProperties: false
@@ -10691,13 +10726,17 @@ components:
         reportedBy:
           type: string
           maxLength: 200
+        assigneeUserId:
+          type: string
+          format: uuid
+          description: A person who sees the project
         clear:
           type: array
           uniqueItems: true
           description: Removes these values
           items:
             type: string
-            enum: [cvssVector, cvssScore, component, incidentId, dueOn]
+            enum: [cvssVector, cvssScore, component, incidentId, dueOn, assigneeUserId]
     FieldError:
       type: object
       additionalProperties: false

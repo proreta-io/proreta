@@ -3851,6 +3851,12 @@ export interface components {
        */
       notificationsEnabled?: boolean;
       /**
+       * @description Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+       *     notified and resolved, and the component and its bars still follow the checks, but the
+       *     page lists no incident for it.
+       */
+      incidentsOnStatusPage?: boolean;
+      /**
        * Format: uuid
        * @description The monitor's project; the Default project when omitted
        */
@@ -3869,6 +3875,12 @@ export interface components {
     MonitorUpdate: {
       name?: string;
       notificationsEnabled?: boolean;
+      /**
+       * @description Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+       *     notified and resolved, and the component and its bars still follow the checks, but the
+       *     page lists no incident for it.
+       */
+      incidentsOnStatusPage?: boolean;
       /**
        * Format: uuid
        * @description Moves the monitor to this project
@@ -3934,6 +3946,12 @@ export interface components {
       name: string;
       /** @description Whether incidents of the monitor notify its channels */
       notificationsEnabled: boolean;
+      /**
+       * @description Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+       *     notified and resolved, and the component and its bars still follow the checks, but the
+       *     page lists no incident for it.
+       */
+      incidentsOnStatusPage: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -4057,6 +4075,12 @@ export interface components {
       name: string;
       /** @description Whether incidents of the monitor notify its channels */
       notificationsEnabled: boolean;
+      /**
+       * @description Whether status pages list this monitor's incidents. Off: the incidents are still opened,
+       *     notified and resolved, and the component and its bars still follow the checks, but the
+       *     page lists no incident for it.
+       */
+      incidentsOnStatusPage: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -5825,6 +5849,11 @@ export interface components {
       reportedBy: string;
       /** Format: uuid */
       createdBy: string | null;
+      /**
+       * Format: uuid
+       * @description The person responsible for the finding
+       */
+      assigneeUserId: string | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -5855,6 +5884,11 @@ export interface components {
       /** Format: date */
       dueOn?: string;
       reportedBy?: string;
+      /**
+       * Format: uuid
+       * @description A person who sees the project
+       */
+      assigneeUserId?: string;
     };
     /** @description Only the given fields change. */
     SecurityFindingUpdate: {
@@ -5872,8 +5906,15 @@ export interface components {
       /** Format: date */
       dueOn?: string;
       reportedBy?: string;
+      /**
+       * Format: uuid
+       * @description A person who sees the project
+       */
+      assigneeUserId?: string;
       /** @description Removes these values */
-      clear?: ("cvssVector" | "cvssScore" | "component" | "incidentId" | "dueOn")[];
+      clear?: (
+        "cvssVector" | "cvssScore" | "component" | "incidentId" | "dueOn" | "assigneeUserId"
+      )[];
     };
     FieldError: {
       /**

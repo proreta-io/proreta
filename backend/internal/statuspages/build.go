@@ -76,11 +76,14 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 		PastIncidents:   []Incident{},
 	}
 	names := map[uuid.UUID]string{}
+	// Monitors whose incidents the page does not list (their bars and state still follow the checks).
+	unlisted := map[uuid.UUID]bool{}
 	at := map[uuid.UUID]int{}
 	states := make([]Status, 0, len(comps))
 	for _, c := range comps {
 		names[c.MonitorID] = c.PublicName
 		at[c.MonitorID] = len(snap.Components)
+		unlisted[c.MonitorID] = !c.IncidentsOnStatusPage
 		st := ComponentStatus(MonitorState{Paused: c.Paused, Status: c.MonitorStatus,
 			FailingLocations: int(c.FailingLocations), DownLocations: int(c.DownLocations)})
 		var bars []Day
@@ -98,7 +101,7 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 			continue
 		}
 		name, ok := names[*inc.MonitorID]
-		if !ok {
+		if !ok || unlisted[*inc.MonitorID] {
 			continue
 		}
 		status := "open"
