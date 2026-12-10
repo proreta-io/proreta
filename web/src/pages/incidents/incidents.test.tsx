@@ -49,6 +49,28 @@ describe("incidents navigation", () => {
   });
 });
 
+describe("responsible column", () => {
+  it("shows the commander of each incident", async () => {
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/members": () =>
+        json({
+          items: [{ userId: "u2", login: "bob@example.com", displayName: "Bob" }],
+          nextCursor: null,
+        }),
+      "GET /api/v1/incidents": () =>
+        page([
+          incident({ commanderUserId: "u2" }),
+          incident({ id: "i3", number: 3, title: "Other" }),
+        ]),
+    });
+    renderApp("/incidents");
+    expect(await screen.findByRole("columnheader", { name: "Responsible" })).toBeInTheDocument();
+    expect(await screen.findByText("Bob")).toBeInTheDocument();
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+});
+
 describe("incidents list", () => {
   it("lists incidents with the period's figures and loads more", async () => {
     const mock = mockApi({

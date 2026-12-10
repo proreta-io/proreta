@@ -50,6 +50,7 @@ import {
   IncidentStatusBadge,
   SeverityBadge,
   useIncidentFeature,
+  usePeople,
   VisibilityBadge,
 } from "./shared";
 
@@ -75,6 +76,7 @@ function IncidentList() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<IncidentFilter>({});
   const [creating, setCreating] = useState(false);
+  const people = usePeople(projectId ?? null);
 
   const list = useInfiniteQuery({
     queryKey: incidentKeys.list(projectId, filter),
@@ -232,6 +234,7 @@ function IncidentList() {
                 <Th>Incident</Th>
                 <Th className="max-sm:hidden">Severity</Th>
                 <Th>Status</Th>
+                <Th className="max-md:hidden">Responsible</Th>
                 {showProject && <Th className="max-lg:hidden">Project</Th>}
                 <Th numeric className="max-sm:hidden">
                   Started
@@ -277,6 +280,17 @@ function IncidentList() {
                   </Td>
                   <Td>
                     <IncidentStatusBadge status={i.status} />
+                  </Td>
+                  <Td className="text-caption max-md:hidden">
+                    {i.commanderUserId ? (
+                      people.people.length > 0 ? (
+                        people.nameOf(i.commanderUserId)
+                      ) : (
+                        "Assigned"
+                      )
+                    ) : (
+                      <span className="text-subtle-foreground">—</span>
+                    )}
                   </Td>
                   {showProject && (
                     <Td className="text-caption text-muted-foreground max-lg:hidden">
