@@ -13,6 +13,7 @@ import {
   useAuthProvidersQuery,
 } from "../lib/oauth";
 import { useRegistrationEnabled } from "../lib/publicConfig";
+import { rememberStatusReturn } from "../lib/statusReturn";
 
 function loginError(err: unknown): { title?: string; text: string } {
   if (err instanceof ApiError && (err.status === 401 || err.status === 400)) {
@@ -55,6 +56,7 @@ export default function Login() {
   const [error, setError] = useState<{ title?: string; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  rememberStatusReturn(params.get("next"));
   if (auth.session) return <Navigate to={redirectTarget(location.state)} replace />;
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {

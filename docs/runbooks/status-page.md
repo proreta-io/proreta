@@ -2,6 +2,14 @@
 
 A page belongs to a project or to the organization; every project can have its own. Owners and maintainers of the project (or of the organization) configure a project page in the app (**Status page**); it shows only monitors of that project. An organization-level page is configured by organization owners and maintainers only and may show monitors of every project; people who hold only project roles do not see it. Pages created before projects are organization-level. Visitors open `https://<host>/status/<slug>`, served by the `statuspage` process (chart value `statuspage.enabled`).
 
+## Members-only pages
+A maintainer can limit a page to people signed in to Proreta (**Status page → Access**). The page then needs no password, and its internal hosts stay out of sight of everyone outside the project:
+- A visitor without a session is redirected to `/login?next=/status/<slug>` and comes back after signing in (also after an OAuth sign-in).
+- A project page opens for people of that project and for anyone with an organization role (which covers every project). An organization-level page opens for people with an organization role only; people who hold only project roles get a 403, like a signed-in person of another organization.
+- The renderer reads the app's session cookie (`__Host-proreta_session`, or `proreta_session` with `config.cookieSecure: false`) and asks the database through `status_page_member_access`, which answers only `ok`, `forbidden` or `login`. The renderer has no session of its own and no table privileges. Access follows role changes and sign-outs within the page's normal timing (the answer is not cached).
+- Such a page serves no JSON, RSS, badge or embed script, is sent with `Cache-Control: private, no-store` and `noindex`, and cannot have a password or a custom domain: the session cookie exists only on the installation's host, so a custom host would have no way to know who the visitor is. The API answers `422` on `membersOnly` while a password or a domain is set, and on `password` or the domain `host` while the page is members-only; a custom host never serves such a page whatever its rows say.
+- It needs the renderer to be reachable on the same host as the app (the chart's default: one gateway for `/` and `/status/`), because the cookie is host-bound.
+
 ## Enabling it together with the db bootstrap (preferred)
 On an empty or an existing database, set `database.bootstrap.enabled: true` and `statuspage.enabled: true` in one change: the sync waves run the bootstrap (-3, creates `proreta_statuspage` and adds `statuspage_url`) and the migration (-1, grants `status_page_snapshot`) before the renderer starts (0). The bootstrap does not skip while `proreta-db` lacks the status page keys, so provide the admin login for this change; afterwards it may stay on and delete the admin Secret. The two-step order below is equally valid.
 

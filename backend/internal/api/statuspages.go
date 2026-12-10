@@ -86,7 +86,7 @@ func (s *server) UpdateStatusPage(ctx context.Context, req gen.UpdateStatusPageR
 	}
 	b := req.Body
 	p, err := s.pages.Update(ctx, a, req.StatusPageId, statuspages.UpdateInput{
-		Slug: b.Slug, Title: b.Title, Description: b.Description, LogoURL: b.LogoUrl, AccentColor: b.AccentColor, Published: b.Published,
+		Slug: b.Slug, Title: b.Title, Description: b.Description, LogoURL: b.LogoUrl, AccentColor: b.AccentColor, Published: b.Published, MembersOnly: b.MembersOnly,
 	})
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (r previewResponse) VisitPreviewStatusPageResponse(w http.ResponseWriter) e
 
 func (s *server) toStatusPage(p statuspages.Page) gen.StatusPage {
 	return gen.StatusPage{Id: p.ID, ProjectId: p.ProjectID, Slug: p.Slug, Title: p.Title, Description: p.Description, LogoUrl: p.LogoURL, AccentColor: p.AccentColor,
-		Published: p.Published, PasswordProtected: p.PasswordProtected, PublicUrl: s.cfg.PublicURL + "/status/" + p.Slug,
+		Published: p.Published, PasswordProtected: p.PasswordProtected, MembersOnly: p.MembersOnly, PublicUrl: s.cfg.PublicURL + "/status/" + p.Slug,
 		ComponentCount: p.ComponentCount, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 

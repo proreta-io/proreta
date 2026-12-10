@@ -23,6 +23,7 @@ const page = (over: Partial<StatusPage> = {}): StatusPage => ({
   accentColor: null,
   published: false,
   passwordProtected: false,
+  membersOnly: false,
   publicUrl: "https://proreta.example.com/status/acme",
   componentCount: 0,
   createdAt: "2026-11-01T00:00:00Z",
@@ -367,6 +368,31 @@ describe("status page settings", () => {
       expect(await screen.findByLabelText("New password")).toBeInTheDocument();
     },
   );
+
+  it("limits a page to signed-in members and says what that excludes", async () => {
+    let current = page({ published: true });
+    let sent: unknown;
+    mockApi({
+      ...as("maintainer"),
+      "GET /api/v1/status-pages": () => json({ items: [current] }),
+      "GET /api/v1/status-pages/sp/preview": () => json(snapshot()),
+      "GET /api/v1/status-pages/sp/components": () => json({ items: [] }),
+      "GET /api/v1/status-pages/sp/domains": () => json({ items: [] }),
+      "GET /api/v1/monitors": () => json({ items: [] }),
+      "PATCH /api/v1/status-pages/sp": async (r) => {
+        sent = await r.json();
+        current = page({ published: true, membersOnly: true });
+        return json(current);
+      },
+    });
+    renderApp("/status-page");
+    await userEvent.click(await screen.findByLabelText("Only people signed in to Proreta"));
+    expect(await screen.findByText(/A members-only page has no badge/)).toBeInTheDocument();
+    expect(sent).toEqual({ membersOnly: true });
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+    // One note under Password and one under Custom domain.
+    expect(screen.getAllByText(/Not available while the page is limited/)).toHaveLength(2);
+  });
 
   describe("several pages", () => {
     const usage = (limit: number) =>

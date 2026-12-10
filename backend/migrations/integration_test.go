@@ -168,6 +168,8 @@ var definerAllowList = map[string][]string{
 	// snapshots, and the public renderer reads one prepared snapshot by slug, its only privilege.
 	"status_page_published_pages": {"proreta_worker"},
 	"status_page_snapshot":        {"proreta_statuspage"},
+	// Members-only pages: what the holder of a session token may do, answered without saying why.
+	"status_page_member_access": {"proreta_statuspage"},
 	// A freed address stays reserved for its organization for 30 days; the api asks whether it is
 	// held for someone else before the tenant could see the row.
 	"status_page_slug_held": {"proreta_api"},
@@ -201,6 +203,8 @@ var extraPolicies = map[string]struct {
 	"sessions.owner_session_lookup": {cmd: "r", roles: []string{"proreta_owner"}},
 	// auth_login_tenant reads the user's memberships before the tenant is known.
 	"memberships.owner_membership_lookup": {cmd: "r", roles: []string{"proreta_owner"}},
+	// status_page_member_access reads the project members of a page before the tenant is set.
+	"project_members.owner_project_member_lookup": {cmd: "r", roles: []string{"proreta_owner"}},
 	// The cross-tenant claim, rollup and session purge functions.
 	"sessions.owner_session_purge":             {cmd: "d", roles: []string{"proreta_owner"}},
 	"monitors.owner_claim_read":                {cmd: "r", roles: []string{"proreta_owner"}},

@@ -67,9 +67,11 @@ type Page struct {
 	AccentColor       *string
 	Published         bool
 	PasswordProtected bool
-	ComponentCount    int
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// MembersOnly limits the page to signed-in people of its project (or organization).
+	MembersOnly    bool
+	ComponentCount int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // ComponentConfig is a component with its monitor, for the admin (never published).
@@ -197,7 +199,7 @@ func listPages(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Page, erro
 	out := make([]Page, len(rows))
 	for i, r := range rows {
 		out[i] = Page{ID: r.ID, ProjectID: r.ProjectID, Slug: r.Slug, Title: r.Title, Description: r.Description, LogoURL: r.LogoUrl, AccentColor: r.AccentColor,
-			Published: r.Published, PasswordProtected: r.Protected, ComponentCount: int(r.ComponentCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+			Published: r.Published, PasswordProtected: r.Protected, MembersOnly: r.MembersOnly, ComponentCount: int(r.ComponentCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	return out, nil
 }
@@ -328,6 +330,7 @@ type UpdateInput struct {
 	LogoURL     *string
 	AccentColor *string
 	Published   *bool
+	MembersOnly *bool
 }
 
 // Update changes a page and rebuilds (or removes) its snapshot in the same transaction, so a
@@ -348,7 +351,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			return err
 		}
 		next := statuspagesdb.UpdatePageParams{TenantID: a.TenantID, ID: id, Slug: cur.Slug, Title: cur.Title, Description: cur.Description,
-			LogoUrl: cur.LogoUrl, AccentColor: cur.AccentColor, Published: cur.Published}
+			LogoUrl: cur.LogoUrl, AccentColor: cur.AccentColor, Published: cur.Published, MembersOnly: cur.MembersOnly}
 		var changed []string
 		if in.Slug != nil && f.slug != cur.Slug {
 			next.Slug, changed = f.slug, append(changed, "slug")
@@ -367,6 +370,25 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		}
 		if in.Published != nil {
 			next.Published = *in.Published
+		}
+		if in.MembersOnly != nil && *in.MembersOnly != cur.MembersOnly {
+			if *in.MembersOnly {
+				// The session cookie exists only on the installation's host, so a custom domain cannot serve it.
+				n, err := q.CountPageDomains(ctx, statuspagesdb.CountPageDomainsParams{TenantID: a.TenantID, PageID: id})
+				if err != nil {
+					return fmt.Errorf("statuspages: count domains: %w", err)
+				}
+				var verr validation.Error
+				if cur.PasswordHash != nil {
+					verr.Add("membersOnly", "cannot be combined with a password; remove the password first")
+				} else if n > 0 {
+					verr.Add("membersOnly", "cannot be combined with a custom domain; remove the domain first")
+				}
+				if err := verr.Err(); err != nil {
+					return err
+				}
+			}
+			next.MembersOnly, changed = *in.MembersOnly, append(changed, "membersOnly")
 		}
 		if len(changed) == 0 && next.Published == cur.Published {
 			out, err = getPage(ctx, tx, a.TenantID, id)
@@ -431,6 +453,11 @@ func (s *Service) SetPassword(ctx context.Context, a Actor, id uuid.UUID, passwo
 		}
 		if err := a.checkManage(cur.ProjectID); err != nil {
 			return err
+		}
+		if hash != nil && cur.MembersOnly {
+			var verr validation.Error
+			verr.Add("password", "cannot be combined with members-only access; switch it off first")
+			return &verr
 		}
 		if err := q.SetPagePassword(ctx, statuspagesdb.SetPagePasswordParams{TenantID: a.TenantID, ID: id, PasswordHash: hash}); err != nil {
 			return fmt.Errorf("statuspages: set password: %w", err)
