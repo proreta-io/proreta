@@ -6,6 +6,7 @@ import {
   incidentKeys,
   linkIncidentMonitor,
   listIncidentAccess,
+  listSecurityFindings,
   listMonitorsPage,
   listStatusPages,
   publishIncident,
@@ -29,7 +30,12 @@ import {
   Loading,
   Select,
 } from "../../components/ui";
-import { incidentErrorMessage, isAutomatic, parseTags } from "../../lib/incidents";
+import {
+  FINDING_STATUS_LABELS,
+  incidentErrorMessage,
+  isAutomatic,
+  parseTags,
+} from "../../lib/incidents";
 import { canManageStatusPageOf, usePermissions } from "../../lib/permissions";
 import type { IncidentContext } from "./IncidentDetails";
 
@@ -444,6 +450,47 @@ export function AccessPanel({ ctx }: { ctx: IncidentContext }) {
             Add
           </Button>
         </div>
+      )}
+    </Panel>
+  );
+}
+
+/** The findings linked to this incident; they are linked from the finding's own form. */
+export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
+  const { incident: i } = ctx;
+  const can = usePermissions();
+  const findings = useQuery({
+    queryKey: incidentKeys.incidentFindings(i.id),
+    queryFn: () => listSecurityFindings(undefined, undefined, undefined, i.id),
+  });
+  const items = findings.data?.items ?? [];
+  // A person who cannot read the register and sees none has nothing to be told about.
+  if (findings.isError || (findings.data && items.length === 0 && !can.anywhere("security.read"))) {
+    return null;
+  }
+  return (
+    <Panel id="findings-heading" title="Linked findings">
+      {findings.isPending ? (
+        <Loading label="Loading the findings…" />
+      ) : items.length === 0 ? (
+        <EmptyNote>No findings linked.</EmptyNote>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {items.map((f) => (
+            <li key={f.id} className="flex flex-wrap items-baseline gap-x-2">
+              <Badge>{f.severity[0]!.toUpperCase() + f.severity.slice(1)}</Badge>
+              <span className="[overflow-wrap:anywhere]">{f.title}</span>
+              <span className="text-caption text-muted-foreground">
+                {FINDING_STATUS_LABELS[f.status]}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {can.anywhere("security.read") && (
+        <Link to="/security-findings" className="self-start underline">
+          Findings register
+        </Link>
       )}
     </Panel>
   );

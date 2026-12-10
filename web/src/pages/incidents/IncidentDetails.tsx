@@ -53,7 +53,13 @@ import {
 import { usePermissions } from "../../lib/permissions";
 import { useNow } from "../../lib/useNow";
 import IncidentFollowups from "./IncidentFollowups";
-import { AccessPanel, MonitorsPanel, PublishPanel, TagsPanel } from "./IncidentPanels";
+import {
+  AccessPanel,
+  FindingsPanel,
+  MonitorsPanel,
+  PublishPanel,
+  TagsPanel,
+} from "./IncidentPanels";
 import IncidentTimeline from "./IncidentTimeline";
 import PostmortemPanel from "./PostmortemPanel";
 import SecurityPanel from "./SecurityPanel";
@@ -643,6 +649,7 @@ function Overview({ ctx }: { ctx: IncidentContext }) {
       <aside className="flex min-w-0 flex-col gap-8">
         <MonitorsPanel ctx={ctx} />
         <TagsPanel ctx={ctx} />
+        <FindingsPanel ctx={ctx} />
         <PublishPanel ctx={ctx} />
         {i.visibility === "restricted" && ctx.canManage && <AccessPanel ctx={ctx} />}
       </aside>

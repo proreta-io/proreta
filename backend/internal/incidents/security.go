@@ -394,9 +394,10 @@ func (m *Manager) checkFindingIncident(ctx context.Context, q *incidentsdb.Queri
 
 // FindingFilter narrows the findings list.
 type FindingFilter struct {
-	ProjectID *uuid.UUID
-	Status    string
-	Page      pagecursor.Page
+	ProjectID  *uuid.UUID
+	IncidentID *uuid.UUID
+	Status     string
+	Page       pagecursor.Page
 }
 
 // ListFindings returns the findings the actor may read, newest first.
@@ -405,12 +406,18 @@ func (m *Manager) ListFindings(ctx context.Context, a Actor, f FindingFilter) ([
 	size := pageSize(f.Page)
 	p := incidentsdb.ListFindingsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), SecurityAll: sec.All,
 		SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, ProjectID: f.ProjectID,
-		Status: nonEmpty(f.Status), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
+		IncidentID: f.IncidentID, Status: nonEmpty(f.Status), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
 	if f.Page.After != nil {
 		p.AfterAt, p.AfterID = &f.Page.After.At, &f.Page.After.ID
 	}
 	var out []Finding
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		if f.IncidentID != nil {
+			// An incident the actor cannot see is 404, so the filter cannot probe for its links.
+			if _, err := m.load(ctx, q, a, *f.IncidentID, false); err != nil {
+				return err
+			}
+		}
 		rows, err := q.ListFindings(ctx, p)
 		if err != nil {
 			return fmt.Errorf("incidents: findings: %w", err)

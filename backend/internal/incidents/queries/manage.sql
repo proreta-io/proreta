@@ -263,6 +263,7 @@ WHERE f.tenant_id = @tenant_id
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))))
   AND (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id)::uuid)
   AND (sqlc.narg(status)::text IS NULL OR f.status = sqlc.narg(status)::text)
+  AND (sqlc.narg(incident_id)::uuid IS NULL OR f.incident_id = sqlc.narg(incident_id)::uuid)
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (f.created_at, f.id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::uuid))
 ORDER BY f.created_at DESC, f.id DESC
 LIMIT @max_rows::int;

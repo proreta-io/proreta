@@ -201,6 +201,36 @@ func TestIntegrationFindingHidesRestrictedLink(t *testing.T) {
 	}
 }
 
+// The register can be narrowed to one incident's findings, and an incident the actor cannot see
+// answers 404 instead of revealing which findings link to it.
+func TestIntegrationFindingsFilterByIncident(t *testing.T) {
+	f := newMgr(t, "incfindingfilter")
+	open := f.create(f.member, incidents.CreateInput{})
+	sec := f.create(f.member, incidents.CreateInput{Source: incidents.SourceSecurity})
+	mk := func(title string, inc *uuid.UUID) incidents.Finding {
+		x, err := f.m.CreateFinding(f.ctx, f.actor(f.owner), incidents.FindingInput{ProjectID: f.project, Title: title, Severity: "high", IncidentID: inc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	a, b := mk("A", &open.ID), mk("B", &sec.ID)
+	mk("C", nil)
+	only := func(who uuid.UUID, id uuid.UUID, want ...incidents.Finding) {
+		t.Helper()
+		list, _, err := f.m.ListFindings(f.ctx, f.actor(who), incidents.FindingFilter{IncidentID: &id})
+		if err != nil || len(list) != len(want) || (len(want) == 1 && list[0].ID != want[0].ID) {
+			t.Fatalf("filter %s: %+v %v", id, list, err)
+		}
+	}
+	only(f.owner, open.ID, a)
+	only(f.owner, sec.ID, b)
+	only(f.maintainer, open.ID, a)
+	if _, _, err := f.m.ListFindings(f.ctx, f.actor(f.maintainer), incidents.FindingFilter{IncidentID: &sec.ID}); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("hidden incident filter: %v", err)
+	}
+}
+
 // A restricted incident never reaches a status page: publishing it is refused, one that became
 // restricted after it was published leaves the page, and unpublishing it still works.
 func TestIntegrationRestrictedNeverOnStatusPage(t *testing.T) {

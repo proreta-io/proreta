@@ -1018,6 +1018,8 @@ export const incidentKeys = {
   findings: (projectId: string | undefined, status: string) =>
     ["security-findings", projectId ?? "all", status] as const,
   findingsAll: ["security-findings"] as const,
+  // Under findingsAll, so a saved finding refreshes the incident's list too.
+  incidentFindings: (id: string) => ["security-findings", "incident", id] as const,
 };
 
 const incidentQuery = (filter: IncidentFilter, cursor?: string) => ({
@@ -1212,6 +1214,7 @@ export const listSecurityFindings = (
   projectId: string | undefined,
   status: SecurityFindingStatus | undefined,
   cursor?: string,
+  incidentId?: string,
 ) =>
   unwrap(
     client.GET("/api/v1/security-findings", {
@@ -1219,6 +1222,7 @@ export const listSecurityFindings = (
         query: {
           ...(projectId ? { projectId } : {}),
           ...(status ? { status } : {}),
+          ...(incidentId ? { incidentId } : {}),
           ...(cursor ? { cursor } : {}),
         },
       },

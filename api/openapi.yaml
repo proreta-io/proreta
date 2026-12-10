@@ -6221,10 +6221,18 @@ paths:
       description: |
         The findings the caller may read, newest first: those of the projects where it holds
         `security.read` (`maintainer` and up), those it reported, and those linked to an incident it
-        may see. `projectId` and `status` narrow the list. Paged like `listIncidents`.
+        may see. `projectId`, `incidentId` (404 when the caller cannot see that incident) and `status`
+        narrow the list. Paged like `listIncidents`.
       tags: [incidents]
       parameters:
         - $ref: "#/components/parameters/ProjectFilter"
+        - name: incidentId
+          in: query
+          required: false
+          description: Only findings linked to this incident
+          schema:
+            type: string
+            format: uuid
         - name: status
           in: query
           required: false

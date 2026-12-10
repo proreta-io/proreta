@@ -540,7 +540,7 @@ func (s *server) ListSecurityFindings(ctx context.Context, req gen.ListSecurityF
 	if err != nil {
 		return nil, err
 	}
-	f := incidents.FindingFilter{ProjectID: p.ProjectId, Page: page}
+	f := incidents.FindingFilter{ProjectID: p.ProjectId, IncidentID: p.IncidentId, Page: page}
 	if p.Status != nil {
 		f.Status = string(*p.Status)
 	}

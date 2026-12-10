@@ -3491,7 +3491,8 @@ export interface paths {
      * The security findings register
      * @description The findings the caller may read, newest first: those of the projects where it holds
      *     `security.read` (`maintainer` and up), those it reported, and those linked to an incident it
-     *     may see. `projectId` and `status` narrow the list. Paged like `listIncidents`.
+     *     may see. `projectId`, `incidentId` (404 when the caller cannot see that incident) and `status`
+     *     narrow the list. Paged like `listIncidents`.
      */
     get: operations["listSecurityFindings"];
     put?: never;
@@ -11459,6 +11460,8 @@ export interface operations {
       query?: {
         /** @description Only this project; 404 when the caller does not see it */
         projectId?: components["parameters"]["ProjectFilter"];
+        /** @description Only findings linked to this incident */
+        incidentId?: string;
         /** @description Only findings in this state */
         status?: components["schemas"]["SecurityFindingStatus"];
         /** @description Page size of a cursor-paged incident list */

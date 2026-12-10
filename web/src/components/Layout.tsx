@@ -41,6 +41,11 @@ export default function Layout({ children }: { children?: ReactNode }) {
           Incidents
         </NavLink>
       )}
+      {incidents && can.anywhere("security.read") && (
+        <NavLink to="/security-findings" className={navClass}>
+          Security findings
+        </NavLink>
+      )}
       {can.anywhere("statuspage.read") && (
         <NavLink to="/status-page" className={navClass}>
           Status pages

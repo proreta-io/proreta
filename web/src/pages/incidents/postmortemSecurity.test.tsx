@@ -223,6 +223,31 @@ describe("security findings register", () => {
       json({ items: [incident({ source: "security" })], nextCursor: null }),
   });
 
+  it("has a Security findings menu entry and shows an incident's linked findings", async () => {
+    const urls: string[] = [];
+    mockApi({
+      ...register(),
+      ...routes(),
+      "GET /api/v1/security-findings": (req) => {
+        urls.push(req.url);
+        return json({
+          items: [finding({ title: "Leaked key", incidentId: "i1" })],
+          nextCursor: null,
+        });
+      },
+    });
+    renderApp("/incidents/i1");
+    const panel = (await screen.findByRole("heading", { name: "Linked findings" })).closest(
+      "section",
+    )!;
+    expect(await within(panel).findByText("Leaked key")).toBeInTheDocument();
+    expect(new URL(urls[0]!).searchParams.get("incidentId")).toBe("i1");
+    expect(screen.getAllByRole("link", { name: "Security findings" })[0]).toHaveAttribute(
+      "href",
+      "/security-findings",
+    );
+  });
+
   it("lists findings with their severity, CVSS reference and linked incident", async () => {
     mockApi(register());
     renderApp("/security-findings");

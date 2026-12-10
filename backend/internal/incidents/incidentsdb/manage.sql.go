@@ -1055,9 +1055,10 @@ WHERE f.tenant_id = $1
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $6::uuid))))
   AND ($8::uuid IS NULL OR f.project_id = $8::uuid)
   AND ($9::text IS NULL OR f.status = $9::text)
-  AND ($10::timestamptz IS NULL OR (f.created_at, f.id) < ($10::timestamptz, $11::uuid))
+  AND ($10::uuid IS NULL OR f.incident_id = $10::uuid)
+  AND ($11::timestamptz IS NULL OR (f.created_at, f.id) < ($11::timestamptz, $12::uuid))
 ORDER BY f.created_at DESC, f.id DESC
-LIMIT $12::int
+LIMIT $13::int
 `
 
 type ListFindingsParams struct {
@@ -1070,6 +1071,7 @@ type ListFindingsParams struct {
 	OrgOwner           bool
 	ProjectID          *uuid.UUID
 	Status             *string
+	IncidentID         *uuid.UUID
 	AfterAt            *time.Time
 	AfterID            *uuid.UUID
 	MaxRows            int32
@@ -1108,6 +1110,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 		arg.OrgOwner,
 		arg.ProjectID,
 		arg.Status,
+		arg.IncidentID,
 		arg.AfterAt,
 		arg.AfterID,
 		arg.MaxRows,
