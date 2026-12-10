@@ -328,8 +328,8 @@ function FindingForm({
   };
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
-    queryKey: [...incidentKeys.list(values.project, { source: "security" }), "picker"],
-    queryFn: () => listManagedIncidents(values.project, { source: "security" }),
+    queryKey: [...incidentKeys.list(values.project, {}), "picker"],
+    queryFn: () => listManagedIncidents(values.project, {}),
     enabled: !!values.project,
     select: (d) => d.items.filter((i) => i.number !== null),
   });
