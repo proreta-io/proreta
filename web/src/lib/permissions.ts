@@ -27,9 +27,9 @@ export interface Permissions {
   /** Held through the organization role or in at least one project. */
   anywhere: (permission: string) => boolean;
   /**
-   * Held for the organization's own incidents (no project): through the organization role or the
-   * incident access. Reading also follows any project role; managing (publishing, the access
-   * list) is the organization role alone.
+   * Held for every organization incident (no project): through the organization role or the
+   * incident access; managing (publishing, the access list) is the organization role alone. A
+   * project role reads only the organization incidents that list its project (decided by the server).
    */
   orgIncident: (permission: string) => boolean;
   /**
@@ -83,9 +83,7 @@ export function permissionsFrom(info: PermissionsInfo | undefined): Permissions 
       org.has(permission) || (byId.get(projectId)?.has(permission) ?? false),
     anywhere,
     orgIncident: (permission) =>
-      permission === "incident.read" || permission === "postmortem.read"
-        ? anywhereIncident(permission)
-        : org.has(permission) || (permission !== "incident.manage" && byAccess(permission)),
+      org.has(permission) || (permission !== "incident.manage" && byAccess(permission)),
     orgSecurity: (permission) => org.has(permission) || bySecurity(permission),
     projectsWith,
     projects,

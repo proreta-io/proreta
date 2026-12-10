@@ -592,6 +592,27 @@ func (q *Queries) GrantAccess(ctx context.Context, arg GrantAccessParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const incidentListsProjects = `-- name: IncidentListsProjects :one
+SELECT (EXISTS (SELECT 1 FROM incident_projects AS ip
+                WHERE ip.tenant_id = $1 AND ip.incident_id = $2 AND ip.project_id = ANY($3::uuid[]))
+     OR EXISTS (SELECT 1 FROM incident_monitors AS im JOIN monitors AS mm ON mm.tenant_id = im.tenant_id AND mm.id = im.monitor_id
+                WHERE im.tenant_id = $1 AND im.incident_id = $2 AND mm.project_id = ANY($3::uuid[])))::boolean
+`
+
+type IncidentListsProjectsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+	ProjectIds []uuid.UUID
+}
+
+// Whether an organization incident lists one of the projects, directly or through a linked monitor.
+func (q *Queries) IncidentListsProjects(ctx context.Context, arg IncidentListsProjectsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, incidentListsProjects, arg.TenantID, arg.IncidentID, arg.ProjectIds)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const incidentRecurrence = `-- name: IncidentRecurrence :many
 SELECT im.monitor_id, count(*)::int AS incidents
 FROM incident_monitors AS im
@@ -661,7 +682,7 @@ WITH v AS (
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
     WHERE i.tenant_id = $1
-      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND $4::boolean) OR (i.source = 'security' AND $5::boolean))))
+      AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND ($4::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY($3::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY($3::uuid[])))) OR (i.source = 'security' AND $5::boolean))))
       AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
       AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid)
@@ -1496,7 +1517,7 @@ SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS p
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = $1
-  AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND $4::boolean) OR (i.source = 'security' AND $5::boolean))))
+  AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND ($4::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY($3::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY($3::uuid[])))) OR (i.source = 'security' AND $5::boolean))))
   AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
   AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid

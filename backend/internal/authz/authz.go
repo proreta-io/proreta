@@ -106,6 +106,12 @@ func (a Actor) HoldsOrgSecurity(p Permission) bool {
 	return a.Holds(p) || securityAccessGrants(a.SecurityAccess, p)
 }
 
+// HoldsOrgWide reports whether the actor holds p for every organization incident: through the
+// organization role or the incident access, not through a project role.
+func (a Actor) HoldsOrgWide(p Permission) bool {
+	return a.Holds(p) || incidentAccessGrants(a.IncidentAccess, p)
+}
+
 // HoldsAnywhereIncident is HoldsAnywhere without the security access: whether the actor holds p
 // for ordinary incidents, in the organization or in at least one project.
 func (a Actor) HoldsAnywhereIncident(p Permission) bool {

@@ -34,9 +34,9 @@ describe("incident access", () => {
     expect(work.anywhere("security.read")).toBe(false);
   });
 
-  it("lets a project-only person read organization incidents through their project role", () => {
+  it("gives a project-only person no blanket right to organization incidents", () => {
     const can = permissionsFrom(permissionsBody(null, [beta]));
-    expect(can.orgIncident("incident.read")).toBe(true);
+    expect(can.orgIncident("incident.read")).toBe(false);
     expect(can.orgIncident("incident.update")).toBe(false);
   });
 });

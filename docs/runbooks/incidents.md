@@ -76,8 +76,8 @@ A failure that spans teams (a shared database, a network outage) belongs to the 
 
 | | Who |
 |---|---|
-| Read | Anyone who may read incidents in at least one project (any role, including project-only people), and anyone with the incident access `read` or `work` |
-| Open, change status, post updates, set the commander, tag, archive | An organization `member`, `maintainer` or `owner`, and anyone with the incident access `work`. A project-only person reads but does not change it |
+| Read | Every organization role that reads incidents, and anyone with the incident access `read` or `work`. A person with only a project role reads just the organization incidents that list their project (affected projects) or link one of its monitors |
+| Open, change status, post updates, set the commander, tag, archive | An organization `member`, `maintainer` or `owner`, and anyone with the incident access `work`. A project-only person never changes it |
 | Publish on a status page, edit the access list, change visibility | An organization `maintainer` or `owner`; an organization-level status page only |
 
 ### Affected projects

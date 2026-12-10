@@ -64,8 +64,9 @@ func TestIntegrationOrganizationIncidents(t *testing.T) {
 		}
 	}
 
-	// Who reads it: everyone who reads incidents somewhere, and the access read/work.
-	for name, a := range map[string]incidents.Actor{"viewer": f.actor(f.viewer), "project-only": f.actor(f.projectOnly), "read": qaRead, "work": qaWork} {
+	// Who reads it: the organization roles and the access read/work; a project role only reads
+	// those that list its project.
+	for name, a := range map[string]incidents.Actor{"viewer": f.actor(f.viewer), "read": qaRead, "work": qaWork} {
 		got, err := f.m.Get(f.ctx, a, first.ID)
 		if err != nil || got.ID != first.ID {
 			t.Fatalf("%s get: %v", name, err)
@@ -77,6 +78,12 @@ func TestIntegrationOrganizationIncidents(t *testing.T) {
 	}
 	if _, err := f.m.Get(f.ctx, stranger, first.ID); err == nil {
 		t.Fatal("a person with no role and no access read it")
+	}
+	if _, err := f.m.Get(f.ctx, f.actor(f.projectOnly), first.ID); err == nil {
+		t.Fatal("a project-only person read an organization incident that does not list its project")
+	}
+	if list, _, err := f.m.List(f.ctx, f.actor(f.projectOnly), incidents.ListFilter{Organization: true}); err != nil || len(list) != 0 {
+		t.Fatalf("project-only list = %d, %v", len(list), err)
 	}
 	// A project list shows it only once one of its monitors is linked.
 	inProject := func(a incidents.Actor) int {
@@ -100,6 +107,12 @@ func TestIntegrationOrganizationIncidents(t *testing.T) {
 	}
 	if n := inProject(f.actor(f.projectOnly)); n != 1 {
 		t.Fatalf("project list shows %d linked organization incidents", n)
+	}
+	if got, err := f.m.Get(f.ctx, f.actor(f.projectOnly), first.ID); err != nil || got.ID != first.ID {
+		t.Fatalf("project-only get of a listed incident: %v", err)
+	}
+	if list, _, err := f.m.List(f.ctx, f.actor(f.projectOnly), incidents.ListFilter{Organization: true}); err != nil || len(list) != 1 {
+		t.Fatalf("project-only list = %d, %v", len(list), err)
 	}
 
 	// Who changes it: the same people who open it.

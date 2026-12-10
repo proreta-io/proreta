@@ -121,7 +121,8 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 		}
 		return a.Access.HoldsOrgSecurity(p)
 	case p == "incident.read" || p == "postmortem.read":
-		return a.Access.HoldsAnywhereIncident(p)
+		// A project role reads only the organization incidents that list its project.
+		return a.Access.HoldsOrgWide(p) || in.listed
 	case p == "incident.manage" || p == "postmortem.publish":
 		return a.Access.Holds(p)
 	}
@@ -129,7 +130,7 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 }
 
 // orgIncidents reports whether the actor may read organization incidents.
-func (a Actor) orgIncidents() bool { return a.Access.HoldsAnywhereIncident("incident.read") }
+func (a Actor) orgIncidents() bool { return a.Access.HoldsOrgWide("incident.read") }
 
 // orgSecurity reports whether the actor may read organization security findings and incidents,
 // all of them whatever their visibility: an owner or maintainer, or a person with security access.
@@ -189,6 +190,8 @@ type Incident struct {
 	// PageImpacts is what the incident does to the components and bars of each page it is on.
 	PageImpacts map[uuid.UUID]string
 	Tags        []string
+	// listed: an organization incident lists a project the actor reads incidents in (set by load).
+	listed bool
 }
 
 // Automatic reports whether checks opened the incident.
@@ -249,6 +252,13 @@ func (m *Manager) load(ctx context.Context, q *incidentsdb.Queries, a Actor, id 
 		return Incident{}, fmt.Errorf("incidents: get: %w", err)
 	}
 	in := fromRow(r)
+	if in.Organization() && !in.OrgSecurity() && !a.Access.HoldsOrgWide("incident.read") {
+		if ids := a.Access.ScopeFor("incident.read").IDs; len(ids) > 0 {
+			if in.listed, err = q.IncidentListsProjects(ctx, incidentsdb.IncidentListsProjectsParams{TenantID: a.TenantID, IncidentID: id, ProjectIds: ids}); err != nil {
+				return Incident{}, fmt.Errorf("incidents: listed: %w", err)
+			}
+		}
+	}
 	if !visible(a, in, r.HasAccess) {
 		return Incident{}, ErrNotFound
 	}
