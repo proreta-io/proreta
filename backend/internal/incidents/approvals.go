@@ -262,6 +262,34 @@ func (m *Manager) SetIncidentTemplate(ctx context.Context, a Actor, body string)
 	})
 }
 
+// ReopenWindow is how many minutes after a recovery a new failure reopens the monitor's incident.
+func (m *Manager) ReopenWindow(ctx context.Context, a Actor) (int, error) {
+	var minutes int32
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
+		v, err := q.GetReopenWindow(ctx, a.TenantID)
+		minutes = v
+		return err
+	})
+	return int(minutes), err
+}
+
+// SetReopenWindow stores the window; 0 turns reopening off.
+func (m *Manager) SetReopenWindow(ctx context.Context, a Actor, minutes int) error {
+	if minutes < 0 || minutes > 1440 {
+		verr := &validation.Error{}
+		verr.Add("minutes", "must be between 0 and 1440")
+		return verr
+	}
+	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		user := a.UserID
+		if err := q.SetReopenWindow(ctx, incidentsdb.SetReopenWindowParams{TenantID: a.TenantID, Minutes: int16(minutes), //nolint:gosec // 0..1440 checked above
+			UpdatedBy: &user}); err != nil {
+			return fmt.Errorf("incidents: set reopen window: %w", err)
+		}
+		return m.audit(ctx, tx, a, "incident.reopen_window_updated", "organization", a.TenantID, map[string]any{"minutes": minutes})
+	})
+}
+
 // FindingTemplateText returns the text a new finding's description starts from: the organization's own, or the built-in one.
 func (m *Manager) FindingTemplateText(ctx context.Context, a Actor) (string, bool, error) {
 	body, custom := FindingTemplate, false

@@ -26,6 +26,10 @@ export const placeholders: { name: string; help: string }[] = [
   { name: "tls.expiresAt", help: "TLS expiry events only" },
   { name: "tls.daysLeft", help: "TLS expiry events only" },
   { name: "late", help: "true when the result was replayed late, else false" },
+  {
+    name: "reopened",
+    help: "true when the failure reopened an incident that recovered a moment ago",
+  },
   { name: "observedAt", help: "RFC 3339, UTC; when Proreta received a late result" },
   { name: "link", help: "The monitor in the dashboard" },
 ];

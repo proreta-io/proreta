@@ -19,7 +19,7 @@ incident_followups kind=r owner=proreta_owner rls=true force=true acl=proreta_ap
 incident_monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
 incident_org_counters kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-incident_settings kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+incident_settings kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 incident_status_pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_tags kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incidents kind=r owner=proreta_owner rls=true force=true acl=proreta_api=rw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=arw/proreta_owner
@@ -196,6 +196,7 @@ incident_settings.3 updated_by uuid
 incident_settings.4 updated_at timestamp with time zone not null default now()
 incident_settings.5 incident_template text
 incident_settings.6 finding_template text
+incident_settings.7 reopen_window_minutes smallint not null default 10
 incident_status_pages.1 tenant_id uuid not null
 incident_status_pages.2 incident_id uuid not null
 incident_status_pages.3 status_page_id uuid not null
@@ -641,7 +642,7 @@ incident_events incident_events_audience_check CHECK ((audience = ANY (ARRAY['in
 incident_events incident_events_body_check CHECK ((char_length(body) <= 20000))
 incident_events incident_events_data_check CHECK (((jsonb_typeof(data) = 'object'::text) AND (pg_column_size(data) <= 8192)))
 incident_events incident_events_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
-incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text])))
+incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text, 'reopened'::text])))
 incident_events incident_events_pkey PRIMARY KEY (id)
 incident_events incident_events_redacted_by_fkey FOREIGN KEY (redacted_by) REFERENCES users(id)
 incident_events incident_events_redacted_check CHECK (((redacted_at IS NULL) OR ((body = ''::text) AND (data = '{}'::jsonb))))
@@ -671,6 +672,7 @@ incident_projects incident_projects_project_fkey FOREIGN KEY (tenant_id, project
 incident_settings incident_settings_finding_template_check CHECK (((char_length(finding_template) >= 1) AND (char_length(finding_template) <= 20000)))
 incident_settings incident_settings_incident_template_check CHECK (((char_length(incident_template) >= 1) AND (char_length(incident_template) <= 20000)))
 incident_settings incident_settings_pkey PRIMARY KEY (tenant_id)
+incident_settings incident_settings_reopen_window_check CHECK (((reopen_window_minutes >= 0) AND (reopen_window_minutes <= 1440)))
 incident_settings incident_settings_template_check CHECK (((char_length(postmortem_template) >= 1) AND (char_length(postmortem_template) <= 20000)))
 incident_settings incident_settings_tenant_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 incident_settings incident_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id)

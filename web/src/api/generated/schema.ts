@@ -3535,6 +3535,33 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incident-reopen-window": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * How long after a recovery a new failure reopens the incident
+     * @description Minutes; `0` means a new failure always opens a new incident. 10 until the organization sets it.
+     */
+    get: operations["getIncidentReopenWindow"];
+    /**
+     * Set the reopen window of the organization
+     * @description When a monitor recovers and fails again within `minutes`, its automatic incident is reopened
+     *     and the channels get a new "down" message, instead of a new incident being opened. A person
+     *     closing an incident, a pause or a delete never reopens it (`incident.settings`: owner and
+     *     maintainer). 0 to 1440, 422 otherwise.
+     */
+    put: operations["setIncidentReopenWindow"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finding-template": {
     parameters: {
       query?: never;
@@ -6209,6 +6236,9 @@ export interface components {
       bodyMd: string;
       /** @description true when the organization replaced the built-in template */
       custom: boolean;
+    };
+    IncidentReopenWindow: {
+      minutes: number;
     };
     IncidentTemplate: {
       bodyMd: string;
@@ -12196,6 +12226,61 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["IncidentTemplate"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getIncidentReopenWindow: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The window */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentReopenWindow"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setIncidentReopenWindow: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentReopenWindow"];
+      };
+    };
+    responses: {
+      /** @description The window now in use */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IncidentReopenWindow"];
         };
       };
       400: components["responses"]["BadRequest"];

@@ -13,6 +13,7 @@ const base = (role: "owner" | "member") => ({
   "GET /api/v1/channels": () => json({ items: [] }),
   "GET /api/v1/status-pages": () => json({ items: [] }),
   "GET /api/v1/finding-template": () => json({ bodyMd: "# F", custom: false }),
+  "GET /api/v1/incident-reopen-window": () => json({ minutes: 10 }),
   "GET /api/v1/incident-template": () => json({ bodyMd: "# Built-in", custom: false }),
   "GET /api/v1/usage": () => json({ plan: "free", limits: {}, usage: {} }),
 });
@@ -54,6 +55,26 @@ describe("template settings", () => {
     expect(await screen.findByLabelText("Incident template (Markdown)")).toHaveValue(
       "Severity\n\n* SEV1",
     );
+  });
+
+  it("saves the reopen window", async () => {
+    const mock = mockApi({
+      ...base("owner"),
+      "PUT /api/v1/incident-reopen-window": () => json({ minutes: 30 }),
+    });
+    renderApp("/settings");
+    const box = await screen.findByLabelText("Reopen window (minutes)");
+    expect(box).toHaveValue("10");
+    await userEvent.clear(box);
+    await userEvent.type(box, "30");
+    await userEvent.click(screen.getByRole("button", { name: "Save reopen window" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect((await sent(mock, "PUT", "/api/v1/incident-reopen-window"))[0]!.body).toEqual({
+      minutes: 30,
+    });
+    await userEvent.clear(box);
+    await userEvent.type(box, "2000");
+    expect(screen.getByRole("button", { name: "Save reopen window" })).toBeDisabled();
   });
 
   it("is not offered to a member", async () => {

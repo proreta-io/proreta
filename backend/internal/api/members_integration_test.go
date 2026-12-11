@@ -172,6 +172,8 @@ var roleCalls = map[string]struct {
 	"requestIncidentApproval":    {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/approvals", `{"kind":"incident"}`},
 	"decideIncidentApproval":     {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/approvals/{domainId}/decision", `{"decision":"approved"}`},
 	"getIncidentTemplate":        {authz.Viewer, http.MethodGet, "/api/v1/incident-template", ""},
+	"getIncidentReopenWindow":    {authz.Viewer, http.MethodGet, "/api/v1/incident-reopen-window", ""},
+	"setIncidentReopenWindow":    {authz.Maintainer, http.MethodPut, "/api/v1/incident-reopen-window", `{"minutes":15}`},
 	"getFindingTemplate":         {authz.Maintainer, http.MethodGet, "/api/v1/finding-template", ""},
 	"setFindingTemplate":         {authz.Maintainer, http.MethodPut, "/api/v1/finding-template", `{"bodyMd":"# Mine"}`},
 	"setIncidentTemplate":        {authz.Maintainer, http.MethodPut, "/api/v1/incident-template", `{"bodyMd":"# Mine"}`},
@@ -251,7 +253,7 @@ func TestIntegrationRoleMatrix(t *testing.T) {
 	// createInvitation is here because the request of the matrix is an organization invitation; a
 	// project invitation follows the project role (see TestIntegrationProjectInvitationPermissions).
 	orgScoped := map[string]bool{}
-	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "setPostmortemTemplate", "setIncidentTemplate", "setFindingTemplate", "createOrganizationIncident", "removeMember", "createInvitation",
+	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "setPostmortemTemplate", "setIncidentTemplate", "setIncidentReopenWindow", "setFindingTemplate", "createOrganizationIncident", "removeMember", "createInvitation",
 		"getUsage", "createProject", "deleteOrganization", "createSpecula", "updateSpecula", "revokeSpecula", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
 		// The request of the matrix names no project, which makes the page organization-level.
 		"createStatusPage"} {

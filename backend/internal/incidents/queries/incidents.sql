@@ -27,6 +27,27 @@ UPDATE monitor_state
 SET current_incident_id = NULL
 WHERE tenant_id = @tenant_id AND monitor_id = @monitor_id;
 
+-- name: GetReopenWindow :one
+-- Minutes after a recovery during which a new failure reopens the incident; 10 without settings.
+SELECT COALESCE((SELECT reopen_window_minutes FROM incident_settings WHERE tenant_id = @tenant_id), 10)::int;
+
+-- name: FindReopenable :one
+-- The monitor's incident that recovered by itself after @since and was not archived. A pause, a
+-- delete or a person closing it never reopens.
+SELECT id, started_at
+FROM incidents
+WHERE tenant_id = @tenant_id AND monitor_id = @monitor_id AND resolve_reason = 'recovered'
+  AND archived_at IS NULL AND resolved_at > @since
+ORDER BY resolved_at DESC
+LIMIT 1
+FOR UPDATE;
+
+-- name: ReopenIncident :exec
+-- status is set here because incidents_sync only moves it to resolved.
+UPDATE incidents
+SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open'
+WHERE tenant_id = @tenant_id AND id = @id AND resolved_at IS NOT NULL;
+
 -- name: InsertIncident :exec
 -- monitor_id carries the partial unique index that allows one open incident per monitor.
 INSERT INTO incidents (id, tenant_id, monitor_id, started_at, reason, opened_late)

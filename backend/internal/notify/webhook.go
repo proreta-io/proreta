@@ -117,6 +117,7 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 		return nil, ErrBadPayload
 	}
 	v["late"] = strconv.FormatBool(p.Late)
+	v["reopened"] = strconv.FormatBool(p.Reopened)
 	if p.ObservedAt != nil {
 		v["observedAt"] = p.ObservedAt.UTC().Format(time.RFC3339)
 	}
