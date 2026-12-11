@@ -415,7 +415,7 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
     case "followup_added":
       return "Added a follow-up";
     case "followup_changed":
-      return "Changed a follow-up";
+      return d.removed === true ? `Follow-up removed: ${e.body}` : "Changed a follow-up";
     case "deadline_added":
       return "Recorded a deadline";
     case "deadline_done":

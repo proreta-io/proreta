@@ -1257,6 +1257,13 @@ export const updateIncidentFollowup = (
     }),
   );
 
+export const deleteIncidentFollowup = (incidentId: string, followupId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/incidents/{incidentId}/followups/{followupId}", {
+      params: { path: { incidentId, followupId } },
+    }),
+  );
+
 export const listFindingFollowups = (findingId: string) =>
   unwrap(
     client.GET("/api/v1/security-findings/{findingId}/followups", {
@@ -1281,6 +1288,13 @@ export const updateFindingFollowup = (
     client.PATCH("/api/v1/security-findings/{findingId}/followups/{followupId}", {
       params: { path: { findingId, followupId } },
       body,
+    }),
+  );
+
+export const deleteFindingFollowup = (findingId: string, followupId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/security-findings/{findingId}/followups/{followupId}", {
+      params: { path: { findingId, followupId } },
     }),
   );
 

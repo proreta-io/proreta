@@ -627,6 +627,27 @@ describe("security findings register", () => {
     });
   });
 
+  it("deletes a follow-up of a finding after a confirmation", async () => {
+    let items = [followup({ id: "f9", incidentId: null, findingId: "sf1", title: "Patch it" })];
+    const mock = mockApi({
+      ...register(),
+      "GET /api/v1/security-findings/sf1": () => json(finding()),
+      "GET /api/v1/security-findings/sf1/followups": () => json({ items }),
+      "DELETE /api/v1/security-findings/sf1/followups/f9": () => {
+        items = [];
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderApp("/security-findings/sf1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Patch it" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this follow-up?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("No follow-ups.")).toBeInTheDocument();
+    expect(await sent(mock, "DELETE", "/api/v1/security-findings/sf1/followups/f9")).toHaveLength(
+      1,
+    );
+  });
+
   it("opens a finding in full and edits it from there", async () => {
     const mock = mockApi({
       ...register(),

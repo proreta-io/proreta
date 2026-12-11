@@ -111,6 +111,8 @@ function Entry({
     e.kind === "status_changed" && typeof e.data.effectiveAt === "string"
       ? e.data.effectiveAt
       : null;
+  // The body of a removal is the title, which the summary already shows.
+  const removedFollowup = e.kind === "followup_changed" && e.data.removed === true;
   const who = e.actorLabel || (e.actorUserId ? ctx.nameOf(e.actorUserId) : "Proreta");
   return (
     <li className="relative flex flex-col gap-1 py-2.5 pl-4">
@@ -145,6 +147,7 @@ function Entry({
         </p>
       ) : (
         e.body &&
+        !removedFollowup &&
         (e.audience === "public" ? (
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.body}</p>
         ) : (

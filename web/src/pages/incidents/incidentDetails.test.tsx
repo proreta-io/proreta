@@ -689,3 +689,80 @@ describe("deleting an incident", () => {
     expect(screen.queryByRole("button", { name: "Delete incident" })).not.toBeInTheDocument();
   });
 });
+
+describe("deleting a follow-up", () => {
+  it("deletes one after a confirmation and refreshes the list", async () => {
+    let items = [followup(), followup({ id: "f2", title: "Load test" })];
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1/followups": () => json({ items }),
+      "DELETE /api/v1/incidents/i1/followups/f2": () => {
+        items = [items[0]!];
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Load test" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this follow-up?" });
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1/followups/f2")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("Load test")).not.toBeInTheDocument());
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1/followups/f2")).toHaveLength(1);
+  });
+
+  it("shows the server's refusal", async () => {
+    mockApi({
+      ...detail(),
+      "DELETE /api/v1/incidents/i1/followups/f1": () =>
+        problem(403, "Forbidden", { detail: "Only its author may delete it." }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Alert on the p95" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog", { name: "Delete this follow-up?" })).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    expect(await screen.findByText(/Only its author may delete it/)).toBeInTheDocument();
+  });
+
+  it("offers it to a member only for the follow-ups the member added", async () => {
+    mockApi({
+      ...detail({}, "member"),
+      "GET /api/v1/incidents/i1/followups": () =>
+        json({
+          items: [
+            followup({ createdBy: "u1" }),
+            followup({ id: "f2", title: "Load test", createdBy: "u2" }),
+          ],
+        }),
+    });
+    renderApp("/incidents/i1");
+    expect(
+      await screen.findByRole("button", { name: "Delete Alert on the p95" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Load test" })).not.toBeInTheDocument();
+  });
+
+  it("writes a removal on the timeline as one line with the title", async () => {
+    mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1/events": () =>
+        json({
+          items: [
+            event({
+              id: "e8",
+              kind: "followup_changed",
+              body: "Load test",
+              data: { removed: true },
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/incidents/i1");
+    const timeline = await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(timeline).findByText("Follow-up removed: Load test")).toBeInTheDocument();
+    expect(within(timeline).getAllByText(/Load test/)).toHaveLength(1);
+  });
+});
