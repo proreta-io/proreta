@@ -551,16 +551,24 @@ function StatusDialog({
 }) {
   const [body, setBody] = useState("");
   const [audience, setAudience] = useState<IncidentAudience>("internal");
+  const [at, setAt] = useState("");
+  const [atError, setAtError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
   const move = useMutation({
     mutationFn: () =>
       setIncidentStatus(i.id, {
         status: to,
         version: i.version,
+        ...(fromLocalInput(at) ? { at: fromLocalInput(at) } : {}),
         ...(body.trim() ? { body: body.trim(), audience } : {}),
       }),
     onSuccess: onDone,
     onError: (err) => {
+      const message = err instanceof ApiError && err.status === 422 ? err.fieldErrorMap().at : null;
+      if (message) {
+        setAtError(message);
+        return;
+      }
       onClose();
       fail(err, "Could not change the status.");
     },
@@ -580,6 +588,23 @@ function StatusDialog({
       {to === "resolved" && (
         <p>A resolved incident cannot be reopened; a recurrence is a new incident.</p>
       )}
+      <Field
+        label="When did this happen (optional)"
+        hint="Leave empty for now. Set it when the change took place earlier; the timeline entry still shows when you wrote it."
+        error={atError}
+      >
+        {(c) => (
+          <Input
+            {...c}
+            type="datetime-local"
+            value={at}
+            onChange={(e) => {
+              setAt(e.target.value);
+              setAtError(undefined);
+            }}
+          />
+        )}
+      </Field>
       <Field label="Note for the timeline (optional)">
         {(c) => (
           <Textarea
@@ -625,8 +650,12 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
   const [summary, setSummary] = useState(i.summary);
   const [visibility, setVisibility] = useState(i.visibility);
   const [awareAt, setAwareAt] = useState(toLocalInput(i.awareAt));
+  const [startedAt, setStartedAt] = useState(toLocalInput(i.startedAt));
+  const [resolvedAt, setResolvedAt] = useState(toLocalInput(i.resolvedAt));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const automatic = isAutomatic(i);
+  // The server accepts the times from incident.manage for manual and security incidents only.
+  const editTimes = canManage && !automatic;
   const titleInput = useRef<HTMLInputElement>(null);
   // The form opens below the header: focus goes to its first field.
   useEffect(() => titleInput.current?.focus(), []);
@@ -645,6 +674,12 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
         ...(awareAt &&
         fromLocalInput(awareAt) !== (i.awareAt ? new Date(i.awareAt).toISOString() : undefined)
           ? { awareAt: fromLocalInput(awareAt) }
+          : {}),
+        ...(editTimes && startedAt && startedAt !== toLocalInput(i.startedAt)
+          ? { startedAt: fromLocalInput(startedAt) }
+          : {}),
+        ...(editTimes && i.resolvedAt && resolvedAt && resolvedAt !== toLocalInput(i.resolvedAt)
+          ? { resolvedAt: fromLocalInput(resolvedAt) }
           : {}),
       }),
     onSuccess: (incident) => {
@@ -737,6 +772,30 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
                 type="datetime-local"
                 value={awareAt}
                 onChange={(e) => setAwareAt(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {editTimes && (
+          <Field label="Started" error={errors.startedAt}>
+            {(c) => (
+              <Input
+                {...c}
+                type="datetime-local"
+                value={startedAt}
+                onChange={(e) => setStartedAt(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {editTimes && i.resolvedAt && (
+          <Field label="Resolved" error={errors.resolvedAt}>
+            {(c) => (
+              <Input
+                {...c}
+                type="datetime-local"
+                value={resolvedAt}
+                onChange={(e) => setResolvedAt(e.target.value)}
               />
             )}
           </Field>

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ManagedIncident } from "../../api/endpoints";
 import { base, event, followup, incident, incidentProblem, sent } from "../../test/incidents";
@@ -541,5 +541,107 @@ describe("incident follow-ups, tags, status pages and access", () => {
       expect(await sent(mock, "DELETE", "/api/v1/incidents/i1/access/u3")).toHaveLength(1),
     );
     expect(await sent(mock, "PUT", "/api/v1/incidents/i1/access/u2")).toHaveLength(1);
+  });
+});
+
+describe("incident times", () => {
+  it("sends the time a status change really happened and shows the server's complaint on that field", async () => {
+    let answer = () =>
+      problem(422, "Invalid", {
+        fieldErrors: [{ field: "at", message: "must not be in the future" }],
+      });
+    const mock = mockApi({ ...detail(), "POST /api/v1/incidents/i1/status": () => answer() });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Mark identified" }));
+    const dialog = screen.getByRole("dialog", { name: "Mark it identified?" });
+    fireEvent.change(within(dialog).getByLabelText("When did this happen (optional)"), {
+      target: { value: "2026-12-04T10:30" },
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change status" }));
+    expect(await within(dialog).findByText("must not be in the future")).toBeInTheDocument();
+
+    answer = () => json(incident({ status: "identified", version: 4 }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change status" }));
+    expect(await screen.findByText("Status Identified")).toBeInTheDocument();
+    const bodies = (await sent(mock, "POST", "/api/v1/incidents/i1/status")).map((r) => r.body);
+    expect(bodies.at(-1)).toEqual({
+      status: "identified",
+      version: 3,
+      at: new Date("2026-12-04T10:30").toISOString(),
+    });
+  });
+
+  it("leaves `at` out when the field is empty", async () => {
+    const mock = mockApi({
+      ...detail(),
+      "POST /api/v1/incidents/i1/status": () => json(incident({ status: "identified" })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Mark identified" }));
+    const dialog = screen.getByRole("dialog", { name: "Mark it identified?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change status" }));
+    await screen.findByText("Status Identified");
+    expect((await sent(mock, "POST", "/api/v1/incidents/i1/status"))[0]!.body).toEqual({
+      status: "identified",
+      version: 3,
+    });
+  });
+
+  it("shows when a status change took effect under the entry that was written later", async () => {
+    mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1/events": () =>
+        json({
+          items: [
+            event({
+              id: "e9",
+              kind: "status_changed",
+              at: "2026-12-04T12:00:00Z",
+              data: {
+                from: "investigating",
+                to: "identified",
+                effectiveAt: "2026-12-04T10:30:00Z",
+              },
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/incidents/i1");
+    const timeline = await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(timeline).findByText(/status effective/)).toBeInTheDocument();
+  });
+
+  it("lets a maintainer edit the start and resolution time and sends only what changed", async () => {
+    const mock = mockApi({
+      ...detail({ status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" }),
+      "PATCH /api/v1/incidents/i1": () => json(incident({ version: 4 })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const form = screen.getByRole("form", { name: "Edit the incident" });
+    fireEvent.change(within(form).getByLabelText("Started"), {
+      target: { value: "2026-12-04T09:00" },
+    });
+    expect(within(form).getByLabelText("Resolved")).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "Save details" }));
+    expect(await screen.findByText("Details saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 3,
+      startedAt: new Date("2026-12-04T09:00").toISOString(),
+    });
+  });
+
+  it("offers the times neither to a member nor for an automatic incident", async () => {
+    mockApi(detail({}, "member"));
+    const first = renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    expect(screen.queryByLabelText("Started")).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(detail({ source: "monitor", number: null, monitorId: "m1" }));
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    expect(screen.queryByLabelText("Started")).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   base,
@@ -250,6 +250,31 @@ describe("organization incidents", () => {
       title: "Database down",
       severity: "sev3",
       projectIds: ["p1"],
+    });
+  });
+});
+
+describe("backdated incidents", () => {
+  it("sends the start time only when it was filled in", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([]),
+      "POST /api/v1/projects/p1/incidents": () => json(incident({ id: "i9" }), 201),
+      "GET /api/v1/incidents/i9": () => json(incident({ id: "i9" })),
+      "GET /api/v1/incidents/i9/events": () => page([]),
+      "GET /api/v1/incidents/i9/followups": () => json({ items: [] }),
+    });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
+    await userEvent.type(within(dialog).getByLabelText("Title"), "Slow");
+    fireEvent.change(within(dialog).getByLabelText("Started at (optional)"), {
+      target: { value: "2026-12-03T08:15" },
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+    await screen.findByRole("heading", { level: 1 });
+    expect((await sent(mock, "POST", "/api/v1/projects/p1/incidents"))[0]!.body).toMatchObject({
+      startedAt: new Date("2026-12-03T08:15").toISOString(),
     });
   });
 });

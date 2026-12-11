@@ -107,6 +107,10 @@ function Entry({
   onRedact?: () => void;
 }) {
   const sha = typeof e.data.sha256 === "string" ? e.data.sha256 : null;
+  const effectiveAt =
+    e.kind === "status_changed" && typeof e.data.effectiveAt === "string"
+      ? e.data.effectiveAt
+      : null;
   const who = e.actorLabel || (e.actorUserId ? ctx.nameOf(e.actorUserId) : "Proreta");
   return (
     <li className="relative flex flex-col gap-1 py-2.5 pl-4">
@@ -130,6 +134,11 @@ function Entry({
           </Button>
         )}
       </div>
+      {effectiveAt && (
+        <p className="text-caption text-muted-foreground">
+          status effective <time dateTime={effectiveAt}>{formatDateTime(effectiveAt)}</time>
+        </p>
+      )}
       {e.redactedAt ? (
         <p className="text-caption text-muted-foreground">
           The text of this entry was removed on {formatDateTime(e.redactedAt)}.
