@@ -3,7 +3,7 @@ module github.com/proreta-io/proreta/backend
 go 1.26.0
 
 // The standard library of 1.26.0 carries known vulnerabilities (govulncheck in CI); keep this in step with the golang image tag in the Dockerfile.
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/getkin/kin-openapi v0.153.0
@@ -15,8 +15,8 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/term v0.48.0
 )
