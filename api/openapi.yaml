@@ -5569,6 +5569,37 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteIncident
+      x-experimental: true
+      summary: Delete a resolved incident for good
+      description: |
+        Needs `incident.delete`, held by organization owners and maintainers only (a project role
+        never has it). Only a resolved incident can be deleted (409
+        `urn:proreta:problem:invalid-transition` otherwise). The timeline, follow-ups, postmortem,
+        deadlines, approvals, links and queued notifications go with it, and so do the incidents
+        merged into it; security findings that pointed at it stay, unlinked. The deletion is
+        recorded in the audit log (`incident.deleted`) and cannot be undone; an API token cannot delete. An automatic incident
+        also leaves the history and the uptime bars of the monitor's status pages.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/events:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -5835,6 +5866,61 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/incident-archive/purge:
+    post:
+      operationId: deleteArchivedIncidents
+      x-experimental: true
+      summary: Delete the archived incidents of a project or monitor for good
+      description: |
+        Needs `incident.delete` (organization owners and maintainers). Deletes the archived
+        incidents the caller may see, of one project (`projectId`; 404 when the caller may not see
+        it) and/or one monitor (`monitorId`), or of every project, at most 1000 per call: repeat
+        while `deleted` is not 0. Incidents merged into a deleted one go with it and count too.
+        Like `deleteIncident` it cannot be undone and is recorded in the audit log
+        (`incident.deleted_bulk`). Use it after `archiveResolvedIncidents` to clear the history of a
+        flapping monitor.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                monitorId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: How many incidents were deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/archive:

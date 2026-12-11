@@ -129,6 +129,7 @@ var definerCalls = map[string]string{
 	"specula_delivery_context":          `SELECT * FROM specula_delivery_context(gen_random_uuid(), gen_random_uuid())`,
 	// The redaction refuses without a tenant (PRI02); the erasure trigger is not callable.
 	"incident_event_redact":        `SELECT incident_event_redact(gen_random_uuid(), gen_random_uuid())`,
+	"incident_delete":              `SELECT incident_delete(gen_random_uuid())`,
 	"incident_events_erase_user":   `SELECT incident_events_erase_user()`,
 	"status_page_incidents":        `SELECT * FROM status_page_incidents(gen_random_uuid(), now())`,
 	"status_page_incident_updates": `SELECT * FROM status_page_incident_updates(gen_random_uuid(), now())`,

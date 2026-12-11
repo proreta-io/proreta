@@ -502,12 +502,14 @@ FROM (
     FROM incidents AS i
     WHERE i.tenant_id = $1 AND i.monitor_id = ANY($2::uuid[])
       AND i.resolved_at IS NOT NULL AND i.resolved_at >= $3
+      AND i.archived_at IS NULL AND i.merged_into_id IS NULL
 ) AS r
 WHERE r.n <= 2000
 UNION ALL
 SELECT i.id, i.monitor_id, i.started_at, i.resolved_at
 FROM incidents AS i
 WHERE i.tenant_id = $1 AND i.monitor_id = ANY($2::uuid[]) AND i.resolved_at IS NULL
+  AND i.archived_at IS NULL AND i.merged_into_id IS NULL
 ORDER BY started_at DESC, id
 `
 
@@ -524,7 +526,7 @@ type RecentIncidentsRow struct {
 	ResolvedAt *time.Time
 }
 
-// Automatic incidents of the given monitors: every open one, and per monitor the newest
+// Automatic incidents of the given monitors, archived and merged ones left out: every open one, and per monitor the newest
 // resolved ones that ended after since (at most 2000 each, so one flapping monitor cannot push
 // out the others), newest first. The heartbeat bars use all of them; the page lists fewer.
 func (q *Queries) RecentIncidents(ctx context.Context, arg RecentIncidentsParams) ([]RecentIncidentsRow, error) {

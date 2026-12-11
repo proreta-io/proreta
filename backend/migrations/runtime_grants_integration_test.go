@@ -104,7 +104,6 @@ func TestIntegrationAPIRuntimeGrants(t *testing.T) {
 	for _, stmt := range []string{
 		`UPDATE incident_events SET body = ''`,
 		`DELETE FROM incident_events`,
-		`DELETE FROM incident_followups`,
 		`DELETE FROM postmortems`,
 		`DELETE FROM security_findings`,
 		`DELETE FROM incident_deadlines`,

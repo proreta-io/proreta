@@ -85,6 +85,10 @@ SET title = @title, public_title = @public_title, severity = @severity, summary 
     detected_at = @detected_at, aware_at = @aware_at, visibility = @visibility
 WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: DeleteIncident :one
+-- Deletes a resolved incident with its dependants (see the function); -1 when not resolved, 0 when gone.
+SELECT incident_delete(@incident_id::uuid)::int AS deleted;
+
 -- name: UpdateIncidentTimes :exec
 -- Corrects the milestones of a manual or security incident; the caller validated their order.
 UPDATE incidents

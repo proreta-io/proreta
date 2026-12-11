@@ -147,6 +147,29 @@ func (s *server) ArchiveResolvedIncidents(ctx context.Context, req gen.ArchiveRe
 	return gen.ArchiveResolvedIncidents200JSONResponse{Archived: n}, nil
 }
 
+func (s *server) DeleteIncident(ctx context.Context, req gen.DeleteIncidentRequestObject) (gen.DeleteIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.Delete(ctx, a, req.IncidentId); err != nil {
+		return nil, err
+	}
+	return gen.DeleteIncident204Response{}, nil
+}
+
+func (s *server) DeleteArchivedIncidents(ctx context.Context, req gen.DeleteArchivedIncidentsRequestObject) (gen.DeleteArchivedIncidentsResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n, err := s.incidents.DeleteArchived(ctx, a, req.Body.ProjectId, req.Body.MonitorId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.DeleteArchivedIncidents200JSONResponse{Deleted: n}, nil
+}
+
 func (s *server) CreateIncident(ctx context.Context, req gen.CreateIncidentRequestObject) (gen.CreateIncidentResponseObject, error) {
 	if err := s.seeProject(ctx, &req.ProjectId); err != nil {
 		return nil, err

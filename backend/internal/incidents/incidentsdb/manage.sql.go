@@ -198,6 +198,18 @@ func (q *Queries) CountIncidentPages(ctx context.Context, arg CountIncidentPages
 	return column_1, err
 }
 
+const deleteIncident = `-- name: DeleteIncident :one
+SELECT incident_delete($1::uuid)::int AS deleted
+`
+
+// Deletes a resolved incident with its dependants (see the function); -1 when not resolved, 0 when gone.
+func (q *Queries) DeleteIncident(ctx context.Context, incidentID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, deleteIncident, incidentID)
+	var deleted int32
+	err := row.Scan(&deleted)
+	return deleted, err
+}
+
 const deleteTags = `-- name: DeleteTags :exec
 DELETE FROM incident_tags WHERE tenant_id = $1 AND incident_id = $2
 `
