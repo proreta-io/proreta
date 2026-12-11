@@ -6461,6 +6461,31 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteIncidentFollowup
+      x-experimental: true
+      summary: Delete a follow-up
+      description: |
+        Needs `incident.update`, and the caller must have added the follow-up or hold
+        `incident.manage` (403 otherwise). The timeline records that it was removed and the audit
+        log keeps the entry (`incident.followup_removed`); an API token cannot delete.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/postmortem:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -7413,6 +7438,30 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteFindingFollowup
+      x-experimental: true
+      summary: Delete a follow-up of a finding
+      description: |
+        Needs `security.manage`. The audit log keeps the entry (`security.finding_followup_removed`);
+        an API token cannot delete.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/security-findings/{findingId}:

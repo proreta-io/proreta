@@ -170,6 +170,28 @@ func (s *server) DeleteArchivedIncidents(ctx context.Context, req gen.DeleteArch
 	return gen.DeleteArchivedIncidents200JSONResponse{Deleted: n}, nil
 }
 
+func (s *server) DeleteIncidentFollowup(ctx context.Context, req gen.DeleteIncidentFollowupRequestObject) (gen.DeleteIncidentFollowupResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.DeleteFollowup(ctx, a, req.IncidentId, req.FollowupId); err != nil {
+		return nil, err
+	}
+	return gen.DeleteIncidentFollowup204Response{}, nil
+}
+
+func (s *server) DeleteFindingFollowup(ctx context.Context, req gen.DeleteFindingFollowupRequestObject) (gen.DeleteFindingFollowupResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.DeleteFindingFollowup(ctx, a, req.FindingId, req.FollowupId); err != nil {
+		return nil, err
+	}
+	return gen.DeleteFindingFollowup204Response{}, nil
+}
+
 func (s *server) CreateIncident(ctx context.Context, req gen.CreateIncidentRequestObject) (gen.CreateIncidentResponseObject, error) {
 	if err := s.seeProject(ctx, &req.ProjectId); err != nil {
 		return nil, err

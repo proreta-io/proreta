@@ -171,6 +171,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `RedactIncidentEvent` | `POST /api/v1/incidents/{incidentId}/events/{eventId}/redact` | `incident.manage` |
 | `ListIncidentFollowups` | `GET /api/v1/incidents/{incidentId}/followups` | `incident.read` |
 | `CreateIncidentFollowup` | `POST /api/v1/incidents/{incidentId}/followups` | `incident.update` |
+| `DeleteIncidentFollowup` | `DELETE /api/v1/incidents/{incidentId}/followups/{followupId}` | `incident.update` |
 | `UpdateIncidentFollowup` | `PATCH /api/v1/incidents/{incidentId}/followups/{followupId}` | `incident.update` |
 | `MergeIncident` | `POST /api/v1/incidents/{incidentId}/merge` | `incident.manage` |
 | `UnlinkIncidentMonitor` | `DELETE /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
@@ -232,6 +233,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `UpdateSecurityFinding` | `PATCH /api/v1/security-findings/{findingId}` | `security.manage` |
 | `ListFindingFollowups` | `GET /api/v1/security-findings/{findingId}/followups` | `incident.read` |
 | `CreateFindingFollowup` | `POST /api/v1/security-findings/{findingId}/followups` | `security.manage` |
+| `DeleteFindingFollowup` | `DELETE /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
 | `UpdateFindingFollowup` | `PATCH /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
 | `ListSpecula` | `GET /api/v1/specula` | `specula.read` |
 | `CreateSpecula` | `POST /api/v1/specula` | `specula.manage` |

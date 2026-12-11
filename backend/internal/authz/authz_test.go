@@ -42,7 +42,7 @@ var expectedMinimum = map[Role][]string{
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
 		"regenerateHeartbeatToken",
 		"createIncident", "createOrganizationIncident", "updateIncident", "postIncidentEvent", "setIncidentStatus", "acknowledgeIncident", "setIncidentCommander", "archiveIncident", "unarchiveIncident", "archiveResolvedIncidents",
-		"linkIncidentMonitor", "unlinkIncidentMonitor", "linkIncidentProject", "unlinkIncidentProject", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup",
+		"linkIncidentMonitor", "unlinkIncidentMonitor", "linkIncidentProject", "unlinkIncidentProject", "setIncidentTags", "createIncidentFollowup", "updateIncidentFollowup", "deleteIncidentFollowup",
 		"requestIncidentApproval", "addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
@@ -53,7 +53,7 @@ var expectedMinimum = map[Role][]string{
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
 		"createSpecula", "updateSpecula", "revokeSpecula",
 		"publishIncident", "unpublishIncident", "redactIncidentEvent", "listIncidentAccess", "grantIncidentAccess", "revokeIncidentAccess",
-		"createSecurityFinding", "updateSecurityFinding", "createFindingFollowup", "updateFindingFollowup",
+		"createSecurityFinding", "updateSecurityFinding", "createFindingFollowup", "updateFindingFollowup", "deleteFindingFollowup",
 	},
 	Owner: {
 		"deleteProject", "deleteOrganization", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",

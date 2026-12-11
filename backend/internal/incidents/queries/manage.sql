@@ -327,6 +327,9 @@ VALUES (@id, @tenant_id, @incident_id, @title, @owner_user_id, @due_on, @externa
 SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
 FROM incident_followups WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: DeleteFollowup :exec
+DELETE FROM incident_followups WHERE tenant_id = @tenant_id AND id = @id;
+
 -- name: UpdateFollowup :exec
 UPDATE incident_followups
 SET title = @title, owner_user_id = @owner_user_id, status = @status, due_on = @due_on, external_url = @external_url,

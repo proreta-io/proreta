@@ -198,6 +198,20 @@ func (q *Queries) CountIncidentPages(ctx context.Context, arg CountIncidentPages
 	return column_1, err
 }
 
+const deleteFollowup = `-- name: DeleteFollowup :exec
+DELETE FROM incident_followups WHERE tenant_id = $1 AND id = $2
+`
+
+type DeleteFollowupParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) DeleteFollowup(ctx context.Context, arg DeleteFollowupParams) error {
+	_, err := q.db.Exec(ctx, deleteFollowup, arg.TenantID, arg.ID)
+	return err
+}
+
 const deleteIncident = `-- name: DeleteIncident :one
 SELECT incident_delete($1::uuid)::int AS deleted
 `

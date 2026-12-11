@@ -523,6 +523,7 @@ var operations = map[string]Permission{
 	"setincidenttags":            "incident.update",
 	"createincidentfollowup":     "incident.update",
 	"updateincidentfollowup":     "incident.update",
+	"deleteincidentfollowup":     "incident.update",
 	"addincidentdeadline":        "incident.update",
 	"completeincidentdeadline":   "incident.update",
 	"publishincident":            "incident.manage",
@@ -547,6 +548,7 @@ var operations = map[string]Permission{
 	"listfindingfollowups":    "incident.read",
 	"createfindingfollowup":   "security.manage",
 	"updatefindingfollowup":   "security.manage",
+	"deletefindingfollowup":   "security.manage",
 
 	// The organization itself.
 	"deleteorganization": "organization.delete",

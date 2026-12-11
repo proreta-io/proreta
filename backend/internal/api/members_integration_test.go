@@ -192,6 +192,7 @@ var roleCalls = map[string]struct {
 	"listIncidentFollowups":      {authz.Viewer, http.MethodGet, "/api/v1/incidents/{id}/followups", ""},
 	"createIncidentFollowup":     {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/followups", `{"title":"x"}`},
 	"updateIncidentFollowup":     {authz.Member, http.MethodPatch, "/api/v1/incidents/{id}/followups/{domainId}", `{"title":"x"}`},
+	"deleteIncidentFollowup":     {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/followups/{domainId}", ``},
 	"getPostmortem":              {authz.Viewer, http.MethodGet, "/api/v1/incidents/{id}/postmortem", ""},
 	"putPostmortem":              {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/postmortem", `{"bodyMd":"x"}`},
 	"setPostmortemStatus":        {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/postmortem/status", `{"status":"in_review","version":1}`},
@@ -212,6 +213,7 @@ var roleCalls = map[string]struct {
 	"listFindingFollowups":       {authz.Viewer, http.MethodGet, "/api/v1/security-findings/{id}/followups", ""},
 	"createFindingFollowup":      {authz.Maintainer, http.MethodPost, "/api/v1/security-findings/{id}/followups", `{"title":"x"}`},
 	"updateFindingFollowup":      {authz.Maintainer, http.MethodPatch, "/api/v1/security-findings/{id}/followups/{domainId}", `{"title":"x"}`},
+	"deleteFindingFollowup":      {authz.Maintainer, http.MethodDelete, "/api/v1/security-findings/{id}/followups/{domainId}", ``},
 	// Sign-in methods and domains. The owner's domain claim ends in 403
 	// domain-not-verified (no Google identity), which is not a role refusal.
 	"listIdentities":   {authz.Viewer, http.MethodGet, "/api/v1/auth/identities", ""},
