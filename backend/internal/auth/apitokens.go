@@ -221,8 +221,10 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, token string) (Princ
 	if err != nil {
 		return Principal{}, fmt.Errorf("auth: lookup api token: %w", err)
 	}
-	if ok, wait := s.tokenLimit.Reserve(p.APITokenID.String()); !ok {
-		return Principal{}, &RateLimitedError{RetryAfter: wait}
+	if !uncounted(ctx) {
+		if ok, wait := s.tokenLimit.Reserve(p.APITokenID.String()); !ok {
+			return Principal{}, &RateLimitedError{RetryAfter: wait}
+		}
 	}
 	p.ExpiresAt = expires
 	now := s.clock.Now()
@@ -253,3 +255,14 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, token string) (Princ
 }
 
 func ptr[T any](v T) *T { return &v }
+
+type uncountedKey struct{}
+
+// WithoutTokenCount marks ctx so AuthenticateAPIToken does not count the request against the
+// token's limit: for the in-process request of an MCP tool call, which the /mcp request already
+// counted. Only server code can set it; a client cannot put a value in a context.
+func WithoutTokenCount(ctx context.Context) context.Context {
+	return context.WithValue(ctx, uncountedKey{}, true)
+}
+
+func uncounted(ctx context.Context) bool { v, _ := ctx.Value(uncountedKey{}).(bool); return v }

@@ -278,6 +278,9 @@ func (s *server) resolve(r *http.Request) (auth.Principal, error) {
 		if slot.err == nil {
 			// Every later log line of the request, including the access log, carries the tenant.
 			logging.SetTenantID(r.Context(), slot.principal.TenantID.String())
+			if slot.principal.APITokenID != uuid.Nil {
+				logging.SetAPITokenID(r.Context(), slot.principal.APITokenID.String())
+			}
 		}
 	})
 	return slot.principal, slot.err

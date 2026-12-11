@@ -52,6 +52,13 @@ func TestIntegrationAPITokenOverHTTP(t *testing.T) {
 	if r := c.do(http.MethodPost, "/api/v1/monitors", monitor, bearer(write)); r.code == http.StatusUnauthorized || r.code == http.StatusForbidden || r.code == http.StatusBadRequest {
 		t.Errorf("create monitor with a write token: %d %s", r.code, r.raw)
 	}
+	// A change made with a token is audited as the token's user and names the token.
+	if n := countRows(t, env, `SELECT count(*) FROM audit_log WHERE action = 'monitor.created' AND metadata->>'via' = 'api_token' AND metadata->>'tokenId' = $1`, writeID); n != 1 {
+		t.Errorf("monitor.created rows naming the token = %d, want 1", n)
+	}
+	if n := countRows(t, env, `SELECT count(*) FROM audit_log WHERE action = 'api_token.created' AND metadata ? 'via'`); n != 0 {
+		t.Errorf("a session action carries a token marker: %d rows", n)
+	}
 	if r := c.do(http.MethodPost, "/api/v1/monitors/"+randomID+"/pause", "", bearer(write)); r.code != http.StatusNotFound {
 		t.Errorf("pause an unknown monitor: %d %s", r.code, r.raw)
 	}

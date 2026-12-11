@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -217,6 +220,17 @@ func (s *server) mcpHandler(api http.Handler, tools []mcpTool) http.Handler {
 			return
 		}
 		p, err := s.auth.AuthenticateAPIToken(r.Context(), token)
+		var rl *auth.RateLimitedError
+		if errors.As(err, &rl) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(rl.RetryAfter.Seconds()))))
+			http.Error(w, "too many requests for this API token; retry later", http.StatusTooManyRequests)
+			return
+		}
+		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+			s.log.ErrorContext(r.Context(), "mcp: authenticate api token", "error", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		if err != nil {
 			// No resource_metadata: there is no authorization server to discover, so a client must
 			// not start an OAuth flow.
@@ -232,13 +246,14 @@ func (s *server) mcpServer(api http.Handler, tools []mcpTool, p auth.Principal, 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "proreta", Version: s.cfg.Version}, &mcp.ServerOptions{Instructions: mcpInstructions})
 	no := false
 	for _, t := range tools {
+		destructive := t.method == http.MethodDelete
 		if !auth.ScopeAllowsMethod(p.APITokenScope, t.method) {
 			continue
 		}
 		read := t.method == http.MethodGet
 		srv.AddTool(&mcp.Tool{
 			Name: t.name, Description: t.description, InputSchema: t.schema,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: read, DestructiveHint: &no, OpenWorldHint: &no},
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: read, DestructiveHint: &destructive, OpenWorldHint: &no},
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return callTool(ctx, api, t, req.Params.Arguments, token, r), nil
 		})
@@ -289,7 +304,7 @@ func callTool(ctx context.Context, api http.Handler, t mcpTool, args json.RawMes
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, t.method, path, body)
+	req, err := http.NewRequestWithContext(auth.WithoutTokenCount(ctx), t.method, path, body)
 	if err != nil {
 		return toolError("bad request: %v", err)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proreta-io/proreta/backend/internal/audit/auditdb"
+	"github.com/proreta-io/proreta/backend/internal/platform/logging"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
 )
 
@@ -28,6 +29,15 @@ type Entry struct {
 
 // Record inserts e. tx must be a tenant transaction for e.TenantID (RLS checks it).
 func Record(ctx context.Context, tx pgx.Tx, e Entry) error {
+	// A change made with an API token says so: the actor is the token's user, the token is named.
+	if id := logging.APITokenID(ctx); id != "" {
+		m := make(map[string]any, len(e.Metadata)+2)
+		for k, v := range e.Metadata {
+			m[k] = v
+		}
+		m["via"], m["tokenId"] = "api_token", id
+		e.Metadata = m
+	}
 	meta := []byte("{}")
 	if len(e.Metadata) > 0 {
 		var err error

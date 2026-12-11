@@ -34,7 +34,7 @@ spec:
           name: {{ include "proreta.componentName" (dict "ctx" . "component" "api") }}
           port: {{ .Values.api.service.port }}
           weight: 1
-    {{- if .Values.config.mcpEnabled }}
+    {{- if and (kindIs "bool" .Values.config.mcpEnabled) .Values.config.mcpEnabled }}
     {{- /* The MCP endpoint is one fixed path of the api, outside the API prefix. */}}
     - matches:
         - path:

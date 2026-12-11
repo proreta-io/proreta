@@ -38,6 +38,7 @@ type Fields struct {
 	mu        sync.Mutex
 	requestID string
 	tenantID  string
+	tokenID   string
 }
 
 type fieldsKey struct{}
@@ -69,6 +70,26 @@ func SetTenantID(ctx context.Context, id string) {
 		f.tenantID = id
 		f.mu.Unlock()
 	}
+}
+
+// SetAPITokenID records the API token that authenticated this request, for the audit trail.
+func SetAPITokenID(ctx context.Context, id string) {
+	if f := fieldsFrom(ctx); f != nil {
+		f.mu.Lock()
+		f.tokenID = id
+		f.mu.Unlock()
+	}
+}
+
+// APITokenID returns the API token id recorded in ctx, or "".
+func APITokenID(ctx context.Context) string {
+	f := fieldsFrom(ctx)
+	if f == nil {
+		return ""
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tokenID
 }
 
 // RequestID returns the request id recorded in ctx, or "".

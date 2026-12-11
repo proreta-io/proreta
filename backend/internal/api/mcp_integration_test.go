@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/proreta-io/proreta/backend/internal/api"
 	"github.com/proreta-io/proreta/backend/internal/auth"
+	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/statuspages"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
@@ -118,6 +120,17 @@ func TestIntegrationMCP(t *testing.T) {
 	if len(rn) != 25 || slices.Contains(rn, "createMonitor") {
 		t.Errorf("read tools = %v", rn)
 	}
+	// Deleting is announced as destructive so a client asks before running it.
+	if res, err := ws.ListTools(context.Background(), nil); err == nil {
+		for _, tl := range res.Tools {
+			destructive := tl.Annotations != nil && tl.Annotations.DestructiveHint != nil && *tl.Annotations.DestructiveHint
+			if want := slices.Contains([]string{"deleteProject", "unlinkIncidentProject", "unlinkIncidentMonitor"}, tl.Name); want && !destructive {
+				t.Errorf("%s is not marked destructive", tl.Name)
+			} else if tl.Name == "listMonitors" && destructive {
+				t.Errorf("%s is marked destructive", tl.Name)
+			}
+		}
+	}
 	if _, err := rs.CallTool(context.Background(), &mcp.CallToolParams{Name: "createMonitor", Arguments: map[string]any{}}); err == nil {
 		t.Error("a read token called createMonitor")
 	}
@@ -222,5 +235,35 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	if _, isErr := callText(t, ws, "getMonitor", map[string]any{"monitorId": m.ID, "extra": 1}); !isErr {
 		t.Error("an unknown argument was accepted")
+	}
+}
+
+// A rate-limited token is answered 429 with Retry-After (not 401, which a client reads as a dead
+// token), and a tool call counts once: the in-process REST request is not counted again.
+func TestIntegrationMCPRateLimit(t *testing.T) {
+	domainsHook = func(cfg *api.Config, _ *statuspages.Options) { cfg.MCPEnabled = true }
+	t.Cleanup(func() { domainsHook = nil })
+	env := pgtest.New(t, pgtest.DBName("mcprate"))
+	c := newRegistrationServer(t, env, auth.Options{APITokenLimiter: auth.NewLimiter(4, time.Minute, 100, clock.System{})}, true, &lockedBuffer{})
+	cookie, csrf, _ := c.register("mcprate@example.com")
+	r := c.do(http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"rate","scope":"read"}`,
+		map[string]string{"Cookie": cookie["Cookie"], "X-CSRF-Token": csrf, "X-Forwarded-For": "198.51.100.52"})
+	tok, _ := r.body["token"].(string)
+	if r.code != http.StatusCreated || tok == "" {
+		t.Fatalf("create token: %d %s", r.code, r.raw)
+	}
+	post := func(body string) response {
+		return c.do(http.MethodPost, "/mcp", body, map[string]string{
+			"Authorization": "Bearer " + tok, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+	}
+	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"listMonitors","arguments":{}}}`
+	// Four tool calls fit the limit of 4; were each counted twice, the third would be refused.
+	for i := range 4 {
+		if r := post(call); r.code != http.StatusOK || strings.Contains(r.raw, `"isError":true`) {
+			t.Fatalf("call %d: %d %s", i+1, r.code, r.raw)
+		}
+	}
+	if r := post(call); r.code != http.StatusTooManyRequests || r.header.Get("Retry-After") == "" {
+		t.Fatalf("fifth call: %d %v %s, want 429 with Retry-After", r.code, r.header, r.raw)
 	}
 }
