@@ -412,6 +412,10 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
       return d.reason === "recovered" ? "Resolved: the check recovered" : "Resolved";
     case "reopened":
       return "Reopened: the check failed again";
+    case "merged":
+      return d.intoId
+        ? "Merged into another incident"
+        : "Another incident was merged into this one";
     default:
       return e.kind.replaceAll("_", " ");
   }

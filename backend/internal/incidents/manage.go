@@ -184,6 +184,8 @@ type Incident struct {
 	Version   int
 	// ArchivedAt is set while a resolved incident is in the archive.
 	ArchivedAt *time.Time
+	// MergedIntoID is the incident this one was merged into; nil while it stands alone.
+	MergedIntoID *uuid.UUID
 	// Filled by Get only.
 	MonitorIDs []uuid.UUID
 	// AffectedProjectIDs are the projects an organization incident was linked to by hand.
@@ -236,7 +238,7 @@ func fromRow(r incidentRow) Incident {
 		StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
 		ResolvedAt: r.ResolvedAt, ResolveReason: deref(r.ResolveReason), AwareAt: r.AwareAt, Visibility: r.Visibility,
 		Reason: deref(r.Reason), MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt, Version: int(r.Version), ArchivedAt: r.ArchivedAt,
+		UpdatedAt: r.UpdatedAt, Version: int(r.Version), ArchivedAt: r.ArchivedAt, MergedIntoID: r.MergedIntoID,
 	}
 	if !r.NoProject {
 		p := r.ProjectID
@@ -379,85 +381,96 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	}
 	var out Incident
 	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		var project *uuid.UUID
-		if org {
-			if in.Source == SourceSecurity && !a.Access.HoldsOrgSecurity("security.manage") ||
-				in.Source != SourceSecurity && !a.Access.HoldsIncident("incident.create") {
-				return authz.ErrProjectForbidden
-			}
-		} else {
-			live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
-			if err != nil {
-				return fmt.Errorf("incidents: project: %w", err)
-			}
-			if !live || !a.Access.Sees(in.ProjectID) {
-				verr.Add("projectId", "no such project")
-				return verr
-			}
-			if !a.Access.CanIn(in.ProjectID, "incident.create") {
-				return authz.ErrProjectForbidden
-			}
-			project = &in.ProjectID
-		}
-		if in.CommanderUserID != nil {
-			if err := m.checkPersonFor(ctx, q, a.TenantID, Incident{ProjectID: project, Source: in.Source}, *in.CommanderUserID, "commanderUserId", true); err != nil {
-				return err
-			}
-		}
-		numberKind := NumberIncident
-		if in.Source == SourceSecurity || in.Visibility == VisibilityRestricted {
-			numberKind = NumberRestricted
-		}
-		var n int32
 		var err error
-		if org {
-			n, err = q.NextOrgNumber(ctx, incidentsdb.NextOrgNumberParams{TenantID: a.TenantID, Kind: numberKind})
-		} else {
-			n, err = q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: numberKind})
-		}
-		if err != nil {
-			return fmt.Errorf("incidents: number: %w", err)
-		}
-		id := uuidv7.New()
-		ack, mitigated := statusTimes(in.Status, nil, nil, now)
-		user := a.UserID
-		if err := q.InsertManualIncident(ctx, incidentsdb.InsertManualIncidentParams{
-			ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: project, Number: &n, NumberKind: numberKind,
-			Title: &in.Title, PublicTitle: nonEmpty(in.PublicTitle), Severity: nonEmpty(in.Severity), Summary: nonEmpty(in.Summary),
-			CommanderUserID: in.CommanderUserID, CreatedBy: &user, StartedAt: started, DetectedAt: in.DetectedAt,
-			AcknowledgedAt: ack, MitigatedAt: mitigated, AwareAt: in.AwareAt, Visibility: in.Visibility,
-		}); err != nil {
-			return fmt.Errorf("incidents: insert: %w", err)
-		}
-		for _, mon := range in.MonitorIDs {
-			if err := m.linkMonitor(ctx, q, a, id, in.ProjectID, mon); err != nil {
-				return err
-			}
-		}
-		for _, p := range in.ProjectIDs {
-			if err := m.linkProject(ctx, q, a, id, p); err != nil {
-				return err
-			}
-		}
-		for _, t := range tags {
-			if err := q.InsertTag(ctx, incidentsdb.InsertTagParams{TenantID: a.TenantID, IncidentID: id, Tag: t}); err != nil {
-				return fmt.Errorf("incidents: tag: %w", err)
-			}
-		}
-		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "created", Audience: AudienceInternal,
-			Data: map[string]any{"source": in.Source, "status": in.Status, "severity": in.Severity, "visibility": in.Visibility}}); err != nil {
-			return err
-		}
-		if err := m.audit(ctx, tx, a, "incident.created", "incident", id, map[string]any{
-			"source": in.Source, "projectId": projectMeta(project), "number": n, "severity": in.Severity, "visibility": in.Visibility}); err != nil {
-			return err
-		}
-		if out, err = m.get(ctx, q, a, id); err != nil {
-			return err
-		}
-		return m.notifyChange(ctx, q, a, out, notify.EventIncidentOpened, "")
+		out, err = m.createIn(ctx, q, tx, a, in, tags, started, now)
+		return err
 	})
 	return out, err
+}
+
+// createIn opens the incident inside the caller's transaction (see Create).
+func (m *Manager) createIn(ctx context.Context, q *incidentsdb.Queries, tx pgx.Tx, a Actor, in CreateInput, tags []string, started, now time.Time) (Incident, error) {
+	verr := &validation.Error{}
+	org := in.ProjectID == uuid.Nil
+	var out Incident
+	var err error
+	var project *uuid.UUID
+	if org {
+		if in.Source == SourceSecurity && !a.Access.HoldsOrgSecurity("security.manage") ||
+			in.Source != SourceSecurity && !a.Access.HoldsIncident("incident.create") {
+			return Incident{}, authz.ErrProjectForbidden
+		}
+	} else {
+		live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+		if err != nil {
+			return Incident{}, fmt.Errorf("incidents: project: %w", err)
+		}
+		if !live || !a.Access.Sees(in.ProjectID) {
+			verr.Add("projectId", "no such project")
+			return Incident{}, verr
+		}
+		if !a.Access.CanIn(in.ProjectID, "incident.create") {
+			return Incident{}, authz.ErrProjectForbidden
+		}
+		project = &in.ProjectID
+	}
+	if in.CommanderUserID != nil {
+		if err := m.checkPersonFor(ctx, q, a.TenantID, Incident{ProjectID: project, Source: in.Source}, *in.CommanderUserID, "commanderUserId", true); err != nil {
+			return Incident{}, err
+		}
+	}
+	numberKind := NumberIncident
+	if in.Source == SourceSecurity || in.Visibility == VisibilityRestricted {
+		numberKind = NumberRestricted
+	}
+	var n int32
+	if org {
+		n, err = q.NextOrgNumber(ctx, incidentsdb.NextOrgNumberParams{TenantID: a.TenantID, Kind: numberKind})
+	} else {
+		n, err = q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: numberKind})
+	}
+	if err != nil {
+		return Incident{}, fmt.Errorf("incidents: number: %w", err)
+	}
+	id := uuidv7.New()
+	ack, mitigated := statusTimes(in.Status, nil, nil, now)
+	user := a.UserID
+	if err := q.InsertManualIncident(ctx, incidentsdb.InsertManualIncidentParams{
+		ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: project, Number: &n, NumberKind: numberKind,
+		Title: &in.Title, PublicTitle: nonEmpty(in.PublicTitle), Severity: nonEmpty(in.Severity), Summary: nonEmpty(in.Summary),
+		CommanderUserID: in.CommanderUserID, CreatedBy: &user, StartedAt: started, DetectedAt: in.DetectedAt,
+		AcknowledgedAt: ack, MitigatedAt: mitigated, AwareAt: in.AwareAt, Visibility: in.Visibility,
+	}); err != nil {
+		return Incident{}, fmt.Errorf("incidents: insert: %w", err)
+	}
+	for _, mon := range in.MonitorIDs {
+		if err := m.linkMonitor(ctx, q, a, id, in.ProjectID, mon); err != nil {
+			return Incident{}, err
+		}
+	}
+	for _, p := range in.ProjectIDs {
+		if err := m.linkProject(ctx, q, a, id, p); err != nil {
+			return Incident{}, err
+		}
+	}
+	for _, t := range tags {
+		if err := q.InsertTag(ctx, incidentsdb.InsertTagParams{TenantID: a.TenantID, IncidentID: id, Tag: t}); err != nil {
+			return Incident{}, fmt.Errorf("incidents: tag: %w", err)
+		}
+	}
+	if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "created", Audience: AudienceInternal,
+		Data: map[string]any{"source": in.Source, "status": in.Status, "severity": in.Severity, "visibility": in.Visibility}}); err != nil {
+		return Incident{}, err
+	}
+	if err := m.audit(ctx, tx, a, "incident.created", "incident", id, map[string]any{
+		"source": in.Source, "projectId": projectMeta(project), "number": n, "severity": in.Severity, "visibility": in.Visibility}); err != nil {
+		return Incident{}, err
+	}
+	if out, err = m.get(ctx, q, a, id); err != nil {
+		return Incident{}, err
+	}
+	return out, m.notifyChange(ctx, q, a, out, notify.EventIncidentOpened, "")
+
 }
 
 // projectMeta is the audit value of a project: its id, "" for the whole organization.

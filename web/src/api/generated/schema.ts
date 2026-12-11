@@ -3160,6 +3160,37 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incidents/{incidentId}/merge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Merge an incident into another one
+     * @description Hides the incident behind `intoId` and returns the incident it was merged into (`incident.manage`
+     *     on both). Both must be open, in the same project (422 `intoId` otherwise), visible to the
+     *     whole project, not published on a status page, and manual or opened by a monitor (409
+     *     `urn:proreta:problem:invalid-transition` otherwise). The monitors of the merged incident are
+     *     linked to the other one. A manual incident is resolved with the reason `merged`; an automatic
+     *     one stays open until its monitor recovers and then closes without a notification. When
+     *     `intoId` is an automatic incident, a manual incident "Merged incidents" is opened and both
+     *     are merged into it. A merged incident has `mergedIntoId` and is left out of lists and
+     *     statistics.
+     */
+    post: operations["mergeIncident"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents/{incidentId}/archive": {
     parameters: {
       query?: never;
@@ -5914,6 +5945,10 @@ export interface components {
      * @enum {string}
      */
     IncidentAudience: "internal" | "public";
+    IncidentMerge: {
+      /** Format: uuid */
+      intoId: string;
+    };
     /**
      * @description An incident: automatic (opened by a monitor or a Specula) or manual and security ones
      *     opened by people. `monitorIds`, `statusPageIds` and `tags` are returned by the operations
@@ -5925,6 +5960,11 @@ export interface components {
        * @description When the resolved incident was archived; null while it is live
        */
       archivedAt?: string | null;
+      /**
+       * Format: uuid
+       * @description The incident this one was merged into; null while it stands alone
+       */
+      mergedIntoId?: string | null;
       /** Format: uuid */
       id: string;
       source: components["schemas"]["IncidentSource"];
@@ -11536,6 +11576,43 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  mergeIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentMerge"];
+      };
+    };
+    responses: {
+      /** @description The incident the other one was merged into */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

@@ -5641,6 +5641,56 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/merge:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: mergeIncident
+      x-experimental: true
+      summary: Merge an incident into another one
+      description: |
+        Hides the incident behind `intoId` and returns the incident it was merged into (`incident.manage`
+        on both). Both must be open, in the same project (422 `intoId` otherwise), visible to the
+        whole project, not published on a status page, and manual or opened by a monitor (409
+        `urn:proreta:problem:invalid-transition` otherwise). The monitors of the merged incident are
+        linked to the other one. A manual incident is resolved with the reason `merged`; an automatic
+        one stays open until its monitor recovers and then closes without a notification. When
+        `intoId` is an automatic incident, a manual incident "Merged incidents" is opened and both
+        are merged into it. A merged incident has `mergedIntoId` and is left out of lists and
+        statistics.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentMerge"
+      responses:
+        "200":
+          description: The incident the other one was merged into
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/archive:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -10821,6 +10871,14 @@ components:
       type: string
       description: "`internal`: seen only in Proreta; `public`: also on the status pages the incident is published on and in notifications"
       enum: [internal, public]
+    IncidentMerge:
+      type: object
+      additionalProperties: false
+      required: [intoId]
+      properties:
+        intoId:
+          type: string
+          format: uuid
     ManagedIncident:
       type: object
       additionalProperties: false
@@ -10836,6 +10894,11 @@ components:
           format: date-time
           nullable: true
           description: When the resolved incident was archived; null while it is live
+        mergedIntoId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The incident this one was merged into; null while it stands alone
         id:
           type: string
           format: uuid

@@ -403,6 +403,42 @@ func TestIntegrationIncidentReopens(t *testing.T) {
 	}
 }
 
+// An incident merged into another one sends no reminder, closes without a "resolved" message and
+// is not reopened by the next failure.
+func TestIntegrationMergedIncidentStaysQuiet(t *testing.T) {
+	f := newFixture(t)
+	f.addSlack(tenantA)
+	pgtest.MustExec(t, f.admin, `UPDATE notification_channels SET reminder_minutes = 5`)
+	merged, kept := f.createMonitor(1, true), f.createMonitor(1, true)
+	f.apply(merged, failed("timeout"))
+	f.apply(kept, failed("timeout"))
+	mergedID, keptID := *f.state(merged).current, *f.state(kept).current
+	pgtest.MustExec(t, f.admin, `UPDATE incidents SET merged_into_id = '`+keptID.String()+`' WHERE id = '`+mergedID.String()+`'`)
+	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET created_at = now() - interval '1 hour'`)
+
+	var n int
+	if err := f.admin.QueryRow(f.ctx, `SELECT enqueue_incident_reminders(100)`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("reminders = %d, %v; want one, for the incident that was not merged", n, err)
+	}
+	if err := f.admin.QueryRow(f.ctx, `SELECT count(*) FROM notification_deliveries WHERE kind = 'reminder' AND incident_id = $1`, mergedID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("reminders of the merged incident = %d, %v", n, err)
+	}
+
+	f.apply(merged, machine.Result{OK: true})
+	for _, d := range f.deliveries(merged) {
+		if d.kind == "resolved" {
+			t.Fatalf("a merged incident sent %v", d)
+		}
+	}
+	if resolved, reason, _ := f.incident(mergedID); !resolved || reason == nil || *reason != incidents.ReasonRecovered {
+		t.Fatalf("merged incident after recovery: %v %v", resolved, reason)
+	}
+	f.apply(merged, failed("timeout"))
+	if cur := f.state(merged).current; cur == nil || *cur == mergedID {
+		t.Fatalf("the next failure reopened the merged incident: %v", cur)
+	}
+}
+
 func TestIntegrationPauseAndDeleteResolveIncidents(t *testing.T) {
 	f := newFixture(t)
 	f.addSlack(tenantA)

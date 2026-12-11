@@ -228,6 +228,12 @@ describe("timeline entries", () => {
     expect(eventSummary(event({ kind: "reopened" }), nameOf)).toBe(
       "Reopened: the check failed again",
     );
+    expect(eventSummary(event({ kind: "merged", data: { intoId: "i2" } }), nameOf)).toBe(
+      "Merged into another incident",
+    );
+    expect(eventSummary(event({ kind: "merged", data: { incidentId: "i3" } }), nameOf)).toBe(
+      "Another incident was merged into this one",
+    );
     expect(eventSummary(event({ kind: "something_new" }), nameOf)).toBe("something new");
   });
 

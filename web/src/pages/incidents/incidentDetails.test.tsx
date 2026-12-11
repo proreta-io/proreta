@@ -51,6 +51,58 @@ describe("incident details", () => {
     expect(await sent(mock, "PUT", "/api/v1/incidents/i1/archive")).toHaveLength(1);
   });
 
+  it("merges an open incident into another one of the project", async () => {
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/projects/p1/incidents": () =>
+        json({
+          items: [
+            incident(),
+            incident({ id: "i2", number: 13, title: "Search is down" }),
+            incident({ id: "i3", number: 14, title: "Done", status: "resolved" }),
+          ],
+          nextCursor: null,
+        }),
+      "POST /api/v1/incidents/i1/merge": () =>
+        json(incident({ id: "i2", title: "Search is down" })),
+      "GET /api/v1/incidents/i2": () => json(incident({ id: "i2", title: "Search is down" })),
+      "GET /api/v1/incidents/i2/events": () => json({ items: events, nextCursor: null }),
+    });
+    renderApp("/incidents/i1");
+    await heading();
+    await userEvent.click(await screen.findByRole("button", { name: "Merge into…" }));
+    const dialog = await screen.findByRole("dialog");
+    const choose = within(dialog).getByRole("combobox");
+    expect(
+      await within(dialog).findByRole("option", { name: /Search is down/ }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("option", { name: /Done/ })).not.toBeInTheDocument();
+    await userEvent.selectOptions(choose, "i2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Search is down"),
+    );
+    expect(await sent(mock, "POST", "/api/v1/incidents/i1/merge")).toHaveLength(1);
+  });
+
+  it("offers no merge for a resolved incident", async () => {
+    mockApi(detail({ status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" }));
+    renderApp("/incidents/i1");
+    await heading();
+    expect(screen.queryByRole("button", { name: "Merge into…" })).not.toBeInTheDocument();
+  });
+
+  it("links a merged incident to the one it went into", async () => {
+    mockApi(detail({ mergedIntoId: "i2" }));
+    renderApp("/incidents/i1");
+    await heading();
+    expect(await screen.findByRole("link", { name: "another incident" })).toHaveAttribute(
+      "href",
+      "/incidents/i2",
+    );
+    expect(screen.queryByRole("button", { name: "Merge into…" })).not.toBeInTheDocument();
+  });
+
   it("does not offer the archive for an open incident", async () => {
     mockApi(detail());
     renderApp("/incidents/i1");

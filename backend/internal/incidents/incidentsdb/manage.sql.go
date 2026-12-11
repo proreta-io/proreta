@@ -95,6 +95,25 @@ func (q *Queries) CompleteDeadline(ctx context.Context, arg CompleteDeadlinePara
 	return result.RowsAffected(), nil
 }
 
+const copyIncidentMonitors = `-- name: CopyIncidentMonitors :exec
+INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id)
+SELECT im.tenant_id, $1, im.monitor_id FROM incident_monitors AS im
+WHERE im.tenant_id = $2 AND im.incident_id = $3
+ON CONFLICT DO NOTHING
+`
+
+type CopyIncidentMonitorsParams struct {
+	ToID     uuid.UUID
+	TenantID uuid.UUID
+	FromID   uuid.UUID
+}
+
+// Links every monitor of one incident to another.
+func (q *Queries) CopyIncidentMonitors(ctx context.Context, arg CopyIncidentMonitorsParams) error {
+	_, err := q.db.Exec(ctx, copyIncidentMonitors, arg.ToID, arg.TenantID, arg.FromID)
+	return err
+}
+
 const countAccess = `-- name: CountAccess :one
 SELECT count(*)::int FROM incident_access WHERE tenant_id = $1 AND incident_id = $2
 `
@@ -437,7 +456,7 @@ const getIncident = `-- name: GetIncident :one
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at,
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at, i.merged_into_id,
        EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $1::uuid)::boolean AS has_access
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
@@ -479,6 +498,7 @@ type GetIncidentRow struct {
 	UpdatedAt       time.Time
 	Version         int32
 	ArchivedAt      *time.Time
+	MergedIntoID    *uuid.UUID
 	HasAccess       bool
 }
 
@@ -519,6 +539,7 @@ func (q *Queries) GetIncident(ctx context.Context, arg GetIncidentParams) (GetIn
 		&i.UpdatedAt,
 		&i.Version,
 		&i.ArchivedAt,
+		&i.MergedIntoID,
 		&i.HasAccess,
 	)
 	return i, err
@@ -615,12 +636,28 @@ func (q *Queries) IncidentListsProjects(ctx context.Context, arg IncidentListsPr
 	return column_1, err
 }
 
+const incidentPublished = `-- name: IncidentPublished :one
+SELECT EXISTS (SELECT 1 FROM incident_status_pages WHERE tenant_id = $1 AND incident_id = $2)::boolean
+`
+
+type IncidentPublishedParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) IncidentPublished(ctx context.Context, arg IncidentPublishedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, incidentPublished, arg.TenantID, arg.ID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const incidentRecurrence = `-- name: IncidentRecurrence :many
 SELECT im.monitor_id, count(*)::int AS incidents
 FROM incident_monitors AS im
 JOIN incidents AS i ON i.tenant_id = im.tenant_id AND i.id = im.incident_id
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-WHERE im.tenant_id = $1
+WHERE im.tenant_id = $1 AND i.merged_into_id IS NULL
   AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]))
   AND (i.visibility = 'tenant' OR $4::boolean OR i.created_by = $5::uuid OR i.commander_user_id = $5::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $5::uuid))
@@ -680,10 +717,10 @@ func (q *Queries) IncidentRecurrence(ctx context.Context, arg IncidentRecurrence
 const incidentStats = `-- name: IncidentStats :one
 
 WITH v AS (
-    SELECT i.id, i.tenant_id, i.started_at, i.resolved_at, i.resolve_reason, i.reason, i.created_at, i.monitor_id, i.specula_id, i.opened_late, i.resolved_late, i.source, i.status, i.project_id, i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by, i.detected_at, i.acknowledged_at, i.mitigated_at, i.aware_at, i.visibility, i.updated_at, i.version, i.archived_at, COALESCE(i.detected_at, i.started_at) AS t0
+    SELECT i.id, i.tenant_id, i.started_at, i.resolved_at, i.resolve_reason, i.reason, i.created_at, i.monitor_id, i.specula_id, i.opened_late, i.resolved_late, i.source, i.status, i.project_id, i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by, i.detected_at, i.acknowledged_at, i.mitigated_at, i.aware_at, i.visibility, i.updated_at, i.version, i.archived_at, i.merged_into_id, COALESCE(i.detected_at, i.started_at) AS t0
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-    WHERE i.tenant_id = $1
+    WHERE i.tenant_id = $1 AND i.merged_into_id IS NULL
       AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND ($4::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY($3::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY($3::uuid[])))) OR (i.source = 'security' AND $5::boolean))))
       AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
@@ -1660,10 +1697,10 @@ const listIncidents = `-- name: ListIncidents :many
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at, i.merged_into_id
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-WHERE i.tenant_id = $1
+WHERE i.tenant_id = $1 AND i.merged_into_id IS NULL
   AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND ($4::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY($3::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY($3::uuid[])))) OR (i.source = 'security' AND $5::boolean))))
   AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
@@ -1733,6 +1770,7 @@ type ListIncidentsRow struct {
 	UpdatedAt       time.Time
 	Version         int32
 	ArchivedAt      *time.Time
+	MergedIntoID    *uuid.UUID
 }
 
 func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]ListIncidentsRow, error) {
@@ -1791,6 +1829,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.UpdatedAt,
 			&i.Version,
 			&i.ArchivedAt,
+			&i.MergedIntoID,
 		); err != nil {
 			return nil, err
 		}
@@ -1965,6 +2004,35 @@ func (q *Queries) LockPostmortem(ctx context.Context, arg LockPostmortemParams) 
 		&i.Version,
 	)
 	return i, err
+}
+
+const mergeIncident = `-- name: MergeIncident :exec
+
+UPDATE incidents
+SET merged_into_id = $1,
+    resolved_at = CASE WHEN $2::boolean THEN now() ELSE resolved_at END,
+    resolve_reason = CASE WHEN $2::boolean THEN 'merged' ELSE resolve_reason END
+WHERE tenant_id = $3 AND id = $4 AND merged_into_id IS NULL
+`
+
+type MergeIncidentParams struct {
+	IntoID   *uuid.UUID
+	Resolve  bool
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// Merging ----------------------------------------------------------------------------------------
+// Hides the incident behind another one. A manual incident is resolved with the reason merged
+// (incidents_sync sets its status); an automatic one stays open until its monitor recovers.
+func (q *Queries) MergeIncident(ctx context.Context, arg MergeIncidentParams) error {
+	_, err := q.db.Exec(ctx, mergeIncident,
+		arg.IntoID,
+		arg.Resolve,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
 }
 
 const monitorProject = `-- name: MonitorProject :one

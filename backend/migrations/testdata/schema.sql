@@ -235,6 +235,7 @@ incidents.27 visibility text not null default 'tenant'::text acl=proreta_api=a/p
 incidents.28 updated_at timestamp with time zone not null default now()
 incidents.29 version integer not null default 1
 incidents.30 archived_at timestamp with time zone
+incidents.31 merged_into_id uuid
 invitations.1 id uuid not null
 invitations.2 tenant_id uuid not null
 invitations.3 role text not null
@@ -642,7 +643,7 @@ incident_events incident_events_audience_check CHECK ((audience = ANY (ARRAY['in
 incident_events incident_events_body_check CHECK ((char_length(body) <= 20000))
 incident_events incident_events_data_check CHECK (((jsonb_typeof(data) = 'object'::text) AND (pg_column_size(data) <= 8192)))
 incident_events incident_events_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
-incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text, 'reopened'::text])))
+incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text, 'reopened'::text, 'merged'::text])))
 incident_events incident_events_pkey PRIMARY KEY (id)
 incident_events incident_events_redacted_by_fkey FOREIGN KEY (redacted_by) REFERENCES users(id)
 incident_events incident_events_redacted_check CHECK (((redacted_at IS NULL) OR ((body = ''::text) AND (data = '{}'::jsonb))))
@@ -687,6 +688,8 @@ incidents incidents_check CHECK (((resolved_at IS NULL) = (resolve_reason IS NUL
 incidents incidents_commander_fkey FOREIGN KEY (commander_user_id) REFERENCES users(id)
 incidents incidents_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id)
 incidents incidents_manual_check CHECK (((source = ANY (ARRAY['manual'::text, 'security'::text])) = ((number IS NOT NULL) AND (title IS NOT NULL))))
+incidents incidents_merged_into_check CHECK (((merged_into_id IS NULL) OR (merged_into_id <> id)))
+incidents incidents_merged_into_fkey FOREIGN KEY (tenant_id, merged_into_id) REFERENCES incidents(tenant_id, id)
 incidents incidents_monitor_fkey FOREIGN KEY (tenant_id, monitor_id) REFERENCES monitors(tenant_id, id)
 incidents incidents_number_check CHECK ((number >= 1))
 incidents incidents_number_kind_check CHECK ((number_kind = ANY (ARRAY['incident'::text, 'restricted'::text])))
@@ -695,7 +698,7 @@ incidents incidents_pkey PRIMARY KEY (id)
 incidents incidents_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
 incidents incidents_public_title_check CHECK (((char_length(public_title) >= 1) AND (char_length(public_title) <= 200)))
 incidents incidents_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 64)))
-incidents incidents_resolve_reason_check CHECK ((resolve_reason = ANY (ARRAY['recovered'::text, 'paused'::text, 'deleted'::text, 'url_changed'::text, 'location_changed'::text, 'revoked'::text, 'manual'::text])))
+incidents incidents_resolve_reason_check CHECK ((resolve_reason = ANY (ARRAY['recovered'::text, 'paused'::text, 'deleted'::text, 'url_changed'::text, 'location_changed'::text, 'revoked'::text, 'manual'::text, 'merged'::text])))
 incidents incidents_severity_check CHECK ((severity = ANY (ARRAY['sev1'::text, 'sev2'::text, 'sev3'::text, 'sev4'::text])))
 incidents incidents_source_check CHECK ((source = ANY (ARRAY['monitor'::text, 'specula'::text, 'manual'::text, 'security'::text])))
 incidents incidents_source_owner_check CHECK ((((source = 'monitor'::text) = (monitor_id IS NOT NULL)) AND ((source = 'specula'::text) = (specula_id IS NOT NULL))))
@@ -1021,6 +1024,7 @@ CREATE INDEX incident_status_pages_page_idx ON public.incident_status_pages USIN
 CREATE UNIQUE INDEX incident_status_pages_pkey ON public.incident_status_pages USING btree (tenant_id, incident_id, status_page_id)
 CREATE UNIQUE INDEX incident_tags_pkey ON public.incident_tags USING btree (tenant_id, incident_id, tag)
 CREATE INDEX incident_tags_tag_idx ON public.incident_tags USING btree (tenant_id, tag)
+CREATE INDEX incidents_merged_into_idx ON public.incidents USING btree (tenant_id, merged_into_id) WHERE (merged_into_id IS NOT NULL)
 CREATE INDEX incidents_monitor_started_idx ON public.incidents USING btree (tenant_id, monitor_id, started_at DESC)
 CREATE UNIQUE INDEX incidents_one_open_per_monitor_idx ON public.incidents USING btree (monitor_id) WHERE ((resolved_at IS NULL) AND (monitor_id IS NOT NULL))
 CREATE UNIQUE INDEX incidents_one_open_per_specula_idx ON public.incidents USING btree (specula_id) WHERE ((resolved_at IS NULL) AND (specula_id IS NOT NULL))
@@ -3010,7 +3014,7 @@ AS $function$
         JOIN tenants AS t ON t.id = i.tenant_id
         JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
         JOIN notification_channels AS c ON c.tenant_id = i.tenant_id
-        WHERE i.resolved_at IS NULL
+        WHERE i.resolved_at IS NULL AND i.merged_into_id IS NULL
           AND t.status = 'active' AND t.deleted_at IS NULL
           AND m.notifications_enabled AND NOT m.paused AND m.deleted_at IS NULL
           AND c.deleted_at IS NULL AND c.status = 'active' AND c.reminder_minutes > 0

@@ -191,6 +191,14 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 			if err := systemEvent(ctx, tx, in.TenantID, *incidentID, *res.ResolvedAt, "resolved", map[string]any{"reason": ReasonRecovered}); err != nil {
 				return machine.Output{}, err
 			}
+			// An incident merged into another one closes without telling anyone.
+			merged, err := q.IncidentMerged(ctx, incidentsdb.IncidentMergedParams{TenantID: in.TenantID, ID: *incidentID})
+			if err != nil {
+				return machine.Output{}, fmt.Errorf("incidents: merged: %w", err)
+			}
+			if merged {
+				out.Emit = slices.DeleteFunc(slices.Clone(out.Emit), func(k machine.Kind) bool { return k == machine.KindResolved })
+			}
 		}
 	}
 
