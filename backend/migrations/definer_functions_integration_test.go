@@ -17,6 +17,7 @@ import (
 // definerCalls calls every allow-listed SECURITY DEFINER function with harmless arguments.
 var definerCalls = map[string]string{
 	"auth_lookup_session":               `SELECT * FROM auth_lookup_session('\x00')`,
+	"auth_lookup_api_token":             `SELECT * FROM auth_lookup_api_token('\x00')`,
 	"auth_login_tenant":                 `SELECT auth_login_tenant(gen_random_uuid())`,
 	"auth_create_tenant":                `SELECT auth_create_tenant(gen_random_uuid(), 'lint-probe', 'Probe')`,
 	"auth_count_other_memberships":      `SELECT auth_count_other_memberships(gen_random_uuid(), gen_random_uuid())`,

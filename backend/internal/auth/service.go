@@ -464,6 +464,10 @@ type Principal struct {
 	IncidentAccess string
 	// SecurityAccess is the membership's organization-wide security access ("" when none).
 	SecurityAccess string
+	// APITokenID and APITokenScope are set when the request is authenticated by an API token
+	// instead of a session; SessionID and CSRFToken are then empty.
+	APITokenID    uuid.UUID
+	APITokenScope string
 }
 
 // Login verifies credentials and creates a session.

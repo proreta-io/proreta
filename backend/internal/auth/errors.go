@@ -15,6 +15,8 @@ var (
 	ErrAccountSuspended = errors.New("auth: account suspended")
 	// ErrUnauthenticated means no valid session.
 	ErrUnauthenticated = errors.New("auth: not authenticated")
+	// ErrInsufficientScope means an API token's scope does not allow the operation.
+	ErrInsufficientScope = errors.New("auth: api token scope does not allow this operation")
 	// ErrCSRF means the CSRF token is missing or wrong.
 	ErrCSRF = errors.New("auth: invalid csrf token")
 	// ErrRateLimited means too many failed attempts; see RateLimitedError for the delay.

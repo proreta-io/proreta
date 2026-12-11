@@ -29,7 +29,7 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_approvals,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_org_counters,incident_projects,incident_settings,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
+	want := "api_tokens,audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_approvals,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_org_counters,incident_projects,incident_settings,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
 		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,org_auth_domains,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
 		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,tenants,users"
 	if got := strings.Join(tables, ","); got != want {
@@ -41,6 +41,8 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 // A new definer function fails the lint until it is reviewed and added here.
 var definerAllowList = map[string][]string{
 	"auth_lookup_session": {"proreta_api"},
+	// The API token lookup runs before the tenant is known, like the session lookup.
+	"auth_lookup_api_token": {"proreta_api"},
 	// The login finds the user's tenant before the tenant is known.
 	"auth_login_tenant": {"proreta_api"},
 	// Tenant creation with a plan chosen by the database, the admin adoption check and the
@@ -208,7 +210,8 @@ var extraPolicies = map[string]struct {
 	roles []string
 }{
 	// The SECURITY DEFINER session lookup runs as proreta_owner before the tenant is known.
-	"sessions.owner_session_lookup": {cmd: "r", roles: []string{"proreta_owner"}},
+	"sessions.owner_session_lookup":     {cmd: "r", roles: []string{"proreta_owner"}},
+	"api_tokens.owner_api_token_lookup": {cmd: "r", roles: []string{"proreta_owner"}},
 	// auth_login_tenant reads the user's memberships before the tenant is known.
 	"memberships.owner_membership_lookup": {cmd: "r", roles: []string{"proreta_owner"}},
 	// status_page_member_access reads the project members of a page before the tenant is set.
