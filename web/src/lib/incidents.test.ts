@@ -225,6 +225,9 @@ describe("timeline entries", () => {
     expect(eventSummary(event({ kind: "resolved", data: { reason: "recovered" } }), nameOf)).toBe(
       "Resolved: the check recovered",
     );
+    expect(eventSummary(event({ kind: "reopened" }), nameOf)).toBe(
+      "Reopened: the check failed again",
+    );
     expect(eventSummary(event({ kind: "something_new" }), nameOf)).toBe("something new");
   });
 
