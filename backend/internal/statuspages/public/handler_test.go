@@ -245,7 +245,7 @@ func TestUnsafeBrandingInASnapshotIsDropped(t *testing.T) {
 		h.src.pages["acme"] = stored{payload: payload(t, func(s *statuspages.Snapshot) { s.Page.LogoURL, s.Page.AccentColor = &c.logo, &c.accent })}
 		h.clk.Advance(CacheTTL)
 		r := h.get("/status/acme")
-		if strings.Contains(r.body, "<img") || strings.Contains(r.body, "--accent") || strings.Contains(r.header.Get("Content-Security-Policy"), "img-src https") {
+		if strings.Contains(r.body, "<img") || strings.Contains(r.body, `rel="icon"`) || strings.Contains(r.body, "--accent") || strings.Contains(r.header.Get("Content-Security-Policy"), "img-src https") {
 			t.Errorf("unsafe branding rendered for %+v:\n%s", c, r.header.Get("Content-Security-Policy"))
 		}
 		if !strings.Contains(r.header.Get("Content-Security-Policy"), "img-src 'none'") {
@@ -631,5 +631,17 @@ func TestRSSDescriptionsArePlainText(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Fatalf("the update and the postmortem text should still be readable, found %d", seen)
+	}
+}
+
+func TestLogoIsTheFavicon(t *testing.T) {
+	h := newHarness(t)
+	if r := h.get("/status/acme"); !strings.Contains(r.body, `<link rel="icon" href="https://cdn.example.com/logo.png">`) {
+		t.Errorf("no favicon link:\n%s", r.body)
+	}
+	h.src.pages["acme"] = stored{payload: payload(t, func(s *statuspages.Snapshot) { s.Page.LogoURL = nil })}
+	h.clk.Advance(CacheTTL)
+	if r := h.get("/status/acme"); strings.Contains(r.body, `rel="icon"`) {
+		t.Errorf("favicon link without a logo:\n%s", r.body)
 	}
 }

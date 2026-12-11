@@ -42,11 +42,11 @@ a:hover { color: var(--accent, var(--foreground)); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
-/* The bar shows only with a page accent: a default one is a white stripe in dark mode. */
-header.page { border-top: 3px solid var(--accent, transparent); padding: 32px 0 20px; }
+header.page { padding: 32px 0 20px; }
 .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand img { display: block; max-height: 40px; max-width: 160px; width: auto; height: auto; object-fit: contain; }
-.brand h1 { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+/* The rule under the title shows only with a page accent: a default one is a white line in dark mode. */
+.brand h1 { margin: 0; padding-bottom: 4px; border-bottom: 2px solid var(--accent, transparent); font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .description { margin: 10px 0 0; color: var(--muted-foreground); white-space: pre-line; overflow-wrap: anywhere; max-width: 65ch; }
 
 .eyebrow { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-foreground); }
