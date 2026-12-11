@@ -79,7 +79,7 @@ func (m *Manager) mergeable(ctx context.Context, q *incidentsdb.Queries, a Actor
 	for _, in := range []Incident{src, dst} {
 		switch {
 		case in.Source != SourceManual && in.Source != SourceMonitor:
-			return fmt.Errorf("%w: only manual incidents and incidents opened by a monitor can be merged", ErrInvalidTransition)
+			return fmt.Errorf("%w: a security or Specula incident cannot be merged, only manual incidents and incidents opened by a monitor", ErrInvalidTransition)
 		case in.Status == StatusResolved:
 			return ErrResolved
 		case in.MergedIntoID != nil:

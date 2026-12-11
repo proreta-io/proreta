@@ -60,6 +60,7 @@ describe("incident details", () => {
             incident(),
             incident({ id: "i2", number: 13, title: "Search is down" }),
             incident({ id: "i3", number: 14, title: "Done", status: "resolved" }),
+            incident({ id: "i4", number: 15, title: "Leak", source: "security" }),
           ],
           nextCursor: null,
         }),
@@ -77,6 +78,7 @@ describe("incident details", () => {
       await within(dialog).findByRole("option", { name: /Search is down/ }),
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole("option", { name: /Done/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("option", { name: /Leak/ })).not.toBeInTheDocument();
     await userEvent.selectOptions(choose, "i2");
     await userEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
     await waitFor(() =>

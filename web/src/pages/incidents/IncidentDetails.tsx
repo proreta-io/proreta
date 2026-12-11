@@ -486,8 +486,11 @@ function MergeDialog({
     (x) =>
       x.id !== i.id &&
       x.status !== "resolved" &&
+      !x.mergedIntoId &&
+      !x.archivedAt &&
+      x.projectId === i.projectId &&
       x.visibility === "tenant" &&
-      x.source !== "specula",
+      (x.source === "manual" || x.source === "monitor"),
   );
   const merge = useMutation({
     mutationFn: () => mergeIncident(i.id, target),
