@@ -401,6 +401,9 @@ var operations = map[string]Permission{
 	"leaveorganization":       "account.use",
 	"listidentities":          "account.use",
 	"unlinkidentity":          "account.use",
+	"listapitokens":           "account.use",
+	"createapitoken":          "account.use",
+	"revokeapitoken":          "account.use",
 
 	// Reading the organization's data.
 	"listmonitors":         "monitor.read",

@@ -66,6 +66,7 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `config.trustedProxyHops` | `1` | Trusted proxies in front of the api: `1` for the Gateway of `httpRoute`, `0` only when nothing is in front. |
 | `config.registrationEnabled` | `false` | Self-service creation of organizations (addresses are verified by email only when the platform admin turns that on in Admin, Email, and nothing requires it). The platform admin can override it under Admin, Registration without a redeploy; this is then only the initial value and the fallback. |
 | `config.passwordLoginEnabled` | `true` | `false`: password form for the platform admin only; needs an OAuth provider. |
+| `config.mcpEnabled` | `false` | `true`: serves the MCP endpoint `/mcp` (agents use an API token) and adds an `Exact /mcp` rule to the HTTPRoute. API tokens work with it off. |
 | `config.blockedCIDRs` | `[]` | Extra ranges the SSRF guard refuses (cluster and VPC CIDRs). |
 | `database.secretName` | `""` | Secret with the connection URLs. Empty: `<fullname>-db`. |
 | `database.host` | `""` | PostgreSQL host; required when `database.bootstrap.enabled`. |
@@ -177,6 +178,7 @@ Source of truth: `backend/internal/platform/config/config.go`. Secret names belo
 | `PRORETA_HTTP_ADDR`, `PRORETA_SESSION_TTL`, `PRORETA_COOKIE_SECURE`, `PRORETA_TRUSTED_PROXY_HOPS` (`config.trustedProxyHops`: number of trusted proxies in front of the api, default `1` for the gateway; `0` only with nothing in front) | x | | | | |
 | `PRORETA_REGISTRATION_ENABLED` (`config.registrationEnabled`, default `false` in the chart and in the binary; self-service creation of new organizations) | x | | | | |
 | `PRORETA_PASSWORD_LOGIN_ENABLED` (`config.passwordLoginEnabled`, default `true`, `false` keeps the password form for the platform admin only and needs an OAuth provider) | x | | | | |
+| `PRORETA_MCP_ENABLED` (`config.mcpEnabled`, default `false`; serves `/mcp`) | x | | | | |
 | `PRORETA_OAUTH_ALLOWED_DOMAINS` (`oauth.allowedDomains`, only rendered when non-empty; the Workspace domains organizations may claim) | x | | | | |
 | `PRORETA_OAUTH_GOOGLE_CLIENT_ID`/`_SECRET`, `PRORETA_OAUTH_GITHUB_CLIENT_ID`/`_SECRET` (`secrets.oauth.existingSecret` or `proreta-oauth`, only for providers enabled in `oauth.*.enabled`) | x | **never** | **never** | | |
 | `PRORETA_PUBLIC_URL` (`config.publicUrl`, required; also set on the statuspage Deployment, see below) | x | | x | | |

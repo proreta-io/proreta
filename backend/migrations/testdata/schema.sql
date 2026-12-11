@@ -2,6 +2,7 @@
 -- Regenerate: TEST_DATABASE_ADMIN_URL=... go test ./migrations -run TestIntegrationSchemaSnapshot -update
 
 -- tables
+api_tokens kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 audit_log kind=r owner=proreta_owner rls=true force=true acl=proreta_api=a/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=a/proreta_owner
 auth_identities kind=r owner=proreta_owner rls=false force=false acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 check_results kind=p owner=proreta_owner rls=true force=true partition by RANGE (checked_at) acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
@@ -60,6 +61,16 @@ tenants kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/prore
 users kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 
 -- columns
+api_tokens.1 id uuid not null
+api_tokens.2 tenant_id uuid not null
+api_tokens.3 user_id uuid not null
+api_tokens.4 name text not null
+api_tokens.5 scope text not null
+api_tokens.6 token_hash bytea not null
+api_tokens.7 created_at timestamp with time zone not null default now()
+api_tokens.8 expires_at timestamp with time zone not null
+api_tokens.9 last_used_at timestamp with time zone acl=proreta_api=w/proreta_owner
+api_tokens.10 revoked_at timestamp with time zone acl=proreta_api=w/proreta_owner
 audit_log.1 id uuid not null
 audit_log.2 tenant_id uuid not null
 audit_log.3 actor_user_id uuid
@@ -565,6 +576,12 @@ users.13 is_system_admin boolean not null default false
 users.14 deleted_at timestamp with time zone
 
 -- constraints
+api_tokens api_tokens_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100)))
+api_tokens api_tokens_pkey PRIMARY KEY (tenant_id, id)
+api_tokens api_tokens_scope_check CHECK ((scope = ANY (ARRAY['read'::text, 'write'::text])))
+api_tokens api_tokens_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES memberships(tenant_id, user_id) ON DELETE CASCADE
+api_tokens api_tokens_token_hash_check CHECK ((length(token_hash) = 32))
+api_tokens api_tokens_token_hash_key UNIQUE (token_hash)
 audit_log audit_log_action_check CHECK (((length(action) >= 1) AND (length(action) <= 100)))
 audit_log audit_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id)
 audit_log audit_log_entity_type_check CHECK (((length(entity_type) >= 1) AND (length(entity_type) <= 100)))
@@ -980,6 +997,9 @@ users users_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled':
 users users_system_admin_is_platform_admin CHECK ((is_platform_admin OR (NOT is_system_admin)))
 
 -- indexes
+CREATE UNIQUE INDEX api_tokens_pkey ON public.api_tokens USING btree (tenant_id, id)
+CREATE INDEX api_tokens_tenant_user_idx ON public.api_tokens USING btree (tenant_id, user_id)
+CREATE UNIQUE INDEX api_tokens_token_hash_key ON public.api_tokens USING btree (token_hash)
 CREATE INDEX audit_log_created_idx ON public.audit_log USING btree (created_at)
 CREATE UNIQUE INDEX audit_log_pkey ON public.audit_log USING btree (id)
 CREATE INDEX audit_log_tenant_created_idx ON public.audit_log USING btree (tenant_id, created_at DESC)
@@ -1140,6 +1160,8 @@ CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)
 CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)
 
 -- policies
+api_tokens owner_api_token_lookup cmd=r permissive=true to=proreta_owner using true
+api_tokens tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 audit_log tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 check_results owner_rollup_read cmd=r permissive=true to=proreta_owner using true
 check_results tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -1269,6 +1291,7 @@ auth_create_tenant(uuid,text,text) owner=proreta_owner definer=true acl=proreta_
 auth_domain_lookup(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_invitation_lookup(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_login_tenant(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_lookup_api_token(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_lookup_session(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_revoke_user_sessions(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_sync_platform_admin(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -2531,6 +2554,23 @@ AS $function$
              (t.slug = 'default') DESC, m.created_at, m.tenant_id
     LIMIT 1
 $function$
+CREATE OR REPLACE FUNCTION public.auth_lookup_api_token(p_token_hash bytea)
+ RETURNS TABLE(id uuid, user_id uuid, tenant_id uuid, scope text, name text, expires_at timestamp with time zone, last_used_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT k.id, k.user_id, k.tenant_id, k.scope, k.name, k.expires_at, k.last_used_at
+    FROM api_tokens AS k
+    JOIN users AS u ON u.id = k.user_id
+    JOIN tenants AS t ON t.id = k.tenant_id
+    WHERE k.token_hash = p_token_hash
+      AND k.revoked_at IS NULL
+      AND k.expires_at > now()
+      AND u.status = 'active'
+      AND t.status = 'active'
+      AND t.deleted_at IS NULL
+$function$
 CREATE OR REPLACE FUNCTION public.auth_lookup_session(p_token_hash bytea)
  RETURNS TABLE(id uuid, user_id uuid, tenant_id uuid, csrf_token text, created_at timestamp with time zone, expires_at timestamp with time zone, last_seen_at timestamp with time zone)
  LANGUAGE sql
@@ -2559,11 +2599,13 @@ DECLARE
     n      integer;
     total  integer := 0;
 BEGIN
-    FOR t IN SELECT DISTINCT s.tenant_id FROM sessions AS s WHERE s.user_id = p_user_id LOOP
+    FOR t IN SELECT s.tenant_id FROM sessions AS s WHERE s.user_id = p_user_id
+             UNION SELECT k.tenant_id FROM api_tokens AS k WHERE k.user_id = p_user_id AND k.revoked_at IS NULL LOOP
         PERFORM set_config('app.tenant_id', t::text, true);
         DELETE FROM sessions AS s WHERE s.tenant_id = t AND s.user_id = p_user_id;
         GET DIAGNOSTICS n = ROW_COUNT;
         total := total + n;
+        UPDATE api_tokens AS k SET revoked_at = now() WHERE k.tenant_id = t AND k.user_id = p_user_id AND k.revoked_at IS NULL;
     END LOOP;
     PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
     RETURN total;

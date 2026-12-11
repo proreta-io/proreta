@@ -34,6 +34,21 @@ spec:
           name: {{ include "proreta.componentName" (dict "ctx" . "component" "api") }}
           port: {{ .Values.api.service.port }}
           weight: 1
+    {{- if and (kindIs "bool" .Values.config.mcpEnabled) .Values.config.mcpEnabled }}
+    {{- /* The MCP endpoint is one fixed path of the api, outside the API prefix. */}}
+    - matches:
+        - path:
+            type: Exact
+            value: /mcp
+      timeouts:
+        request: {{ .Values.httpRoute.apiRequestTimeout }}
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: {{ include "proreta.componentName" (dict "ctx" . "component" "api") }}
+          port: {{ .Values.api.service.port }}
+          weight: 1
+    {{- end }}
     {{- if .Values.statuspage.enabled }}
     {{- /* Public status pages: /status and /status/... go to the renderer, nothing else. */}}
     - matches:

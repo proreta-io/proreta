@@ -151,6 +151,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		RegistrationEnabled:     cfg.RegistrationEnabled,
 		PublicURL:               cfg.PublicURL,
 		PasswordLoginEnabled:    cfg.PasswordLoginEnabled,
+		MCPEnabled:              cfg.MCPEnabled,
 		StatusPageCustomDomains: cfg.StatusPageCustomDomains,
 	}, api.Deps{
 		Auth:      authSvc,

@@ -263,6 +263,7 @@ expect_fail "speculagw with a typo" --msg "additional properties 'replica' not a
 expect_fail "status path moved" --set httpRoute.statusPathPrefix=/pages
 expect_fail "password login off without an OAuth provider" --set config.passwordLoginEnabled=false
 expect_fail "passwordLoginEnabled not a boolean" --set-string config.passwordLoginEnabled=no
+expect_fail "mcpEnabled not a boolean" --set-string config.mcpEnabled=yes
 expect_fail "upper-case allowed domain" --set oauth.allowedDomains[0]=Example.com
 expect_fail "wildcard allowed domain" --set "oauth.allowedDomains[0]=*.example.com"
 expect_fail "oauth without remote key" "${eso_args[@]}" --set oauth.google.enabled=true --set secrets.oauth.remoteKey=

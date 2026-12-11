@@ -45,6 +45,10 @@ config:
   # platform admin (`/login?admin`), for an OAuth-only installation. Needs at least one provider in
   # `oauth` below.
   passwordLoginEnabled: true
+  # PRORETA_MCP_ENABLED (api only): serves the MCP endpoint /mcp, so an agent can manage Proreta with an
+  # API token (created under the account page; see docs/mcp.md). Off by default; with it on, the
+  # HTTPRoute also sends /mcp to the api. API tokens work with it off (scripts, CI).
+  mcpEnabled: false
   # PRORETA_PUBLIC_URL (api, jobs and statuspage), REQUIRED: the https URL users open, without a
   # trailing slash, for example https://proreta.example.com. Plain http is accepted only for
   # localhost, 127.0.0.1 and [::1] (a local trial) and then needs cookieSecure: false. Linked from Slack messages and

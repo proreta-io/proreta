@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,6 +74,8 @@ type Config struct {
 	// PasswordLoginEnabled is PRORETA_PASSWORD_LOGIN_ENABLED; auth enforces it, the api only
 	// reports it.
 	PasswordLoginEnabled bool
+	// MCPEnabled serves /mcp (PRORETA_MCP_ENABLED); off, the path is not routed and answers 404.
+	MCPEnabled bool
 	// StatusPageCustomDomains is PRORETA_STATUS_PAGE_CUSTOM_DOMAINS: with false every status page
 	// domain operation answers 404 custom-domains-disabled.
 	StatusPageCustomDomains bool
@@ -195,10 +198,14 @@ func NewHandler(cfg Config, deps Deps) (http.Handler, error) {
 		RequestErrorHandlerFunc:  badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) { writeError(w, r, s.log, err) },
 	})
-	return gen.HandlerWithOptions(strict, gen.ChiServerOptions{
+	h := gen.HandlerWithOptions(strict, gen.ChiServerOptions{
 		BaseRouter:       r,
 		ErrorHandlerFunc: badRequest,
-	}), nil
+	})
+	if !cfg.MCPEnabled {
+		return h, nil
+	}
+	return s.withMCP(h, spec)
 }
 
 // apiHeaders keeps API responses (sessions, CSRF tokens, tenant data) out of shared caches and
@@ -258,15 +265,22 @@ func (s *server) resolve(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{}, errors.New("api: session slot missing")
 	}
 	slot.once.Do(func() {
-		c, err := r.Cookie(s.sessionCookieName())
-		if err != nil {
+		// A bearer header selects the API token and ignores the cookie; any other Authorization
+		// header (basic auth of a proxy) is not ours and changes nothing.
+		if token, ok := bearerToken(r); ok {
+			slot.principal, slot.err = s.auth.AuthenticateAPIToken(r.Context(), token)
+		} else if c, err := r.Cookie(s.sessionCookieName()); err != nil {
 			slot.err = auth.ErrUnauthenticated
 			return
+		} else {
+			slot.principal, slot.err = s.auth.Authenticate(r.Context(), c.Value)
 		}
-		slot.principal, slot.err = s.auth.Authenticate(r.Context(), c.Value)
 		if slot.err == nil {
 			// Every later log line of the request, including the access log, carries the tenant.
 			logging.SetTenantID(r.Context(), slot.principal.TenantID.String())
+			if slot.principal.APITokenID != uuid.Nil {
+				logging.SetAPITokenID(r.Context(), slot.principal.APITokenID.String())
+			}
 		}
 	})
 	return slot.principal, slot.err
@@ -285,13 +299,28 @@ func (s *server) authenticate(_ context.Context, in *openapi3filter.Authenticati
 	if err != nil {
 		return err
 	}
+	isToken := p.APITokenID != uuid.Nil
 	switch in.SecuritySchemeName {
+	case "bearerAuth":
+		if !isToken {
+			return auth.ErrUnauthenticated
+		}
+		if !auth.ScopeAllowsMethod(p.APITokenScope, r.Method) {
+			return auth.ErrInsufficientScope
+		}
 	case "cookieAuth":
+		if isToken {
+			// A token reaches only the operations that list bearerAuth, never a session-only one.
+			return auth.ErrUnauthenticated
+		}
 		// Defence in depth: unsafe methods need the CSRF token even if the spec forgets it.
 		if isUnsafe(r.Method) && !auth.CSRFValid(p.CSRFToken, r.Header.Get(csrfHeader)) {
 			return auth.ErrCSRF
 		}
 	case "csrfToken":
+		if isToken {
+			return auth.ErrUnauthenticated
+		}
 		if !auth.CSRFValid(p.CSRFToken, r.Header.Get(csrfHeader)) {
 			return auth.ErrCSRF
 		}
@@ -299,6 +328,15 @@ func (s *server) authenticate(_ context.Context, in *openapi3filter.Authenticati
 		return fmt.Errorf("api: unsupported security scheme %q", in.SecuritySchemeName)
 	}
 	return nil
+}
+
+// bearerToken returns the credential of an "Authorization: Bearer" header.
+func bearerToken(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	if len(h) < 8 || !strings.EqualFold(h[:7], "bearer ") {
+		return "", false
+	}
+	return strings.TrimSpace(h[7:]), true
 }
 
 func isUnsafe(method string) bool {

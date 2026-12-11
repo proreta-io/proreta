@@ -176,16 +176,29 @@ func TestSpecUnsafeOperationsRequireCSRF(t *testing.T) {
 		if len(security) == 0 {
 			t.Errorf("%s %s (%s): no security requirement", o.method, o.path, o.id)
 		}
+		// An operation that accepts an API token lists it as an extra requirement; the session
+		// requirement must still carry the CSRF token, and the header is then optional (a token
+		// sends none).
+		var bearer, session bool
 		for _, req := range security {
 			_, cookie := req["cookieAuth"]
 			_, csrf := req["csrfToken"]
-			if !cookie || !csrf {
-				t.Errorf("%s %s (%s): security requirement %v lacks cookieAuth+csrfToken", o.method, o.path, o.id, req)
+			_, tok := req["bearerAuth"]
+			switch {
+			case cookie && csrf && !tok:
+				session = true
+			case tok && !cookie && !csrf:
+				bearer = true
+			default:
+				t.Errorf("%s %s (%s): security requirement %v is neither cookieAuth+csrfToken nor bearerAuth", o.method, o.path, o.id, req)
 			}
 		}
+		if !session {
+			t.Errorf("%s %s (%s): no cookieAuth+csrfToken requirement", o.method, o.path, o.id)
+		}
 		p := o.op.Parameters.GetByInAndName(openapi3.ParameterInHeader, csrfHeader)
-		if p == nil || !p.Required {
-			t.Errorf("%s %s (%s): missing required %s header parameter", o.method, o.path, o.id, csrfHeader)
+		if p == nil || p.Required == bearer {
+			t.Errorf("%s %s (%s): the %s header parameter must be present, and required unless a token is accepted", o.method, o.path, o.id, csrfHeader)
 		}
 	}
 }
@@ -339,5 +352,52 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 		if strings.HasPrefix(typ, "urn:proreta:problem:") && !slices.Contains(emitted, typ) {
 			t.Errorf("ProblemType documents %s, which errors.go does not emit", typ)
 		}
+	}
+}
+
+// tokenOperations is the allowlist of operations an API token may call (security requirement
+// bearerAuth): reads, creating, pausing and resuming monitors, and day-to-day work on incidents and
+// security findings (open, update, post to the timeline, acknowledge, change status, follow-ups,
+// deadlines, postmortem text). Not allowed: deletes, administration, token management, anything that
+// carries a secret, and the governance steps of incidents that a person must take (approvals,
+// access lists, redacting, archiving, publishing to a status page or a postmortem, templates,
+// project membership).
+// Widening it is a security decision: edit this list in the same change.
+var tokenOperations = []string{
+	"CreateMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
+	"ListChannels", "ListMonitorChecks", "ListMonitorIncidents", "ListMonitors", "ListProjects", "ListStatusPages",
+	"PauseMonitor", "ResumeMonitor",
+	// Incidents and security findings.
+	"AcknowledgeIncident", "AddIncidentDeadline", "CompleteIncidentDeadline", "CreateFindingFollowup",
+	"CreateIncident", "CreateIncidentFollowup", "CreateOrganizationIncident", "CreateSecurityFinding",
+	"GetIncident", "GetIncidentStats", "GetPostmortem", "GetSecurityFinding", "GetSecurityFindingStats",
+	"LinkIncidentMonitor", "ListFindingFollowups", "ListIncidentDeadlines", "ListIncidentEvents",
+	"ListIncidentFollowups", "ListIncidents", "ListProjectIncidents", "ListSecurityFindings",
+	"PostIncidentEvent", "PutPostmortem", "SetIncidentCommander", "SetIncidentStatus", "SetIncidentTags",
+	"UnlinkIncidentMonitor", "UpdateFindingFollowup", "UpdateIncident", "UpdateIncidentFollowup", "UpdateSecurityFinding",
+	// Projects: create, rename, delete an empty one, read the member list, and list a project as
+	// affected by an organization incident. Changing who is in a project stays with people.
+	"CreateProject", "DeleteProject", "LinkIncidentProject", "ListProjectMembers", "UnlinkIncidentProject", "UpdateProject",
+}
+
+func TestSpecBearerAuthAllowlist(t *testing.T) {
+	spec, ops := specOperations(t)
+	var got []string
+	for _, o := range ops {
+		security := spec.Security
+		if o.op.Security != nil {
+			security = *o.op.Security
+		}
+		for _, req := range security {
+			if _, ok := req["bearerAuth"]; ok {
+				got = append(got, o.id)
+			}
+		}
+	}
+	slices.Sort(got)
+	want := slices.Clone(tokenOperations)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("operations that accept an API token = %v, want %v", got, want)
 	}
 }

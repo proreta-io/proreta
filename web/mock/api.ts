@@ -737,6 +737,7 @@ const routes: Route[] = [
     },
   ],
   ["GET", "/api/v1/auth/identities", () => ok({ items: [] })],
+  ["GET", "/api/v1/auth/api-tokens", () => ok({ items: [] })],
   ["GET", "/api/v1/organization/auth-domains", () => ok({ items: [] })],
   [
     "GET",

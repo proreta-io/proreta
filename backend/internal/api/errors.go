@@ -40,6 +40,7 @@ const (
 	problemUnauthenticated         = "urn:proreta:problem:unauthenticated"
 	problemInvalidCredentials      = "urn:proreta:problem:invalid-credentials" //nolint:gosec // G101: problem type URN, not a credential
 	problemCSRF                    = "urn:proreta:problem:csrf"
+	problemInsufficientScope       = "urn:proreta:problem:insufficient-scope"
 	problemRateLimited             = "urn:proreta:problem:rate-limited"
 	problemNotFound                = "urn:proreta:problem:not-found"
 	problemMethodNotAllowed        = "urn:proreta:problem:method-not-allowed"
@@ -107,6 +108,7 @@ var (
 // logged and returned as a generic 500 without detail.
 func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	p := httpx.Problem{RequestID: logging.RequestID(r.Context()), Instance: r.URL.Path}
+	err = securityFailure(err)
 	if strings.HasPrefix(r.URL.Path, monitors.HeartbeatPath) {
 		// The path of a ping carries its secret token; it is never echoed.
 		p.Instance = monitors.HeartbeatPath + "{token}"
@@ -132,6 +134,9 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		for _, f := range valErr.Fields {
 			p.FieldErrors = append(p.FieldErrors, httpx.FieldError{Field: f.Field, Message: f.Message})
 		}
+	case errors.Is(err, auth.ErrInsufficientScope):
+		p.Type, p.Title, p.Status = problemInsufficientScope, "API token scope too narrow", http.StatusForbidden
+		p.Detail = "This API token has the read scope; create a token with the write scope for this operation."
 	case errors.Is(err, auth.ErrCSRF):
 		p.Type, p.Title, p.Status = problemCSRF, "Missing or invalid CSRF token", http.StatusForbidden
 	case errors.Is(err, auth.ErrUnauthenticated):
@@ -331,7 +336,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status = problemNotFound, "No account found", http.StatusNotFound
 		p.Detail = "No account matches. Invite the person instead if they do not have one yet."
 	case errors.Is(err, errNotFound), errors.Is(err, routers.ErrPathNotFound), errors.Is(err, monitors.ErrNotFound), errors.Is(err, queries.ErrNotFound), errors.Is(err, admin.ErrNotFound),
-		errors.Is(err, notify.ErrChannelNotFound), errors.Is(err, auth.ErrMemberNotFound), errors.Is(err, auth.ErrInvitationNotFound),
+		errors.Is(err, notify.ErrChannelNotFound), errors.Is(err, auth.ErrMemberNotFound), errors.Is(err, auth.ErrAPITokenNotFound), errors.Is(err, auth.ErrInvitationNotFound),
 		errors.Is(err, auth.ErrOrganizationNotFound), errors.Is(err, projects.ErrNotFound), errors.Is(err, projects.ErrMemberNotFound),
 		errors.Is(err, statuspages.ErrNotFound), errors.Is(err, specula.ErrNotFound), errors.Is(err, incidents.ErrNotFound), errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrAuthDomainNotFound),
 		errors.Is(err, auth.ErrVerificationInvalid), errors.Is(err, auth.ErrResetInvalid), errors.Is(err, auth.ErrEmailDisabled):
@@ -451,4 +456,25 @@ func nextCursor(c string) *string {
 		return nil
 	}
 	return &c
+}
+
+// securityFailure picks the error to report when an operation accepts several credentials (session
+// or API token) and none passed: a token with too narrow a scope, then a missing CSRF token, then
+// the first failure, so the one credential the caller did send decides the answer.
+func securityFailure(err error) error {
+	var sre *openapi3filter.SecurityRequirementsError
+	if !errors.As(err, &sre) {
+		return err
+	}
+	for _, target := range []error{auth.ErrInsufficientScope, auth.ErrCSRF} {
+		for _, e := range sre.Errors {
+			if errors.Is(e, target) {
+				return e
+			}
+		}
+	}
+	if len(sre.Errors) > 0 {
+		return sre.Errors[0]
+	}
+	return err
 }

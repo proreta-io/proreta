@@ -7,6 +7,7 @@ const identities = (passwordSet = true, passwordLoginEnabled = true) => ({
   "GET /api/v1/auth/identities": () => json({ items: [], passwordSet, passwordLoginEnabled }),
   "GET /api/v1/auth/providers": () =>
     json({ providers: [], passwordLoginEnabled: true, registrationEnabled: false }),
+  "GET /api/v1/auth/api-tokens": () => json({ items: [] }),
 });
 
 const NEW = "a new long passphrase";
