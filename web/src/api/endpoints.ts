@@ -1129,6 +1129,14 @@ export const setIncidentArchived = (incidentId: string, archived: boolean) =>
 export const archiveResolvedIncidents = (body: { projectId?: string; monitorId?: string }) =>
   unwrap(client.POST("/api/v1/incident-archive", { body }));
 
+/** Deletes the archived incidents of a project or monitor for good (at most 1000 per call). */
+export const deleteArchivedIncidents = (body: { projectId?: string; monitorId?: string }) =>
+  unwrap(client.POST("/api/v1/incident-archive/purge", { body }));
+
+/** Deletes a resolved incident for good, with its timeline, follow-ups and postmortem. */
+export const deleteIncident = (incidentId: string) =>
+  unwrap(client.DELETE("/api/v1/incidents/{incidentId}", incidentPath(incidentId)));
+
 export const getManagedIncident = (incidentId: string) =>
   unwrap(client.GET("/api/v1/incidents/{incidentId}", incidentPath(incidentId)));
 

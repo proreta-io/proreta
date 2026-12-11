@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { errorMeta } from "../../api/client";
 import {
   archiveResolvedIncidents,
+  deleteArchivedIncidents,
   getIncidentStats,
   incidentKeys,
   listManagedIncidents,
@@ -88,6 +89,7 @@ function IncidentList() {
   const [filter, setFilter] = useState<IncidentFilter>({});
   const [creating, setCreating] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [purging, setPurging] = useState(false);
   const toast = useToast();
   const queryClient = useQueryClient();
   const clear = useMutation({
@@ -99,6 +101,18 @@ function IncidentList() {
     },
     onError: (err) => {
       setClearing(false);
+      toast(incidentErrorMessage(err), "error");
+    },
+  });
+  const purge = useMutation({
+    mutationFn: () => deleteArchivedIncidents(projectId ? { projectId } : {}),
+    onSuccess: ({ deleted }) => {
+      setPurging(false);
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      toast(deleted === 1 ? "Deleted 1 incident" : `Deleted ${deleted} incidents`);
+    },
+    onError: (err) => {
+      setPurging(false);
       toast(incidentErrorMessage(err), "error");
     },
   });
@@ -259,6 +273,11 @@ function IncidentList() {
               Archive resolved
             </Button>
           )}
+        {filter.archived && can.org("incident.delete") && (
+          <Button variant="ghost-destructive" size="small" onClick={() => setPurging(true)}>
+            Delete archived incidents
+          </Button>
+        )}
         <Checkbox
           label="Mine"
           description="Opened or led by me"
@@ -280,6 +299,23 @@ function IncidentList() {
             Every resolved incident {projectName ? `of ${projectName}` : "you may update"} moves to
             the archive. Nothing is deleted: open the archive to read them, and take one out of it
             from its page. Status pages are not changed.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {purging && (
+        <ConfirmDialog
+          title="Delete the archived incidents?"
+          confirmLabel="Delete incidents"
+          busy={purge.isPending}
+          onConfirm={() => purge.mutate()}
+          onCancel={() => setPurging(false)}
+        >
+          <p>
+            This deletes every archived incident {projectName ? `of ${projectName}` : "you may see"}{" "}
+            for good, with its timeline, follow-ups and postmortem and the incidents merged into it.
+            It cannot be undone. Security findings that point at them stay, no longer linked. One
+            run deletes about 1000 incidents; run it again if you want more removed.
           </p>
         </ConfirmDialog>
       )}

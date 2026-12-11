@@ -4,6 +4,7 @@ import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { ApiError, errorMeta } from "../../api/client";
 import {
   acknowledgeIncident,
+  deleteIncident,
   getManagedIncident,
   incidentKeys,
   listManagedIncidents,
@@ -330,6 +331,8 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
   const navigate = useNavigate();
   const [moving, setMoving] = useState<ManualStatus | null>(null);
   const [merging, setMerging] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = usePermissions().org("incident.delete");
   const after = (incident: ManagedIncident) => {
     queryClient.setQueryData(incidentKeys.one(i.id), incident);
     void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
@@ -362,6 +365,19 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
     },
     onError: (err) => fail(err, "Could not change the archive."),
   });
+  const remove = useMutation({
+    mutationFn: () => deleteIncident(i.id),
+    onSuccess: () => {
+      void navigate("/incidents");
+      queryClient.removeQueries({ queryKey: incidentKeys.one(i.id) });
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      toast("Incident deleted");
+    },
+    onError: (err) => {
+      setDeleting(false);
+      fail(err, "Could not delete the incident.");
+    },
+  });
   const statuses = nextStatuses(i).filter(
     (s) => s !== "resolved" || mayResolve(i, userId, canManage),
   );
@@ -386,6 +402,11 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
         {canManage && mergeable(i) && (
           <Button variant="ghost" onClick={() => setMerging(true)}>
             Merge into…
+          </Button>
+        )}
+        {resolved && canDelete && (
+          <Button variant="ghost-destructive" onClick={() => setDeleting(true)}>
+            Delete incident
           </Button>
         )}
         {resolved && (
@@ -422,6 +443,21 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
           )}
         </Field>
       </div>
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this incident?"
+          confirmLabel="Delete incident"
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setDeleting(false)}
+        >
+          <p>
+            This deletes the incident for good, with its timeline, follow-ups, postmortem and the
+            incidents merged into it. It cannot be undone. Security findings that point at it stay,
+            no longer linked to it.
+          </p>
+        </ConfirmDialog>
+      )}
       {merging && (
         <MergeDialog
           incident={i}

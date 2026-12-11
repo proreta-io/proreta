@@ -1,7 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ManagedIncident } from "../../api/endpoints";
-import { base, event, followup, incident, incidentProblem, sent } from "../../test/incidents";
+import {
+  base,
+  event,
+  followup,
+  incident,
+  incidentProblem,
+  sent,
+  stats,
+} from "../../test/incidents";
 import { json, mockApi, problem, renderApp } from "../../test/utils";
 
 const events = [
@@ -643,5 +651,41 @@ describe("incident times", () => {
     renderApp("/incidents/i1");
     await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
     expect(screen.queryByLabelText("Started")).not.toBeInTheDocument();
+  });
+});
+
+describe("deleting an incident", () => {
+  const resolved = { status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" } as const;
+
+  it("deletes a resolved incident after a confirmation and goes back to the list", async () => {
+    const mock = mockApi({
+      ...detail(resolved),
+      "GET /api/v1/incidents": () => json({ items: [], nextCursor: null }),
+      "GET /api/v1/incident-stats": () => json(stats()),
+      "DELETE /api/v1/incidents/i1": () => new Response(null, { status: 204 }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this incident?" });
+    expect(dialog).toHaveTextContent("for good");
+    expect(dialog).toHaveTextContent("cannot be undone");
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete incident" }));
+    expect(await screen.findByText("Incident deleted")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Incidents" })).toBeInTheDocument();
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1")).toHaveLength(1);
+  });
+
+  it("offers no delete while the incident is open, or to a member", async () => {
+    mockApi(detail());
+    const first = renderApp("/incidents/i1");
+    await heading();
+    expect(screen.queryByRole("button", { name: "Delete incident" })).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(detail(resolved, "member"));
+    renderApp("/incidents/i1");
+    await screen.findByRole("button", { name: "Archive" });
+    expect(screen.queryByRole("button", { name: "Delete incident" })).not.toBeInTheDocument();
   });
 });
