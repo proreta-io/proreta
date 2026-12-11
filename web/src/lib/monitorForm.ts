@@ -64,6 +64,7 @@ export interface MonitorFormValues {
   notificationsEnabled: boolean;
   /** Whether status pages list the monitor's incidents. */
   incidentsOnStatusPage: boolean;
+  incidentsEnabled: boolean;
   /** Selected notification channels; none means the active channels of the project. */
   channelIds: string[];
   /** The monitor's project; empty lets the server use the Default project. */
@@ -102,6 +103,7 @@ export const formFields = [
   "failureThreshold",
   "notificationsEnabled",
   "incidentsOnStatusPage",
+  "incidentsEnabled",
   "channelIds",
   "projectId",
   "speculaId",
@@ -158,6 +160,7 @@ export const emptyMonitorForm: MonitorFormValues = {
   failureThreshold: 2,
   notificationsEnabled: true,
   incidentsOnStatusPage: true,
+  incidentsEnabled: true,
   channelIds: [],
   projectId: "",
   speculaId: "",
@@ -194,6 +197,7 @@ export function valuesFromMonitor(m: MonitorDetail): MonitorFormValues {
       m.http?.failureThreshold ?? m.tcp?.failureThreshold ?? emptyMonitorForm.failureThreshold,
     notificationsEnabled: m.notificationsEnabled,
     incidentsOnStatusPage: m.incidentsOnStatusPage,
+    incidentsEnabled: m.incidentsEnabled,
     channelIds: m.channelIds,
     projectId: m.projectId,
     speculaId: m.location?.speculaId ?? "",
@@ -439,6 +443,7 @@ export function toMonitorRequest(v: MonitorFormValues): MonitorUpdate {
     name: v.name.trim(),
     notificationsEnabled: v.notificationsEnabled,
     incidentsOnStatusPage: v.incidentsOnStatusPage,
+    incidentsEnabled: v.incidentsEnabled,
     channelIds: v.channelIds,
     ...(v.projectId ? { projectId: v.projectId } : {}),
     // Heartbeats have no location.
@@ -470,6 +475,7 @@ export function toCreateRequest(v: MonitorFormValues): MonitorCreate {
     name: v.name.trim(),
     notificationsEnabled: v.notificationsEnabled,
     incidentsOnStatusPage: v.incidentsOnStatusPage,
+    incidentsEnabled: v.incidentsEnabled,
     channelIds: v.channelIds,
     ...(v.projectId ? { projectId: v.projectId } : {}),
     ...(v.type !== "heartbeat" && v.speculaId ? { location: locationOf(v) } : {}),

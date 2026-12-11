@@ -342,6 +342,7 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
     name,
     notificationsEnabled: true,
     incidentsOnStatusPage: true,
+    incidentsEnabled: true,
     paused,
     status: paused ? "unknown" : status,
     statusSince: ago(status === "down" ? 42 : 60 * 24 * (i + 1)),

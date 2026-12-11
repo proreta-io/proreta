@@ -38,6 +38,7 @@ const listItem = (over: Partial<MonitorListItem>): MonitorListItem => ({
   type: "http",
   notificationsEnabled: true,
   incidentsOnStatusPage: true,
+  incidentsEnabled: true,
   paused: false,
   status: "up",
   statusSince: new Date(Date.now() - 3_600_000).toISOString(),
@@ -506,6 +507,7 @@ describe("monitor form", () => {
       },
       notificationsEnabled: false,
       incidentsOnStatusPage: true,
+      incidentsEnabled: true,
       channelIds: [],
     });
     expect(screen.getByRole("status")).toHaveTextContent("Monitor created");
@@ -560,6 +562,7 @@ describe("monitor form", () => {
       tcp: { host: "db.example.com", port: 5432, failureThreshold: 2 },
       notificationsEnabled: true,
       incidentsOnStatusPage: true,
+      incidentsEnabled: true,
       channelIds: [],
     });
     expect(screen.getByText("db.example.com:5432")).toBeInTheDocument();
@@ -1715,6 +1718,7 @@ describe("watchdogs", () => {
       heartbeat: { expectedIntervalSeconds: 900, graceSeconds: 120 },
       notificationsEnabled: true,
       incidentsOnStatusPage: true,
+      incidentsEnabled: true,
       channelIds: [],
     });
     expect(screen.getByLabelText("Heartbeat URL")).toHaveValue(url);
@@ -1825,6 +1829,7 @@ describe("watchdogs", () => {
       heartbeat: { expectedIntervalSeconds: 60, graceSeconds: 60 },
       notificationsEnabled: true,
       incidentsOnStatusPage: true,
+      incidentsEnabled: true,
       channelIds: [],
     });
   });
@@ -1875,6 +1880,7 @@ describe("watchdogs", () => {
         }),
         notificationsEnabled: true,
         incidentsOnStatusPage: true,
+        incidentsEnabled: true,
         channelIds: [],
         location: { type: "cloud" },
       });

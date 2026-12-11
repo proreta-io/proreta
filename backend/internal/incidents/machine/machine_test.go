@@ -327,3 +327,18 @@ func TestReplayShapes(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) { run(t, notify, c.steps) })
 	}
 }
+
+// A monitor that opens no incidents still goes down and up, but never opens or notifies; an incident
+// that was already open is resolved when it recovers.
+func TestNoIncidents(t *testing.T) {
+	cfg := Config{FailureThreshold: 1, NotificationsEnabled: true, NoIncidents: true}
+	run(t, cfg, []step{
+		{res: fail(0), status: Down, transition: None},
+		{res: fail(1), status: Down, transition: None},
+		{res: ok(2), status: Up, transition: None},
+	})
+	out := Apply(Input{Monitor: MonitorState{Status: Down, IncidentOpen: true}, Location: LocationState{Status: Down}, Result: ok(0), Config: cfg, Now: at(0)})
+	if out.Transition != Resolved || !slices.Equal(out.Emit, []Kind{KindResolved}) {
+		t.Fatalf("an open incident was not resolved: %s %v", out.Transition, out.Emit)
+	}
+}

@@ -960,6 +960,7 @@ paths:
                     name: Website
                     notificationsEnabled: true
                     incidentsOnStatusPage: true
+                    incidentsEnabled: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -990,6 +991,7 @@ paths:
                     name: Nightly backup
                     notificationsEnabled: true
                     incidentsOnStatusPage: true
+                    incidentsEnabled: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -7909,6 +7911,13 @@ components:
             Whether status pages list this monitor's incidents. Off: the incidents are still opened,
             notified and resolved, and the component and its bars still follow the checks, but the
             page lists no incident for it.
+        incidentsEnabled:
+          type: boolean
+          description: |
+            Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+            component of a status page and its bars still follow the results, but no incident is
+            opened, so nobody is notified of the outage. An incident that is already open is still
+            resolved when the monitor recovers.
         projectId:
           type: string
           format: uuid
@@ -7947,6 +7956,13 @@ components:
             Whether status pages list this monitor's incidents. Off: the incidents are still opened,
             notified and resolved, and the component and its bars still follow the checks, but the
             page lists no incident for it.
+        incidentsEnabled:
+          type: boolean
+          description: |
+            Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+            component of a status page and its bars still follow the results, but no incident is
+            opened, so nobody is notified of the outage. An incident that is already open is still
+            resolved when the monitor recovers.
         projectId:
           type: string
           format: uuid
@@ -8027,7 +8043,7 @@ components:
       description: |
         A monitor in the list. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present
         and the other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, incidentsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
       properties:
         id:
           type: string
@@ -8049,6 +8065,13 @@ components:
             Whether status pages list this monitor's incidents. Off: the incidents are still opened,
             notified and resolved, and the component and its bars still follow the checks, but the
             page lists no incident for it.
+        incidentsEnabled:
+          type: boolean
+          description: |
+            Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+            component of a status page and its bars still follow the results, but no incident is
+            opened, so nobody is notified of the outage. An incident that is already open is still
+            resolved when the monitor recovers.
         paused:
           type: boolean
         status:
@@ -8228,7 +8251,7 @@ components:
       description: |
         One monitor. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present and the
         other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, incidentsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -8250,6 +8273,13 @@ components:
             Whether status pages list this monitor's incidents. Off: the incidents are still opened,
             notified and resolved, and the component and its bars still follow the checks, but the
             page lists no incident for it.
+        incidentsEnabled:
+          type: boolean
+          description: |
+            Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+            component of a status page and its bars still follow the results, but no incident is
+            opened, so nobody is notified of the outage. An incident that is already open is still
+            resolved when the monitor recovers.
         paused:
           type: boolean
         status:

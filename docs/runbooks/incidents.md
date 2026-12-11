@@ -177,6 +177,8 @@ Restricted incidents never reach a status page. Publishing one is refused by the
 
 Automatic incidents keep appearing on pages with their generated titles, as described in the [status page runbook](status-page.md). A monitor can opt out: with **Show its incidents on status pages** off (`incidentsOnStatusPage: false` on the monitor) its automatic incidents are still opened, notified and resolved, but no page lists them. The component and the daily bars still follow the checks, and a maintainer can publish a manual incident for it instead. The default is on.
 
+A monitor can also open no incidents at all: with **Open incidents** off (`incidentsEnabled: false` on the monitor, default on) a failing monitor opens no incident, so nothing is notified and nothing is listed, while the checks, the status, the component of a status page and its daily bars still follow the results. An incident that is already open when the switch is turned off is still resolved when the monitor recovers. The warning about a TLS certificate that is about to expire is not an incident and is still sent when notifications are on.
+
 ## Notifications
 Channels subscribe to three more events besides `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online`:
 
