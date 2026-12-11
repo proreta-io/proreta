@@ -74,7 +74,7 @@ func TestIntegrationAPITokenOverHTTP(t *testing.T) {
 		{http.MethodGet, "/api/v1/auth/api-tokens", ""},
 		{http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"x","scope":"read"}`},
 		{http.MethodDelete, "/api/v1/auth/api-tokens/" + writeID, ""},
-		{http.MethodDelete, "/api/v1/monitors/" + randomID, ""},
+		{http.MethodDelete, "/api/v1/channels/" + randomID, ""},
 		{http.MethodGet, "/api/v1/members", ""},
 		{http.MethodGet, "/api/v1/admin/stats", ""},
 	} {

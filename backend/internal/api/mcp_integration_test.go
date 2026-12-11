@@ -118,7 +118,7 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 53 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 54 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
 	if len(rn) != 25 || slices.Contains(rn, "createMonitor") {
@@ -159,8 +159,20 @@ func TestIntegrationMCP(t *testing.T) {
 	if out, isErr := callText(t, ws, "updateMonitor", map[string]any{"monitorId": m.ID, "body": map[string]any{"name": "renamed by agent"}}); isErr || !strings.Contains(out, "renamed by agent") || !strings.Contains(out, "https://example.com/") {
 		t.Errorf("updateMonitor: error=%v %s", isErr, out)
 	}
-	if slices.Contains(rn, "updateMonitor") {
-		t.Error("a read token sees updateMonitor")
+	if slices.Contains(rn, "updateMonitor") || slices.Contains(rn, "deleteMonitor") {
+		t.Error("a read token sees a monitor write tool")
+	}
+	// Deleting is soft: the monitor is gone for the API afterwards.
+	out, _ = callText(t, ws, "createMonitor", map[string]any{"body": map[string]any{"type": "http", "name": "to delete", "http": map[string]any{"url": "https://example.org/"}}})
+	var del struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &del); err != nil || del.ID == "" {
+		t.Fatalf("createMonitor for delete: %v %s", err, out)
+	}
+	if out, isErr := callText(t, ws, "deleteMonitor", map[string]any{"monitorId": del.ID}); isErr {
+		t.Errorf("deleteMonitor: %s", out)
+	}
+	if out, isErr := callText(t, ws, "getMonitor", map[string]any{"monitorId": del.ID}); !isErr || !strings.Contains(out, "404") {
+		t.Errorf("getMonitor after delete: error=%v %s", isErr, out)
 	}
 
 	// Incidents and security findings: opened, worked and read through the tools; the governance

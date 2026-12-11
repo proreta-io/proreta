@@ -44,6 +44,7 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 | `getPermissions`, `getUsage` | read | What your role allows; plan usage and limits |
 | `createMonitor` | write | Create a monitor (the `body` of the REST operation) |
 | `updateMonitor` | write | Edit a monitor: only the fields sent change (the `body` of the REST operation) |
+| `deleteMonitor` | write | Delete a monitor: it stops being checked and disappears from the API; its history is kept until retention |
 | `pauseMonitor`, `resumeMonitor` | write | Pause or resume checks |
 | `listIncidents`, `listProjectIncidents`, `getIncident`, `listIncidentEvents`, `listIncidentFollowups`, `listIncidentDeadlines`, `getIncidentStats`, `getPostmortem` | read | Incidents of the organization or a project, one incident with its timeline, follow-ups, reporting deadlines, metrics and postmortem |
 | `createIncident`, `createOrganizationIncident` | write | Open a manual or security incident |
@@ -53,7 +54,7 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 | `listSecurityFindings`, `getSecurityFinding`, `getSecurityFindingStats`, `listFindingFollowups` | read | The security findings register |
 | `createSecurityFinding`, `updateSecurityFinding`, `createFindingFollowup`, `updateFindingFollowup` | write | Add and change findings and their follow-ups |
 
-The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)): an operation is a tool exactly when it accepts `bearerAuth`. A read token sees only the read tools. Deleting, editing channels and everything administrative stay out of reach of a token. So do the steps of an incident that a person must take: requesting and deciding approvals, access lists and organization-wide access, redacting timeline entries, archiving, publishing an incident on a status page, moving a postmortem to review or publication (the agent writes the text, a person moves it on), who is a member of a project, and the templates.
+The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)): an operation is a tool exactly when it accepts `bearerAuth`. A read token sees only the read tools. Deleting anything but a monitor or an empty project, editing channels and everything administrative stay out of reach of a token. So do the steps of an incident that a person must take: requesting and deciding approvals, access lists and organization-wide access, redacting timeline entries, archiving, publishing an incident on a status page, moving a postmortem to review or publication (the agent writes the text, a person moves it on), who is a member of a project, and the templates.
 
 ## Safety
 - **Monitoring data is untrusted text.** Monitor names, URLs and check errors come from users and from the systems you monitor. The server tells the agent to treat them as data, but the agent is the last line of defence: give it a **read-only** token unless it must change things, and keep a human in the loop for write tools.
