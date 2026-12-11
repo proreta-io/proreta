@@ -226,6 +226,9 @@ func (s *server) mcpHandler(api http.Handler, tools []mcpTool) http.Handler {
 			http.Error(w, "too many requests for this API token; retry later", http.StatusTooManyRequests)
 			return
 		}
+		if errors.Is(err, context.Canceled) {
+			return // the client went away
+		}
 		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
 			s.log.ErrorContext(r.Context(), "mcp: authenticate api token", "error", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -238,6 +241,19 @@ func (s *server) mcpHandler(api http.Handler, tools []mcpTool) http.Handler {
 			http.Error(w, "invalid, expired or revoked API token", http.StatusUnauthorized)
 			return
 		}
+		// One counted request must be one tool call: the limit is per HTTP request, and a JSON-RPC
+		// batch (removed from the protocol in 2025-06-18, still accepted by older revisions) would
+		// run any number of calls under one count.
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "request body too large or unreadable", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if t := bytes.TrimLeft(body, " \t\r\n"); len(t) > 0 && t[0] == '[' {
+			http.Error(w, "JSON-RPC batches are not supported: send one request at a time", http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		guarded.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpPrincipalKey{}, p)))
 	})
 }
@@ -246,7 +262,7 @@ func (s *server) mcpServer(api http.Handler, tools []mcpTool, p auth.Principal, 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "proreta", Version: s.cfg.Version}, &mcp.ServerOptions{Instructions: mcpInstructions})
 	no := false
 	for _, t := range tools {
-		destructive := t.method == http.MethodDelete
+		destructive := t.method != http.MethodGet && t.method != http.MethodPost // PUT, PATCH and DELETE overwrite or remove
 		if !auth.ScopeAllowsMethod(p.APITokenScope, t.method) {
 			continue
 		}
@@ -355,7 +371,7 @@ func (s *server) withMCP(api http.Handler, spec *openapi3.T) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
-	m := apiHeaders(s.cfg.TrustedProxyHops)(httpx.Recover(s.log)(s.mcpHandler(api, tools)))
+	m := httpx.RequestID(httpx.AccessLog(s.log)(apiHeaders(s.cfg.TrustedProxyHops)(httpx.Recover(s.log)(s.mcpHandler(api, tools)))))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == mcpPath {
 			m.ServeHTTP(w, r)

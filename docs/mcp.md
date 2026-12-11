@@ -16,7 +16,7 @@ Open **Profile → API tokens**, name the token, choose its access and expiry an
 
 A token belongs to your account and your current organization. It acts **as you, with your role right now**: if you are demoted or removed, the token loses those rights on its next request. It never does more than you can, and the scope only narrows it. Tokens are created, listed and revoked from a signed-in session only; a token cannot manage tokens. Creating and revoking are written to the audit log (`api_token.created`, `api_token.revoked`). Every change made with a token is audited as you, with `via: api_token` and the token's id in its metadata.
 
-Changing or resetting your password revokes all your tokens (as it ends your sessions), and so does deactivating or deleting your account. Each token is limited to 120 requests a minute (per api replica); beyond that the API and `/mcp` answer `429` with `Retry-After`. A tool call counts once.
+Changing or resetting your password revokes all your tokens (as it ends your sessions), and so does deactivating or deleting your account. Each token is limited to 120 requests a minute (per api replica); beyond that the API and `/mcp` answer `429` with `Retry-After`. A tool call counts once, and JSON-RPC batches are refused (`400`), so one request is one call.
 
 ## Connect an agent
 The endpoint is `https://<your Proreta host>/mcp` and the token goes in the `Authorization` header. For Claude Code:

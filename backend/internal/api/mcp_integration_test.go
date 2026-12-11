@@ -124,7 +124,7 @@ func TestIntegrationMCP(t *testing.T) {
 	if res, err := ws.ListTools(context.Background(), nil); err == nil {
 		for _, tl := range res.Tools {
 			destructive := tl.Annotations != nil && tl.Annotations.DestructiveHint != nil && *tl.Annotations.DestructiveHint
-			if want := slices.Contains([]string{"deleteProject", "unlinkIncidentProject", "unlinkIncidentMonitor"}, tl.Name); want && !destructive {
+			if want := slices.Contains([]string{"deleteProject", "unlinkIncidentProject", "unlinkIncidentMonitor", "putPostmortem", "setIncidentTags", "updateProject"}, tl.Name); want && !destructive {
 				t.Errorf("%s is not marked destructive", tl.Name)
 			} else if tl.Name == "listMonitors" && destructive {
 				t.Errorf("%s is marked destructive", tl.Name)
@@ -244,7 +244,8 @@ func TestIntegrationMCPRateLimit(t *testing.T) {
 	domainsHook = func(cfg *api.Config, _ *statuspages.Options) { cfg.MCPEnabled = true }
 	t.Cleanup(func() { domainsHook = nil })
 	env := pgtest.New(t, pgtest.DBName("mcprate"))
-	c := newRegistrationServer(t, env, auth.Options{APITokenLimiter: auth.NewLimiter(4, time.Minute, 100, clock.System{})}, true, &lockedBuffer{})
+	logs := &lockedBuffer{}
+	c := newRegistrationServer(t, env, auth.Options{APITokenLimiter: auth.NewLimiter(5, time.Minute, 100, clock.System{})}, true, logs)
 	cookie, csrf, _ := c.register("mcprate@example.com")
 	r := c.do(http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"rate","scope":"read"}`,
 		map[string]string{"Cookie": cookie["Cookie"], "X-CSRF-Token": csrf, "X-Forwarded-For": "198.51.100.52"})
@@ -257,13 +258,21 @@ func TestIntegrationMCPRateLimit(t *testing.T) {
 			"Authorization": "Bearer " + tok, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
 	}
 	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"listMonitors","arguments":{}}}`
-	// Four tool calls fit the limit of 4; were each counted twice, the third would be refused.
+	// A batch is refused: it would run many calls under one count.
+	if r := post(`[` + call + `,` + call + `]`); r.code != http.StatusBadRequest {
+		t.Fatalf("batch: %d %s, want 400", r.code, r.raw)
+	}
+	// The refused batch and four tool calls fit the limit of 5; were each call counted twice, the third would be refused.
 	for i := range 4 {
 		if r := post(call); r.code != http.StatusOK || strings.Contains(r.raw, `"isError":true`) {
 			t.Fatalf("call %d: %d %s", i+1, r.code, r.raw)
 		}
 	}
 	if r := post(call); r.code != http.StatusTooManyRequests || r.header.Get("Retry-After") == "" {
-		t.Fatalf("fifth call: %d %v %s, want 429 with Retry-After", r.code, r.header, r.raw)
+		t.Fatalf("sixth request: %d %v %s, want 429 with Retry-After", r.code, r.header, r.raw)
+	}
+	// The outer /mcp request is in the access log with its status.
+	if !strings.Contains(logs.String(), `"http request"`) || !strings.Contains(logs.String(), `"status":429`) {
+		t.Errorf("no access-log line with status 429 for /mcp")
 	}
 }

@@ -28,7 +28,8 @@ ALTER TABLE ONLY api_tokens FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON api_tokens USING ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid));
 CREATE POLICY owner_api_token_lookup ON api_tokens FOR SELECT TO proreta_owner USING (true);
 REVOKE ALL ON api_tokens FROM proreta_api, proreta_worker;
-GRANT SELECT, INSERT, UPDATE ON api_tokens TO proreta_api;
+GRANT SELECT, INSERT ON api_tokens TO proreta_api;
+GRANT UPDATE (revoked_at, last_used_at) ON api_tokens TO proreta_api;
 
 -- The bearer carries no tenant, so the lookup runs before app.tenant_id is known, like the session
 -- lookup. A revoked, expired or foreign-state token finds nothing.

@@ -2,7 +2,7 @@
 -- Regenerate: TEST_DATABASE_ADMIN_URL=... go test ./migrations -run TestIntegrationSchemaSnapshot -update
 
 -- tables
-api_tokens kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+api_tokens kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 audit_log kind=r owner=proreta_owner rls=true force=true acl=proreta_api=a/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=a/proreta_owner
 auth_identities kind=r owner=proreta_owner rls=false force=false acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 check_results kind=p owner=proreta_owner rls=true force=true partition by RANGE (checked_at) acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
@@ -69,8 +69,8 @@ api_tokens.5 scope text not null
 api_tokens.6 token_hash bytea not null
 api_tokens.7 created_at timestamp with time zone not null default now()
 api_tokens.8 expires_at timestamp with time zone not null
-api_tokens.9 last_used_at timestamp with time zone
-api_tokens.10 revoked_at timestamp with time zone
+api_tokens.9 last_used_at timestamp with time zone acl=proreta_api=w/proreta_owner
+api_tokens.10 revoked_at timestamp with time zone acl=proreta_api=w/proreta_owner
 audit_log.1 id uuid not null
 audit_log.2 tenant_id uuid not null
 audit_log.3 actor_user_id uuid
