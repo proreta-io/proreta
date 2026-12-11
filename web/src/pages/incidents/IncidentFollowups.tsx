@@ -182,6 +182,7 @@ function FollowupRow({
               {" · "}
               <a
                 href={href}
+                target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Ticket of ${f.title}`}
                 className="underline"
