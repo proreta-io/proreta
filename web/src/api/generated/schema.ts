@@ -7778,9 +7778,9 @@ export interface operations {
   updateMonitor: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Monitor id; a value that is not a UUID is answered with 400 */

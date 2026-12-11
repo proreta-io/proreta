@@ -118,7 +118,7 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 52 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 53 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
 	if len(rn) != 25 || slices.Contains(rn, "createMonitor") {
@@ -153,6 +153,14 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	if out, isErr := callText(t, ws, "pauseMonitor", map[string]any{"monitorId": m.ID}); isErr || !strings.Contains(out, `"paused":true`) {
 		t.Errorf("pauseMonitor: error=%v %s", isErr, out)
+	}
+
+	// Editing merges: the name changes, the type and URL stay; a read token has no such tool.
+	if out, isErr := callText(t, ws, "updateMonitor", map[string]any{"monitorId": m.ID, "body": map[string]any{"name": "renamed by agent"}}); isErr || !strings.Contains(out, "renamed by agent") || !strings.Contains(out, "https://example.com/") {
+		t.Errorf("updateMonitor: error=%v %s", isErr, out)
+	}
+	if slices.Contains(rn, "updateMonitor") {
+		t.Error("a read token sees updateMonitor")
 	}
 
 	// Incidents and security findings: opened, worked and read through the tools; the governance

@@ -356,7 +356,7 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 }
 
 // tokenOperations is the allowlist of operations an API token may call (security requirement
-// bearerAuth): reads, creating, pausing and resuming monitors, and day-to-day work on incidents and
+// bearerAuth): reads, creating, editing, pausing and resuming monitors, and day-to-day work on incidents and
 // security findings (open, update, post to the timeline, acknowledge, change status, follow-ups,
 // deadlines, postmortem text). Not allowed: deletes, administration, token management, anything that
 // carries a secret, and the governance steps of incidents that a person must take (approvals,
@@ -366,7 +366,7 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 var tokenOperations = []string{
 	"CreateMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
 	"ListChannels", "ListMonitorChecks", "ListMonitorIncidents", "ListMonitors", "ListProjects", "ListStatusPages",
-	"PauseMonitor", "ResumeMonitor",
+	"PauseMonitor", "ResumeMonitor", "UpdateMonitor",
 	// Incidents and security findings.
 	"AcknowledgeIncident", "AddIncidentDeadline", "CompleteIncidentDeadline", "CreateFindingFollowup",
 	"CreateIncident", "CreateIncidentFollowup", "CreateOrganizationIncident", "CreateSecurityFinding",

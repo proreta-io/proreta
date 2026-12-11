@@ -43,6 +43,7 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 | `listStatusPages`, `getStatusPage` | read | Status pages |
 | `getPermissions`, `getUsage` | read | What your role allows; plan usage and limits |
 | `createMonitor` | write | Create a monitor (the `body` of the REST operation) |
+| `updateMonitor` | write | Edit a monitor: only the fields sent change (the `body` of the REST operation) |
 | `pauseMonitor`, `resumeMonitor` | write | Pause or resume checks |
 | `listIncidents`, `listProjectIncidents`, `getIncident`, `listIncidentEvents`, `listIncidentFollowups`, `listIncidentDeadlines`, `getIncidentStats`, `getPostmortem` | read | Incidents of the organization or a project, one incident with its timeline, follow-ups, reporting deadlines, metrics and postmortem |
 | `createIncident`, `createOrganizationIncident` | write | Open a manual or security incident |
