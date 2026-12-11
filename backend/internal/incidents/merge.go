@@ -113,11 +113,21 @@ func (m *Manager) mergeInto(ctx context.Context, q *incidentsdb.Queries, tx pgx.
 	if err := q.MergeIncident(ctx, incidentsdb.MergeIncidentParams{TenantID: a.TenantID, ID: from.ID, IntoID: &into.ID, Resolve: !from.Automatic()}); err != nil {
 		return fmt.Errorf("incidents: merge: %w", err)
 	}
-	if _, err := m.appendEvent(ctx, q, a, from.ID, eventInput{Kind: "merged", Audience: AudienceInternal, Data: map[string]any{"intoId": into.ID.String()}}); err != nil {
+	if _, err := m.appendEvent(ctx, q, a, from.ID, eventInput{Kind: "merged", Audience: AudienceInternal, Data: mergeData("intoId", into)}); err != nil {
 		return err
 	}
-	if _, err := m.appendEvent(ctx, q, a, into.ID, eventInput{Kind: "merged", Audience: AudienceInternal, Data: map[string]any{"incidentId": from.ID.String()}}); err != nil {
+	if _, err := m.appendEvent(ctx, q, a, into.ID, eventInput{Kind: "merged", Audience: AudienceInternal, Data: mergeData("incidentId", from)}); err != nil {
 		return err
 	}
 	return m.audit(ctx, tx, a, "incident.merged", "incident", from.ID, map[string]any{"intoId": into.ID.String()})
+}
+
+// mergeData describes the other incident in a timeline entry: its id under key, and what is
+// needed to name it (number, title, reason) without reading it again.
+func mergeData(key string, other Incident) map[string]any {
+	d := map[string]any{key: other.ID.String(), "source": other.Source, "title": other.Title, "reason": other.Reason}
+	if other.Number != nil {
+		d["number"], d["numberKind"] = *other.Number, other.NumberKind
+	}
+	return d
 }

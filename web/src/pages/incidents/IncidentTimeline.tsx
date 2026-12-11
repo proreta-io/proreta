@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import {
   incidentKeys,
@@ -25,7 +26,13 @@ import {
 } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { Markdown } from "../../lib/markdown";
-import { eventSummary, incidentErrorMessage, redactable, SHA256 } from "../../lib/incidents";
+import {
+  eventSummary,
+  incidentErrorMessage,
+  mergedIncident,
+  redactable,
+  SHA256,
+} from "../../lib/incidents";
 import type { IncidentContext } from "./IncidentDetails";
 
 const BODY_MAX = 20_000;
@@ -110,6 +117,11 @@ function Entry({
         </time>
         <span className="font-medium">{who}</span>
         <span>{eventSummary(e, ctx.nameOf)}</span>
+        {mergedIncident(e) && (
+          <Link className="underline" to={`/incidents/${mergedIncident(e)?.id}`}>
+            {mergedIncident(e)?.label}
+          </Link>
+        )}
         {e.audience === "public" ? <Badge tone="plan">Public</Badge> : <Badge>Internal</Badge>}
         {e.redactedAt && <Badge tone="deleted">Redacted</Badge>}
         {onRedact && (

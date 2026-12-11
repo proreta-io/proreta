@@ -79,6 +79,9 @@ func TestIntegrationMergeManualIntoManual(t *testing.T) {
 			t.Fatalf("merged events of %s = %d", id, c)
 		}
 	}
+	if c := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind = 'merged' AND data->>'title' = 'Search slow' AND data->>'incidentId' = $2`, into.ID, from.ID.String()); c != 1 {
+		t.Fatalf("the target's entry does not name the merged incident: %d", c)
+	}
 	if c := f.count(`SELECT count(*) FROM audit_log WHERE action = 'incident.merged'`); c != 1 {
 		t.Fatalf("audit rows = %d", c)
 	}
