@@ -515,6 +515,7 @@ var operations = map[string]Permission{
 	"unarchiveincident":          "incident.update",
 	"archiveresolvedincidents":   "incident.update",
 	"deleteincident":             "incident.delete",
+	"moveincident":               "incident.manage",
 	"deletearchivedincidents":    "incident.delete",
 	"acknowledgeincident":        "incident.update",
 	"setincidentcommander":       "incident.update",

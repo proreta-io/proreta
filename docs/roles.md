@@ -176,6 +176,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `MergeIncident` | `POST /api/v1/incidents/{incidentId}/merge` | `incident.manage` |
 | `UnlinkIncidentMonitor` | `DELETE /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
 | `LinkIncidentMonitor` | `PUT /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
+| `MoveIncident` | `POST /api/v1/incidents/{incidentId}/move` | `incident.manage` |
 | `GetPostmortem` | `GET /api/v1/incidents/{incidentId}/postmortem` | `postmortem.read` |
 | `PutPostmortem` | `PUT /api/v1/incidents/{incidentId}/postmortem` | `postmortem.write` |
 | `SetPostmortemStatus` | `POST /api/v1/incidents/{incidentId}/postmortem/status` | `postmortem.write` |

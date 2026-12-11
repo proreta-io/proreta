@@ -85,6 +85,13 @@ SET title = @title, public_title = @public_title, severity = @severity, summary 
     detected_at = @detected_at, aware_at = @aware_at, visibility = @visibility
 WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: CountIncidentFindings :one
+SELECT count(*)::int FROM security_findings WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
+
+-- name: MoveIncident :exec
+UPDATE incidents SET project_id = @project_id, number = @number
+WHERE tenant_id = @tenant_id AND id = @id AND project_id IS NOT NULL;
+
 -- name: DeleteIncident :one
 -- Deletes a resolved incident with its dependants (see the function); -1 when not resolved, 0 when gone.
 SELECT incident_delete(@incident_id::uuid)::int AS deleted;

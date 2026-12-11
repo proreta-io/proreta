@@ -180,6 +180,22 @@ func (q *Queries) CountFollowups(ctx context.Context, arg CountFollowupsParams) 
 	return column_1, err
 }
 
+const countIncidentFindings = `-- name: CountIncidentFindings :one
+SELECT count(*)::int FROM security_findings WHERE tenant_id = $1 AND incident_id = $2
+`
+
+type CountIncidentFindingsParams struct {
+	TenantID   uuid.UUID
+	IncidentID *uuid.UUID
+}
+
+func (q *Queries) CountIncidentFindings(ctx context.Context, arg CountIncidentFindingsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countIncidentFindings, arg.TenantID, arg.IncidentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countIncidentPages = `-- name: CountIncidentPages :one
 SELECT count(*)::int FROM incident_status_pages AS s
 JOIN status_pages AS p ON p.tenant_id = s.tenant_id AND p.id = s.status_page_id AND p.deleted_at IS NULL
@@ -2077,6 +2093,28 @@ func (q *Queries) MonitorProject(ctx context.Context, arg MonitorProjectParams) 
 	var project_id uuid.UUID
 	err := row.Scan(&project_id)
 	return project_id, err
+}
+
+const moveIncident = `-- name: MoveIncident :exec
+UPDATE incidents SET project_id = $1, number = $2
+WHERE tenant_id = $3 AND id = $4 AND project_id IS NOT NULL
+`
+
+type MoveIncidentParams struct {
+	ProjectID *uuid.UUID
+	Number    *int32
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) MoveIncident(ctx context.Context, arg MoveIncidentParams) error {
+	_, err := q.db.Exec(ctx, moveIncident,
+		arg.ProjectID,
+		arg.Number,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
 }
 
 const nextNumber = `-- name: NextNumber :one

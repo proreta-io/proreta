@@ -123,6 +123,18 @@ func (s *server) MergeIncident(ctx context.Context, req gen.MergeIncidentRequest
 	return gen.MergeIncident200JSONResponse(toManagedIncident(out, true)), nil
 }
 
+func (s *server) MoveIncident(ctx context.Context, req gen.MoveIncidentRequestObject) (gen.MoveIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.Move(ctx, a, req.IncidentId, incidents.MoveInput{ProjectID: req.Body.ProjectId, Version: req.Body.Version})
+	if err != nil {
+		return nil, err
+	}
+	return gen.MoveIncident200JSONResponse(toManagedIncident(out, true)), nil
+}
+
 func (s *server) UnarchiveIncident(ctx context.Context, req gen.UnarchiveIncidentRequestObject) (gen.UnarchiveIncidentResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {

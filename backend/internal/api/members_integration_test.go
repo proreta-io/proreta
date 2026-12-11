@@ -175,6 +175,7 @@ var roleCalls = map[string]struct {
 	"linkIncidentMonitor":        {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/monitors/{domainId}", ""},
 	"unlinkIncidentMonitor":      {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/monitors/{domainId}", ""},
 	"requestIncidentApproval":    {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/approvals", `{"kind":"incident"}`},
+	"moveIncident":               {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/move", `{"projectId":"01920000-0000-7000-8000-0000000000ff","version":1}`},
 	"mergeIncident":              {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/merge", `{"intoId":"01920000-0000-7000-8000-0000000000ff"}`},
 	"decideIncidentApproval":     {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/approvals/{domainId}/decision", `{"decision":"approved"}`},
 	"getIncidentTemplate":        {authz.Viewer, http.MethodGet, "/api/v1/incident-template", ""},

@@ -5818,6 +5818,56 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/move:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: moveIncident
+      x-experimental: true
+      summary: Move an incident to another project
+      description: |
+        Moves a manual or security incident of a project into another project of the organization
+        (`incident.manage` in both; 409 `urn:proreta:problem:incident-conflict` when `version` is
+        stale, 409 `urn:proreta:problem:incident-automatic` for an automatic incident). The incident
+        gets the next number of the new project. Monitors that are not in the new project are
+        unlinked and the status pages of the old project are left (organization pages stay); both
+        are named in the timeline entry. 422 on `projectId` when the project is unknown, is the
+        current one, the incident is an organization incident or a security finding is still linked
+        to it, and on `commanderUserId` or `followupOwnerUserId` when that person may not work in
+        the new project (change them first). An API token cannot move incidents.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentMove"
+      responses:
+        "200":
+          description: The incident in its new project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/merge:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -11298,6 +11348,19 @@ components:
         intoId:
           type: string
           format: uuid
+    IncidentMove:
+      type: object
+      additionalProperties: false
+      required: [projectId, version]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+          description: The project the incident moves to
+        version:
+          type: integer
+          minimum: 1
+          description: The `version` of the incident the change is based on
     ManagedIncident:
       type: object
       additionalProperties: false
