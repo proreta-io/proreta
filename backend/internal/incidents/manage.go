@@ -612,7 +612,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 				PublicTitle: r.PublicTitle, Severity: r.Severity, Summary: r.Summary, CommanderUserID: r.CommanderUserID, CreatedBy: r.CreatedBy,
 				StartedAt: r.StartedAt, DetectedAt: r.DetectedAt, AcknowledgedAt: r.AcknowledgedAt, MitigatedAt: r.MitigatedAt,
 				ResolvedAt: r.ResolvedAt, ResolveReason: r.ResolveReason, AwareAt: r.AwareAt, Visibility: r.Visibility, Reason: r.Reason,
-				MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version, ArchivedAt: r.ArchivedAt,
+				MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version, ArchivedAt: r.ArchivedAt, MergedIntoID: r.MergedIntoID,
 			}))
 		}
 		return fillPending(ctx, q, a.TenantID, out)

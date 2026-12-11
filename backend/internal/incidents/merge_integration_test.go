@@ -218,4 +218,9 @@ func TestIntegrationMergedIncidentsAreInTheArchive(t *testing.T) {
 	if err != nil || len(archive) != 2 {
 		t.Fatalf("archive = %d, %v", len(archive), err)
 	}
+	for _, in := range archive {
+		if in.MergedIntoID == nil || *in.MergedIntoID != c.ID {
+			t.Fatalf("the list does not say where %s went: %v", in.ID, in.MergedIntoID)
+		}
+	}
 }
