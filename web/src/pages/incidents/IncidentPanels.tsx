@@ -48,6 +48,7 @@ import {
   isAutomatic,
   parseTags,
   isOrganizationIncident,
+  relatedMonitors,
 } from "../../lib/incidents";
 import { canManageStatusPageOf, usePermissions } from "../../lib/permissions";
 import type { IncidentContext } from "./IncidentDetails";
@@ -111,6 +112,7 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
   const linked = i.monitorIds ?? [];
   const automatic = isAutomatic(i);
   const available = (monitors.data?.items ?? []).filter((m) => !linked.includes(m.id));
+  const related = relatedMonitors(i, monitors.data?.items ?? []);
 
   return (
     <Panel id="monitors-heading" title="Monitors">
@@ -178,6 +180,37 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
           >
             Link
           </Button>
+        </div>
+      )}
+      {related.length > 0 && (
+        <div className="flex flex-col gap-1" aria-label="Failing at the same time">
+          <p className="text-caption text-muted-foreground">
+            {related.length === 1 ? "Another monitor is" : `${related.length} other monitors are`}{" "}
+            down at about the same time.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {related.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-2">
+                <Link
+                  to={`/monitors/${m.id}`}
+                  className="min-w-0 [overflow-wrap:anywhere] underline"
+                >
+                  {m.name}
+                </Link>
+                {canUpdate && !automatic && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    aria-label={`Link ${m.name}`}
+                    disabled={link.isPending}
+                    onClick={() => link.mutate(m.id)}
+                  >
+                    Link
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </Panel>

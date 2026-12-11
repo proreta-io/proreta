@@ -57,6 +57,28 @@ export const SOURCE_LABELS: Record<IncidentSource, string> = {
 export const isAutomatic = (i: Pick<ManagedIncident, "source">) =>
   i.source === "monitor" || i.source === "specula";
 
+/** How long before an incident started a monitor may have gone down and still be suggested for it. */
+export const RELATED_MONITOR_MINUTES = 30;
+
+/**
+ * The monitors worth linking to an open incident: down, not linked yet, and down since shortly
+ * before the incident started or at any time after.
+ */
+export function relatedMonitors<M extends { id: string; status: string; statusSince: string }>(
+  i: Pick<ManagedIncident, "startedAt" | "resolvedAt" | "monitorId" | "monitorIds">,
+  monitors: M[],
+): M[] {
+  if (i.resolvedAt !== null) return [];
+  const from = Date.parse(i.startedAt) - RELATED_MONITOR_MINUTES * 60_000;
+  return monitors.filter(
+    (m) =>
+      m.status === "down" &&
+      m.id !== i.monitorId &&
+      !(i.monitorIds ?? []).includes(m.id) &&
+      Date.parse(m.statusSince) >= from,
+  );
+}
+
 /** A manual incident of the whole organization: it has no project. */
 export const isOrganizationIncident = (i: Pick<ManagedIncident, "source" | "projectId">) =>
   (i.source === "manual" || i.source === "security") && i.projectId === null;

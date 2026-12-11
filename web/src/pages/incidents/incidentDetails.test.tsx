@@ -141,6 +141,33 @@ describe("incident details", () => {
     expect(within(screen.getByRole("list", { name: "Tags" })).getByText("db")).toBeInTheDocument();
   });
 
+  it("suggests monitors that are down at the same time and links one", async () => {
+    let linked = false;
+    mockApi({
+      ...detail(),
+      "GET /api/v1/monitors": () =>
+        json({
+          items: [
+            { id: "m1", name: "Checkout API", status: "down", statusSince: "2026-12-04T10:01:00Z" },
+            { id: "m2", name: "Website", status: "down", statusSince: "2026-12-04T10:02:00Z" },
+            { id: "m3", name: "Search", status: "up", statusSince: "2026-12-04T10:02:00Z" },
+          ],
+        }),
+      "PUT /api/v1/incidents/i1/monitors/m2": () => {
+        linked = true;
+        return json(incident({ monitorIds: ["m1", "m2"] }));
+      },
+    });
+    renderApp("/incidents/i1");
+    const group = await screen.findByLabelText("Failing at the same time");
+    expect(within(group).getByText("Website")).toBeInTheDocument();
+    expect(within(group).queryByText("Search")).not.toBeInTheDocument();
+    expect(within(group).queryByText("Checkout API")).not.toBeInTheDocument();
+    await userEvent.click(within(group).getByRole("button", { name: "Link Website" }));
+    expect(await screen.findByText("Monitor linked")).toBeInTheDocument();
+    expect(linked).toBe(true);
+  });
+
   it("says a restricted or missing incident is not found", async () => {
     mockApi({ ...base(), "GET /api/v1/incidents/i1": () => problem(404, "Not found") });
     renderApp("/incidents/i1");

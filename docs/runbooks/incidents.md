@@ -186,6 +186,8 @@ A monitor can also open no incidents at all: with **Open incidents** off (`incid
 
 **Reopening.** When a monitor recovers and fails again within the reopen window (10 minutes by default, **Settings → Reopening incidents**, `GET`/`PUT /api/v1/incident-reopen-window`, owner and maintainer; 0 turns it off), its automatic incident is reopened instead of a new one being opened: the incident becomes open again, the timeline gets a `reopened` event, and the channels receive a new down message ("is down again"; the `reopened` placeholder is `true` in webhook templates). Reminders start counting again from that message. Only an incident that recovered by itself is reopened: one a person closed, one closed by a pause or a delete, and an archived one are not. The incident keeps its original start, so its duration includes the time the monitor was up in between; the timeline shows it. A status page lists the reopened incident again at its next rebuild.
 
+**Suggested monitors.** While a manual or security incident is open, its **Monitors** panel lists the other monitors that are down and went down within 30 minutes before the incident started or at any time after, with a **Link** button. Nothing is linked on its own. An automatic incident shows the same list without the button (a monitor cannot be linked to it), so you can open the failing monitors from there.
+
 ## Notifications
 Channels subscribe to three more events besides `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online`:
 

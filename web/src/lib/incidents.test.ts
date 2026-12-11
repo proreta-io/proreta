@@ -16,6 +16,7 @@ import {
   parseTags,
   postmortemMoves,
   redactable,
+  relatedMonitors,
   toLocalInput,
   validateCvss,
   validateHttpsUrl,
@@ -260,5 +261,32 @@ describe("timeline entries", () => {
     expect(redactable(event({ body: "" }))).toBe(false);
     expect(redactable(event({ redactedAt: "2026-12-05T11:00:00Z" }))).toBe(false);
     expect(redactable(event({ kind: "redacted" }))).toBe(false);
+  });
+});
+
+describe("relatedMonitors", () => {
+  const open = {
+    startedAt: "2026-12-04T10:00:00Z",
+    resolvedAt: null,
+    monitorId: null,
+    monitorIds: ["m1"],
+  };
+  const down = (id: string, statusSince: string, status = "down") => ({ id, status, statusSince });
+
+  it("suggests down monitors that failed shortly before or after the incident began", () => {
+    const got = relatedMonitors(open, [
+      down("m1", "2026-12-04T10:05:00Z"),
+      down("early", "2026-12-04T09:31:00Z"),
+      down("late", "2026-12-04T11:00:00Z"),
+      down("old", "2026-12-04T09:29:00Z"),
+      down("fine", "2026-12-04T10:05:00Z", "up"),
+    ]);
+    expect(got.map((m) => m.id)).toEqual(["early", "late"]);
+  });
+
+  it("suggests nothing for a resolved incident or for the monitor that opened it", () => {
+    const m = down("m2", "2026-12-04T10:05:00Z");
+    expect(relatedMonitors({ ...open, resolvedAt: "2026-12-04T10:30:00Z" }, [m])).toEqual([]);
+    expect(relatedMonitors({ ...open, monitorId: "m2" }, [m])).toEqual([]);
   });
 });
