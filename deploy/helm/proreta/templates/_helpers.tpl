@@ -260,6 +260,9 @@ with it and the worker opens them. The worker's only key. Arg: root context
 {{- end }}
 - name: PRORETA_PASSWORD_LOGIN_ENABLED
   value: {{ ternary "false" "true" $passwordOff | quote }}
+{{- /* Only an explicit true turns the MCP endpoint on; a missing value keeps the app default (off). */}}
+- name: PRORETA_MCP_ENABLED
+  value: {{ ternary "true" "false" (and (kindIs "bool" .Values.config.mcpEnabled) .Values.config.mcpEnabled) | quote }}
 {{- with .Values.oauth.allowedDomains }}
 - name: PRORETA_OAUTH_ALLOWED_DOMAINS
   value: {{ join "," . | quote }}

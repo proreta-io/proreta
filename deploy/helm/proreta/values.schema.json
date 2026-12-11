@@ -226,6 +226,11 @@
           "title": "password login",
           "description": "PRORETA_PASSWORD_LOGIN_ENABLED: false keeps the password form for the platform admin only and needs an OAuth provider (default true)"
         },
+        "mcpEnabled": {
+          "type": "boolean",
+          "title": "MCP endpoint",
+          "description": "PRORETA_MCP_ENABLED: serves /mcp for agents that use an API token, and routes it to the api (default false)"
+        },
         "publicUrl": {
           "type": "string",
           "title": "public URL",
