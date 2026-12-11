@@ -2421,6 +2421,35 @@ func (q *Queries) UpdateIncidentStatus(ctx context.Context, arg UpdateIncidentSt
 	return err
 }
 
+const updateIncidentTimes = `-- name: UpdateIncidentTimes :exec
+UPDATE incidents
+SET started_at = $1, acknowledged_at = $2::timestamptz,
+    mitigated_at = $3::timestamptz, resolved_at = $4::timestamptz
+WHERE tenant_id = $5 AND id = $6
+`
+
+type UpdateIncidentTimesParams struct {
+	StartedAt      time.Time
+	AcknowledgedAt *time.Time
+	MitigatedAt    *time.Time
+	ResolvedAt     *time.Time
+	TenantID       uuid.UUID
+	ID             uuid.UUID
+}
+
+// Corrects the milestones of a manual or security incident; the caller validated their order.
+func (q *Queries) UpdateIncidentTimes(ctx context.Context, arg UpdateIncidentTimesParams) error {
+	_, err := q.db.Exec(ctx, updateIncidentTimes,
+		arg.StartedAt,
+		arg.AcknowledgedAt,
+		arg.MitigatedAt,
+		arg.ResolvedAt,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
+}
+
 const updatePostmortemBody = `-- name: UpdatePostmortemBody :exec
 UPDATE postmortems
 SET body_md = $1, public_body_md = $2, updated_by = $3, updated_at = now(), version = version + 1

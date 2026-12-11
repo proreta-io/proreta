@@ -11442,6 +11442,19 @@ components:
         awareAt:
           type: string
           format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          description: |
+            Corrects when a manual or security incident started (`incident.manage`; 422 for an
+            automatic incident, in the future, or after a recorded acknowledgement or mitigation).
+        resolvedAt:
+          type: string
+          format: date-time
+          description: |
+            Corrects when a resolved manual or security incident ended (`incident.manage`; 422 when
+            the incident is not resolved, in the future or before `startedAt`). Later milestones are
+            pulled back to it.
         visibility:
           $ref: "#/components/schemas/IncidentVisibility"
     IncidentEvent:
@@ -11542,6 +11555,14 @@ components:
           description: Text written to the timeline with the change
         audience:
           $ref: "#/components/schemas/IncidentAudience"
+        at:
+          type: string
+          format: date-time
+          description: |
+            When the change really happened, for recording it afterwards; now when omitted. It sets
+            `acknowledgedAt`, `mitigatedAt` and `resolvedAt`, must not be in the future or before
+            `startedAt` (422), and the timeline entry still shows the time it was written, with this
+            time as `data.effectiveAt`.
     IncidentCommander:
       type: object
       additionalProperties: false

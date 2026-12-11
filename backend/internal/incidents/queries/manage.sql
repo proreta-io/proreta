@@ -85,6 +85,13 @@ SET title = @title, public_title = @public_title, severity = @severity, summary 
     detected_at = @detected_at, aware_at = @aware_at, visibility = @visibility
 WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: UpdateIncidentTimes :exec
+-- Corrects the milestones of a manual or security incident; the caller validated their order.
+UPDATE incidents
+SET started_at = @started_at, acknowledged_at = sqlc.narg(acknowledged_at)::timestamptz,
+    mitigated_at = sqlc.narg(mitigated_at)::timestamptz, resolved_at = sqlc.narg(resolved_at)::timestamptz
+WHERE tenant_id = @tenant_id AND id = @id;
+
 -- name: UpdateIncidentStatus :exec
 UPDATE incidents
 SET status = @status, acknowledged_at = @acknowledged_at, mitigated_at = @mitigated_at,

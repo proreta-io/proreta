@@ -3,6 +3,7 @@ package incidents
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,12 +16,15 @@ import (
 
 // StatusInput changes the status of a manual or security incident. Version, when set, must be the
 // version the caller read. Body is an optional message stored with the change; Audience public
-// makes it a status page update.
+// makes it a status page update. At is when the change really happened (default: now); it is what
+// acknowledged_at, mitigated_at and resolved_at record, while the timeline entry keeps the time it
+// was written and carries At as data.effectiveAt.
 type StatusInput struct {
 	Status   string
 	Version  *int
 	Body     string
 	Audience string
+	At       *time.Time
 }
 
 // SetStatus moves a manual or security incident to another status. Resolving needs the creator,
@@ -53,19 +57,37 @@ func (m *Manager) SetStatus(ctx context.Context, a Actor, id uuid.UUID, in Statu
 			return authz.ErrProjectForbidden
 		}
 		now := m.now()
-		ack, mitigated := statusTimes(in.Status, cur.AcknowledgedAt, cur.MitigatedAt, now)
+		when := now
+		eventData := map[string]any{"from": cur.Status, "to": in.Status}
+		if in.At != nil {
+			when = in.At.UTC()
+			verr := &validation.Error{}
+			validateWhen(verr, "at", when, cur.StartedAt, now)
+			if err := verr.Err(); err != nil {
+				return err
+			}
+			eventData["effectiveAt"] = when.Format(time.RFC3339)
+		}
+		ack, mitigated := cur.AcknowledgedAt, cur.MitigatedAt
+		if in.Status == StatusMitigated || in.Status == StatusResolved {
+			ack = capTime(ack, when)
+		}
+		if in.Status == StatusResolved {
+			mitigated = capTime(mitigated, when)
+		}
+		ack, mitigated = statusTimes(in.Status, ack, mitigated, when)
 		p := incidentsdb.UpdateIncidentStatusParams{Status: in.Status, AcknowledgedAt: ack, MitigatedAt: mitigated, TenantID: a.TenantID, ID: id}
 		if in.Status == StatusResolved {
-			p.ResolvedAt, p.ResolveReason = &now, nonEmpty(ReasonManual)
+			p.ResolvedAt, p.ResolveReason = &when, nonEmpty(ReasonManual)
 		}
 		if err := q.UpdateIncidentStatus(ctx, p); err != nil {
 			return fmt.Errorf("incidents: status: %w", err)
 		}
 		if ev, err = m.appendEvent(ctx, q, a, id, eventInput{Kind: "status_changed", Audience: in.Audience, Body: in.Body,
-			Data: map[string]any{"from": cur.Status, "to": in.Status}}); err != nil {
+			Data: eventData}); err != nil {
 			return err
 		}
-		if err := m.audit(ctx, tx, a, "incident.status_changed", "incident", id, map[string]any{"from": cur.Status, "to": in.Status}); err != nil {
+		if err := m.audit(ctx, tx, a, "incident.status_changed", "incident", id, eventData); err != nil {
 			return err
 		}
 		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {

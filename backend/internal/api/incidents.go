@@ -210,7 +210,8 @@ func (s *server) UpdateIncident(ctx context.Context, req gen.UpdateIncidentReque
 		return nil, err
 	}
 	b := req.Body
-	in := incidents.UpdateInput{Version: b.Version, Title: b.Title, PublicTitle: b.PublicTitle, Summary: b.Summary, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt}
+	in := incidents.UpdateInput{Version: b.Version, Title: b.Title, PublicTitle: b.PublicTitle, Summary: b.Summary, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt,
+		StartedAt: b.StartedAt, ResolvedAt: b.ResolvedAt}
 	if b.Severity != nil {
 		v := string(*b.Severity)
 		in.Severity = &v
@@ -291,7 +292,7 @@ func (s *server) SetIncidentStatus(ctx context.Context, req gen.SetIncidentStatu
 		return nil, err
 	}
 	b := req.Body
-	in := incidents.StatusInput{Status: string(b.Status), Version: b.Version, Body: deref(b.Body), Audience: incidents.AudienceInternal}
+	in := incidents.StatusInput{Status: string(b.Status), Version: b.Version, Body: deref(b.Body), Audience: incidents.AudienceInternal, At: b.At}
 	if b.Audience != nil {
 		in.Audience = string(*b.Audience)
 	}
