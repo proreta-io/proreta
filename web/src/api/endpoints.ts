@@ -73,6 +73,8 @@ export type StatusPageDomain = Schemas["StatusPageDomain"];
 export type OAuthProvider = Schemas["OAuthProvider"];
 export type AuthProviders = Schemas["AuthProviders"];
 export type Identity = Schemas["Identity"];
+export type ApiToken = Schemas["ApiToken"];
+export type ApiTokenScope = Schemas["ApiTokenScope"];
 export type AuthDomain = Schemas["AuthDomain"];
 export type AuthDomainRole = Schemas["AuthDomainRole"];
 export type AuthDomainUpdate = Schemas["AuthDomainUpdate"];
@@ -110,6 +112,7 @@ export const queryKeys = {
   publicConfig: ["public-config"] as const,
   authProviders: ["auth-providers"] as const,
   identities: ["identities"] as const,
+  apiTokens: ["api-tokens"] as const,
   authDomains: ["auth-domains"] as const,
   adminStats: ["admin", "stats"] as const,
   adminEmail: ["admin", "email"] as const,
@@ -822,6 +825,14 @@ export const listIdentities = () => unwrap(client.GET("/api/v1/auth/identities")
 
 export const unlinkIdentity = (provider: OAuthProvider) =>
   unwrap(client.DELETE("/api/v1/auth/identities/{provider}", { params: { path: { provider } } }));
+
+export const listApiTokens = () => unwrap(client.GET("/api/v1/auth/api-tokens"));
+
+export const createApiToken = (body: Schemas["ApiTokenCreate"]) =>
+  unwrap(client.POST("/api/v1/auth/api-tokens", { body }));
+
+export const revokeApiToken = (tokenId: string) =>
+  unwrap(client.DELETE("/api/v1/auth/api-tokens/{tokenId}", { params: { path: { tokenId } } }));
 
 export const listAuthDomains = () => unwrap(client.GET("/api/v1/organization/auth-domains"));
 

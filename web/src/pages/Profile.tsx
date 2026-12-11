@@ -10,6 +10,7 @@ import {
   type OAuthProvider,
 } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
+import ApiTokens from "./ApiTokens";
 import ChangePasswordForm from "../components/ChangePasswordForm";
 import { useToast } from "../components/Toasts";
 import {
@@ -103,6 +104,12 @@ export default function Profile() {
           <ChangePasswordForm />
         </section>
       )}
+      <section aria-labelledby="api-tokens-heading" className="flex flex-col gap-3">
+        <h2 id="api-tokens-heading" className="text-lead font-semibold">
+          API tokens
+        </h2>
+        <ApiTokens />
+      </section>
     </section>
   );
 }
