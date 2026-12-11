@@ -3528,6 +3528,12 @@ export interface paths {
      *     refused (422). Raw HTML is accepted as text: the web and the status page never render it,
      *     they show it escaped. `publicBodyMd` is what a status page shows once published; it is written on
      *     purpose and never derived from `bodyMd`.
+     *
+     *     The web app renders `bodyMd` as GitHub Flavored Markdown: headings, paragraphs, bullet,
+     *     numbered and nested lists, task lists (`- [ ]`), tables, block quotes, fenced and inline
+     *     code, bold, italic, strikethrough, links and autolinks, horizontal rules. A single newline
+     *     inside a paragraph is a space (CommonMark soft break); end the line with two spaces or a
+     *     backslash for a line break. Images are not loaded, only their alt text is shown.
      */
     put: operations["putPostmortem"];
     post?: never;
@@ -6339,7 +6345,7 @@ export interface components {
       /** Format: uuid */
       incidentId: string;
       status: components["schemas"]["PostmortemStatus"];
-      /** @description The internal postmortem, Markdown */
+      /** @description The internal postmortem, GitHub Flavored Markdown (the elements the web app renders are listed at `putPostmortem`) */
       bodyMd: string;
       /** @description The text a status page shows once published, Markdown (shown as plain text) */
       publicBodyMd: string;
