@@ -227,14 +227,14 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, token string) (Princ
 	p.ExpiresAt = expires
 	now := s.clock.Now()
 	err = db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		role, err := authdb.New(tx).GetMembershipRole(ctx, authdb.GetMembershipRoleParams{TenantID: p.TenantID, UserID: p.UserID})
+		m, err := authdb.New(tx).GetMembershipAccess(ctx, authdb.GetMembershipAccessParams{TenantID: p.TenantID, UserID: p.UserID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
 		}
 		if err != nil {
 			return fmt.Errorf("get membership: %w", err)
 		}
-		p.Role = role
+		p.Role, p.IncidentAccess, p.SecurityAccess = m.Role, m.IncidentAccess, m.SecurityAccess
 		if lastUsed == nil || now.Sub(*lastUsed) >= touchInterval {
 			if err := authdb.New(tx).TouchAPIToken(ctx, authdb.TouchAPITokenParams{TenantID: p.TenantID, ID: p.APITokenID, Now: &now, StaleBefore: ptr(now.Add(-touchInterval))}); err != nil {
 				// Not fatal: the token is valid, only the activity timestamp is stale.

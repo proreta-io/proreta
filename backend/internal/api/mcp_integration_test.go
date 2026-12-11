@@ -112,10 +112,10 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 15 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 46 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
-	if len(rn) != 12 || slices.Contains(rn, "createMonitor") {
+	if len(rn) != 24 || slices.Contains(rn, "createMonitor") {
 		t.Errorf("read tools = %v", rn)
 	}
 	if _, err := rs.CallTool(context.Background(), &mcp.CallToolParams{Name: "createMonitor", Arguments: map[string]any{}}); err == nil {
@@ -136,6 +136,58 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	if out, isErr := callText(t, ws, "pauseMonitor", map[string]any{"monitorId": m.ID}); isErr || !strings.Contains(out, `"paused":true`) {
 		t.Errorf("pauseMonitor: error=%v %s", isErr, out)
+	}
+
+	// Incidents and security findings: opened, worked and read through the tools; the governance
+	// steps are not tools at all.
+	var proj struct{ ID string }
+	if out, isErr := callText(t, ws, "getMonitor", map[string]any{"monitorId": m.ID}); isErr {
+		t.Fatalf("getMonitor: %s", out)
+	} else {
+		var mon struct {
+			ProjectID string `json:"projectId"`
+		}
+		_ = json.Unmarshal([]byte(out), &mon)
+		proj.ID = mon.ProjectID
+	}
+	out, isErr = callText(t, ws, "createIncident", map[string]any{"projectId": proj.ID, "body": map[string]any{"title": "db latency", "severity": "sev2"}})
+	var inc struct {
+		ID      string
+		Version int
+	}
+	if err := json.Unmarshal([]byte(out), &inc); isErr || err != nil || inc.ID == "" {
+		t.Fatalf("createIncident: error=%v %v %s", isErr, err, out)
+	}
+	if out, isErr := callText(t, ws, "acknowledgeIncident", map[string]any{"incidentId": inc.ID}); isErr || !strings.Contains(out, `"acknowledgedAt":"`) {
+		t.Errorf("acknowledgeIncident: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, ws, "postIncidentEvent", map[string]any{"incidentId": inc.ID, "body": map[string]any{"body": "rolled back"}}); isErr {
+		t.Errorf("postIncidentEvent: %s", out)
+	}
+	if out, isErr := callText(t, ws, "setIncidentStatus", map[string]any{"incidentId": inc.ID, "body": map[string]any{"status": "mitigated"}}); isErr || !strings.Contains(out, "mitigated") {
+		t.Errorf("setIncidentStatus: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, rs, "listIncidents", nil); isErr || !strings.Contains(out, "db latency") {
+		t.Errorf("listIncidents: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, rs, "listIncidentEvents", map[string]any{"incidentId": inc.ID}); isErr || !strings.Contains(out, "rolled back") {
+		t.Errorf("listIncidentEvents: error=%v %s", isErr, out)
+	}
+	out, isErr = callText(t, ws, "createSecurityFinding", map[string]any{"body": map[string]any{"title": "weak TLS on api", "severity": "high"}})
+	var fnd struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &fnd); isErr || err != nil || fnd.ID == "" {
+		t.Fatalf("createSecurityFinding: error=%v %v %s", isErr, err, out)
+	}
+	if out, isErr := callText(t, rs, "listSecurityFindings", nil); isErr || !strings.Contains(out, "weak TLS on api") {
+		t.Errorf("listSecurityFindings: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, rs, "getSecurityFinding", map[string]any{"findingId": fnd.ID}); isErr || !strings.Contains(out, fnd.ID) {
+		t.Errorf("getSecurityFinding: error=%v %s", isErr, out)
+	}
+	for _, name := range []string{"requestIncidentApproval", "decideIncidentApproval", "grantIncidentAccess", "redactIncidentEvent", "publishIncident", "archiveIncident", "setPostmortemStatus", "setMemberIncidentAccess"} {
+		if slices.Contains(wn, name) {
+			t.Errorf("%s is a tool: a person takes that step", name)
+		}
 	}
 
 	// Errors of the REST API come back as tool errors; a path argument cannot leave its segment.

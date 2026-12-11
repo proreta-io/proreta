@@ -5310,6 +5310,9 @@ paths:
   /api/v1/incidents:
     get:
       operationId: listIncidents
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: List incidents across the organization
       description: |
@@ -5373,8 +5376,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5403,6 +5407,9 @@ paths:
       - $ref: "#/components/parameters/ProjectId"
     get:
       operationId: listProjectIncidents
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: List the incidents of a project
       description: |
@@ -5451,8 +5458,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5483,6 +5491,9 @@ paths:
       - $ref: "#/components/parameters/IncidentId"
     get:
       operationId: getIncident
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: One incident
       description: |
@@ -5522,8 +5533,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5556,6 +5568,9 @@ paths:
       - $ref: "#/components/parameters/IncidentId"
     get:
       operationId: listIncidentEvents
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The timeline of an incident
       description: |
@@ -5606,8 +5621,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5701,8 +5717,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5744,8 +5761,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The acknowledged incident
@@ -5939,8 +5957,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5982,8 +6001,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident with its monitors
@@ -6014,8 +6034,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident with its monitors
@@ -6203,8 +6224,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6235,6 +6257,9 @@ paths:
       - $ref: "#/components/parameters/IncidentId"
     get:
       operationId: listIncidentFollowups
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The follow-ups of an incident
       description: Every follow-up of the incident (at most 100), oldest first.
@@ -6269,8 +6294,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6313,8 +6339,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6345,6 +6372,9 @@ paths:
       - $ref: "#/components/parameters/IncidentId"
     get:
       operationId: getPostmortem
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The postmortem of an incident
       description: The postmortem (`postmortem.read`); 404 when the incident has none yet.
@@ -6383,8 +6413,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6782,6 +6813,9 @@ paths:
       - $ref: "#/components/parameters/IncidentId"
     get:
       operationId: listIncidentDeadlines
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The reporting deadlines of an incident
       description: The deadlines of the incident, soonest first.
@@ -6818,8 +6852,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6860,8 +6895,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The done deadline
@@ -7001,6 +7037,9 @@ paths:
   /api/v1/incident-stats:
     get:
       operationId: getIncidentStats
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: Incident metrics over a period
       description: |
@@ -7049,6 +7088,9 @@ paths:
   /api/v1/security-findings:
     get:
       operationId: listSecurityFindings
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The security findings register
       description: |
@@ -7103,8 +7145,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -7133,6 +7176,9 @@ paths:
   /api/v1/security-finding-stats:
     get:
       operationId: getSecurityFindingStats
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: Counts of the security findings
       description: |
@@ -7162,6 +7208,9 @@ paths:
       - $ref: "#/components/parameters/SecurityFindingId"
     get:
       operationId: listFindingFollowups
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The follow-ups of a security finding
       description: Every follow-up of the finding (at most 100), oldest first.
@@ -7195,8 +7244,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -7237,8 +7287,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -7269,6 +7320,9 @@ paths:
       - $ref: "#/components/parameters/SecurityFindingId"
     get:
       operationId: getSecurityFinding
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: One security finding
       description: The finding; 404 when it does not exist or the caller may not read it.
@@ -7302,8 +7356,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -8726,7 +8781,7 @@ components:
     ApiTokenScope:
       type: string
       enum: [read, write]
-      description: "`read` allows GET and HEAD only; `write` also the creating and pausing operations that accept a token."
+      description: "`read` allows GET and HEAD only; `write` also the operations that create, change or pause things and that accept a token (monitors, incidents, security findings)."
     ApiTokenList:
       type: object
       required: [items]

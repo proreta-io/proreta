@@ -1,6 +1,6 @@
 # Managing Proreta from an AI agent (MCP)
 
-Proreta can serve a [Model Context Protocol](https://modelcontextprotocol.io) endpoint, `/mcp`, so an agent (Claude Code, Claude Desktop, any MCP client that sends a header) can list monitors, read their checks and incidents, and create or pause monitors. It is off until you turn it on, and it authenticates with an **API token** you create by hand.
+Proreta can serve a [Model Context Protocol](https://modelcontextprotocol.io) endpoint, `/mcp`, so an agent (Claude Code, Claude Desktop, any MCP client that sends a header) can list monitors, read their checks, create or pause monitors, and work on incidents and security findings. It is off until you turn it on, and it authenticates with an **API token** you create by hand.
 
 ## Turn it on
 Set `config.mcpEnabled: true` in the Helm values (it sets `PRORETA_MCP_ENABLED=true` on the api and adds an `Exact /mcp` rule for the api Service to the HTTPRoute). If you route traffic yourself, send the path `/mcp` to the api Service, not to the web app. With the switch off, `/mcp` answers 404. API tokens themselves work with the switch off (for scripts calling the REST API).
@@ -11,7 +11,7 @@ Open **Profile → API tokens**, name the token, choose its access and expiry an
 | Choice | Meaning |
 |---|---|
 | Read only | The token can call only read operations (the tools below that start with `get` or `list`). |
-| Read and write | It can also create, pause and resume monitors. |
+| Read and write | It can also create, pause and resume monitors and change incidents and security findings. |
 | Expiry | 90 days by default, 1 to 365. A token is dead after that; create a new one. |
 
 A token belongs to your account and your current organization. It acts **as you, with your role right now**: if you are demoted or removed, the token loses those rights on its next request. It never does more than you can, and the scope only narrows it. Tokens are created, listed and revoked from a signed-in session only; a token cannot manage tokens. Creating and revoking are written to the audit log (`api_token.created`, `api_token.revoked`).
@@ -43,10 +43,18 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 | `getPermissions`, `getUsage` | read | What your role allows; plan usage and limits |
 | `createMonitor` | write | Create a monitor (the `body` of the REST operation) |
 | `pauseMonitor`, `resumeMonitor` | write | Pause or resume checks |
+| `listIncidents`, `listProjectIncidents`, `getIncident`, `listIncidentEvents`, `listIncidentFollowups`, `listIncidentDeadlines`, `getIncidentStats`, `getPostmortem` | read | Incidents of the organization or a project, one incident with its timeline, follow-ups, reporting deadlines, metrics and postmortem |
+| `createIncident`, `createOrganizationIncident` | write | Open a manual or security incident |
+| `updateIncident`, `setIncidentStatus`, `acknowledgeIncident`, `setIncidentCommander`, `setIncidentTags` | write | Edit the details, change the status, acknowledge, set the commander and tags |
+| `postIncidentEvent`, `linkIncidentMonitor`, `unlinkIncidentMonitor` | write | Post an update or note to the timeline; link monitors |
+| `createIncidentFollowup`, `updateIncidentFollowup`, `addIncidentDeadline`, `completeIncidentDeadline`, `putPostmortem` | write | Follow-ups, reporting deadlines and the postmortem text |
+| `listSecurityFindings`, `getSecurityFinding`, `getSecurityFindingStats`, `listFindingFollowups` | read | The security findings register |
+| `createSecurityFinding`, `updateSecurityFinding`, `createFindingFollowup`, `updateFindingFollowup` | write | Add and change findings and their follow-ups |
 
-The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)): an operation is a tool exactly when it accepts `bearerAuth`. A read token sees only the read tools. Deleting, editing channels and everything administrative stay out of reach of a token.
+The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)): an operation is a tool exactly when it accepts `bearerAuth`. A read token sees only the read tools. Deleting, editing channels and everything administrative stay out of reach of a token. So do the steps of an incident that a person must take: requesting and deciding approvals, access lists and organization-wide access, redacting timeline entries, archiving, publishing an incident on a status page, moving a postmortem to publication, and the templates.
 
 ## Safety
 - **Monitoring data is untrusted text.** Monitor names, URLs and check errors come from users and from the systems you monitor. The server tells the agent to treat them as data, but the agent is the last line of defence: give it a **read-only** token unless it must change things, and keep a human in the loop for write tools.
+- Incidents and findings can hold sensitive detail, and everything a tool returns goes into the agent's context. A token sees only what its user may see: restricted incidents stay hidden from it as from the user, and the security findings need the user's security access. Use a person who has only the access the agent needs. An update posted to an incident's timeline with `audience` `public` appears on a status page once a person has published that incident.
 - Treat a token like a password. Name each one after its use, give it the shortest expiry that works, and revoke it when the agent is retired.
 - The endpoint rejects browser cross-origin requests; it is meant for agents, not pages.

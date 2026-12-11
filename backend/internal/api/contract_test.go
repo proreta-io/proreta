@@ -356,13 +356,24 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 }
 
 // tokenOperations is the allowlist of operations an API token may call (security requirement
-// bearerAuth): reads, and creating, pausing and resuming monitors. No deletes, no administration,
-// no operation that carries a secret, and no token management. Widening it is a security decision:
-// edit this list in the same change.
+// bearerAuth): reads, creating, pausing and resuming monitors, and day-to-day work on incidents and
+// security findings (open, update, post to the timeline, acknowledge, change status, follow-ups,
+// deadlines, postmortem text). Not allowed: deletes, administration, token management, anything that
+// carries a secret, and the governance steps of incidents that a person must take (approvals,
+// access lists, redacting, archiving, publishing to a status page or a postmortem, templates).
+// Widening it is a security decision: edit this list in the same change.
 var tokenOperations = []string{
 	"CreateMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
 	"ListChannels", "ListMonitorChecks", "ListMonitorIncidents", "ListMonitors", "ListProjects", "ListStatusPages",
 	"PauseMonitor", "ResumeMonitor",
+	// Incidents and security findings.
+	"AcknowledgeIncident", "AddIncidentDeadline", "CompleteIncidentDeadline", "CreateFindingFollowup",
+	"CreateIncident", "CreateIncidentFollowup", "CreateOrganizationIncident", "CreateSecurityFinding",
+	"GetIncident", "GetIncidentStats", "GetPostmortem", "GetSecurityFinding", "GetSecurityFindingStats",
+	"LinkIncidentMonitor", "ListFindingFollowups", "ListIncidentDeadlines", "ListIncidentEvents",
+	"ListIncidentFollowups", "ListIncidents", "ListProjectIncidents", "ListSecurityFindings",
+	"PostIncidentEvent", "PutPostmortem", "SetIncidentCommander", "SetIncidentStatus", "SetIncidentTags",
+	"UnlinkIncidentMonitor", "UpdateFindingFollowup", "UpdateIncident", "UpdateIncidentFollowup", "UpdateSecurityFinding",
 }
 
 func TestSpecBearerAuthAllowlist(t *testing.T) {
