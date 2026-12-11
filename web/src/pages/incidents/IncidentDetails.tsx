@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useParams } from "react-router-dom";
+import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { ApiError, errorMeta } from "../../api/client";
 import {
   acknowledgeIncident,
   getManagedIncident,
   incidentKeys,
+  listManagedIncidents,
+  mergeIncident,
   POLL_MS,
   setIncidentArchived,
   setIncidentCommander,
@@ -292,6 +294,15 @@ function Header({ ctx }: { ctx: IncidentContext }) {
           </>
         )}
       </dl>
+      {i.mergedIntoId && (
+        <Alert tone="neutral">
+          Merged into{" "}
+          <Link className="underline" to={`/incidents/${i.mergedIntoId}`}>
+            another incident
+          </Link>
+          . It no longer counts on its own.
+        </Alert>
+      )}
       {automatic && (
         <p className="max-w-[640px] text-caption text-muted-foreground">
           Opened by a failing check, it resolves when the check recovers. You can acknowledge it,
@@ -316,7 +327,9 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
   const toast = useToast();
   const queryClient = useQueryClient();
   const userId = useAuth().session?.user.id;
+  const navigate = useNavigate();
   const [moving, setMoving] = useState<ManualStatus | null>(null);
+  const [merging, setMerging] = useState(false);
   const after = (incident: ManagedIncident) => {
     queryClient.setQueryData(incidentKeys.one(i.id), incident);
     void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
@@ -370,6 +383,11 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
         <Button variant="ghost" onClick={onEdit}>
           Edit details
         </Button>
+        {canManage && mergeable(i) && (
+          <Button variant="ghost" onClick={() => setMerging(true)}>
+            Merge into…
+          </Button>
+        )}
         {resolved && (
           <Button
             variant="ghost"
@@ -404,6 +422,20 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
           )}
         </Field>
       </div>
+      {merging && (
+        <MergeDialog
+          incident={i}
+          onClose={() => setMerging(false)}
+          onDone={(target) => {
+            setMerging(false);
+            queryClient.setQueryData(incidentKeys.one(target.id), target);
+            void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+            toast("Merged");
+            void navigate(`/incidents/${target.id}`);
+          }}
+          fail={fail}
+        />
+      )}
       {moving && (
         <StatusDialog
           incident={i}
@@ -418,6 +450,89 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
         />
       )}
     </div>
+  );
+}
+
+/** An open incident of a project, visible to all of it, not on a status page, manual or from a monitor. */
+function mergeable(i: ManagedIncident) {
+  return (
+    i.status !== "resolved" &&
+    !i.mergedIntoId &&
+    !i.archivedAt &&
+    i.projectId != null &&
+    i.visibility === "tenant" &&
+    (i.source === "manual" || i.source === "monitor") &&
+    !i.statusPageIds?.length
+  );
+}
+
+function MergeDialog({
+  incident: i,
+  onClose,
+  onDone,
+  fail,
+}: {
+  incident: ManagedIncident;
+  onClose: () => void;
+  onDone: (incident: ManagedIncident) => void;
+  fail: IncidentContext["fail"];
+}) {
+  const [target, setTarget] = useState("");
+  const open = useQuery({
+    queryKey: incidentKeys.list(i.projectId ?? undefined, {}),
+    queryFn: () => listManagedIncidents(i.projectId ?? undefined, {}),
+  });
+  const options = (open.data?.items ?? []).filter(
+    (x) =>
+      x.id !== i.id &&
+      x.status !== "resolved" &&
+      !x.mergedIntoId &&
+      !x.archivedAt &&
+      x.projectId === i.projectId &&
+      x.visibility === "tenant" &&
+      (x.source === "manual" || x.source === "monitor"),
+  );
+  const merge = useMutation({
+    mutationFn: () => mergeIncident(i.id, target),
+    onSuccess: onDone,
+    onError: (err) => {
+      onClose();
+      fail(err, "Could not merge the incidents.");
+    },
+  });
+  const chosen = options.find((x) => x.id === target);
+  return (
+    <ConfirmDialog
+      title="Merge into another incident?"
+      confirmLabel="Merge"
+      confirmVariant="primary"
+      busy={merge.isPending}
+      onConfirm={() => target && merge.mutate()}
+      onCancel={onClose}
+    >
+      <p>
+        This incident is hidden behind the one you pick and its monitors move over. A manual
+        incident is resolved; an automatic one closes with its check, without a notification.
+      </p>
+      <Field label="Merge into">
+        {(c) => (
+          <Select {...c} value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Choose an open incident</option>
+            {options.map((x) => (
+              <option key={x.id} value={x.id}>
+                {[incidentRef(x), incidentTitle(x)].filter(Boolean).join(" ")}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {chosen && isAutomatic(chosen) && (
+        <p>
+          That incident is automatic, so a new manual incident is opened and both are merged into
+          it.
+        </p>
+      )}
+    </ConfirmDialog>
   );
 }
 

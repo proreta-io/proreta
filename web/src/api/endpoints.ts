@@ -1097,6 +1097,15 @@ export const createManagedIncident = (projectId: string | null, body: ManagedInc
 
 const incidentPath = (incidentId: string) => ({ params: { path: { incidentId } } });
 
+/** Merges an incident into another one of the same project and returns the other one. */
+export const mergeIncident = (incidentId: string, intoId: string) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/merge", {
+      ...incidentPath(incidentId),
+      body: { intoId },
+    }),
+  );
+
 /** Moves a resolved incident to the archive, or back. */
 export const setIncidentArchived = (incidentId: string, archived: boolean) =>
   unwrap(

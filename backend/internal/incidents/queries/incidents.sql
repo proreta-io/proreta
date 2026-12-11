@@ -37,7 +37,7 @@ SELECT COALESCE((SELECT reopen_window_minutes FROM incident_settings WHERE tenan
 SELECT id, started_at
 FROM incidents
 WHERE tenant_id = @tenant_id AND monitor_id = @monitor_id AND resolve_reason = 'recovered'
-  AND archived_at IS NULL AND resolved_at > @since
+  AND archived_at IS NULL AND merged_into_id IS NULL AND resolved_at > @since
 ORDER BY resolved_at DESC
 LIMIT 1
 FOR UPDATE;
@@ -47,6 +47,10 @@ FOR UPDATE;
 UPDATE incidents
 SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open'
 WHERE tenant_id = @tenant_id AND id = @id AND resolved_at IS NOT NULL;
+
+-- name: IncidentMerged :one
+-- A merged incident is closed without a notification when its monitor recovers.
+SELECT (merged_into_id IS NOT NULL)::boolean FROM incidents WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: InsertIncident :exec
 -- monitor_id carries the partial unique index that allows one open incident per monitor.

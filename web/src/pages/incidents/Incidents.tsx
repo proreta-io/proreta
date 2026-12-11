@@ -347,6 +347,7 @@ function IncidentList() {
                           {incidentTitle(i)}
                         </Link>
                         <Badge>{SOURCE_LABELS[i.source]}</Badge>
+                        {i.mergedIntoId && <Badge>Merged</Badge>}
                         <VisibilityBadge incident={i} />
                         <ApprovalBadge incident={i} />
                       </span>

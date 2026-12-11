@@ -412,6 +412,8 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
       return d.reason === "recovered" ? "Resolved: the check recovered" : "Resolved";
     case "reopened":
       return "Reopened: the check failed again";
+    case "merged":
+      return d.intoId ? "Merged into" : "Merged in";
     default:
       return e.kind.replaceAll("_", " ");
   }
@@ -432,3 +434,23 @@ export const IMPACT_LABELS: Record<StatusPageImpact, string> = {
 /** The server's default for a first publication, so the form offers the same choice. */
 export const defaultImpact = (severity: IncidentSeverity | null | undefined): StatusPageImpact =>
   severity === "sev1" ? "outage" : severity === "sev2" || severity === "sev3" ? "degraded" : "none";
+
+/** The other incident of a "merged" entry: where to link and how to name it. */
+export function mergedIncident(e: IncidentEvent): { id: string; label: string } | null {
+  const d = e.data;
+  const id = str(d.intoId) || str(d.incidentId);
+  if (!id) return null;
+  const ref =
+    typeof d.number === "number"
+      ? incidentRef({
+          number: d.number,
+          numberKind: d.numberKind === "restricted" ? "restricted" : "incident",
+          source: "manual",
+          projectId: "x",
+        })
+      : null;
+  const title =
+    str(d.title).trim() ||
+    (d.reason ? `Monitor failing (${str(d.reason).replaceAll("_", " ")})` : "Monitor failing");
+  return { id, label: [ref, title].filter(Boolean).join(" ") };
+}

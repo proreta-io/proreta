@@ -1136,6 +1136,35 @@ describe("monitor details", () => {
     expect(screen.getByText(/The TLS certificate expires in 9 days/)).toBeInTheDocument();
   });
 
+  it("explains that the open incident of a failing monitor was merged into another one", async () => {
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/monitors/m1": () => json(detail({ status: "down", lastErrorKind: "timeout" })),
+      "GET /api/v1/monitors/m1/incidents": () =>
+        json({
+          items: [
+            {
+              id: "i1",
+              startedAt: "2026-10-20T10:00:00Z",
+              resolvedAt: null,
+              reason: "timeout",
+              openedLate: false,
+              resolvedLate: false,
+              mergedIntoId: "i9",
+            },
+          ],
+        }),
+    });
+    renderApp("/monitors/m1");
+    expect(
+      await screen.findByText(/was merged into another one, so no new incident opens/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Merged into another incident" })).toHaveAttribute(
+      "href",
+      "/incidents/i9",
+    );
+  });
+
   it("says a paused monitor is paused, not new, when its range is empty", async () => {
     mockApi({
       ...signedIn,

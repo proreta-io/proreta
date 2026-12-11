@@ -159,6 +159,16 @@ describe("incidents list", () => {
     expect(screen.queryByRole("button", { name: "Archive resolved" })).not.toBeInTheDocument();
   });
 
+  it("marks a merged incident in the archive", async () => {
+    mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([incident({ mergedIntoId: "i2" })]),
+    });
+    renderApp("/incidents");
+    const row = await screen.findByRole("row", { name: /Card payments/ });
+    expect(within(row).getByText("Merged")).toBeInTheDocument();
+  });
+
   it("shows an error with a retry and a failing figures strip on its own", async () => {
     let fail = true;
     mockApi({

@@ -8,7 +8,7 @@
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at,
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at, i.merged_into_id,
        EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid)::boolean AS has_access
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
@@ -23,7 +23,7 @@ SELECT i.version FROM incidents AS i WHERE i.tenant_id = @tenant_id AND i.id = @
 SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS project_id, (i.project_id IS NULL AND m.project_id IS NULL)::boolean AS no_project,
        i.number, i.number_kind, i.title, i.public_title, i.severity, i.summary, i.commander_user_id, i.created_by,
        i.started_at, i.detected_at, i.acknowledged_at, i.mitigated_at, i.resolved_at, i.resolve_reason, i.aware_at,
-       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at
+       i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at, i.merged_into_id
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
 WHERE i.tenant_id = @tenant_id
@@ -41,7 +41,7 @@ WHERE i.tenant_id = @tenant_id
   AND (sqlc.narg(severity)::text IS NULL OR i.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(source)::text IS NULL OR i.source = sqlc.narg(source)::text)
   AND (NOT @mine::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid)
-  AND (@archived_only::boolean = (i.archived_at IS NOT NULL))
+  AND (@archived_only::boolean = (i.archived_at IS NOT NULL OR i.merged_into_id IS NOT NULL))
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (i.started_at, i.id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::uuid))
 ORDER BY i.started_at DESC, i.id DESC
 LIMIT @max_rows::int;
@@ -443,7 +443,7 @@ WITH v AS (
     SELECT i.*, COALESCE(i.detected_at, i.started_at) AS t0
     FROM incidents AS i
     LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-    WHERE i.tenant_id = @tenant_id
+    WHERE i.tenant_id = @tenant_id AND i.merged_into_id IS NULL
       AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND (@org_incidents::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY(@project_ids::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY(@project_ids::uuid[])))) OR (i.source = 'security' AND @org_security::boolean))))
       AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
@@ -475,7 +475,7 @@ SELECT im.monitor_id, count(*)::int AS incidents
 FROM incident_monitors AS im
 JOIN incidents AS i ON i.tenant_id = im.tenant_id AND i.id = im.incident_id
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-WHERE im.tenant_id = @tenant_id
+WHERE im.tenant_id = @tenant_id AND i.merged_into_id IS NULL
   AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]))
   AND (i.visibility = 'tenant' OR @org_owner::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
@@ -493,3 +493,29 @@ SELECT EXISTS (
     WHERE ms.tenant_id = @tenant_id AND ms.user_id = @user_id::uuid
       AND (ms.role IN ('owner', 'maintainer') OR ms.security_access = 'work')
 )::boolean;
+
+-- Merging ----------------------------------------------------------------------------------------
+
+-- name: MergeIncident :exec
+-- Hides the incident behind another one. A manual incident is resolved with the reason merged
+-- (incidents_sync sets its status); an automatic one stays open until its monitor recovers.
+UPDATE incidents
+SET merged_into_id = @into_id,
+    resolved_at = CASE WHEN @resolve::boolean THEN now() ELSE resolved_at END,
+    resolve_reason = CASE WHEN @resolve::boolean THEN 'merged' ELSE resolve_reason END
+WHERE tenant_id = @tenant_id AND id = @id AND merged_into_id IS NULL;
+
+-- name: CopyIncidentMonitors :exec
+-- Links every monitor of one incident to another.
+INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id)
+SELECT im.tenant_id, @to_id, im.monitor_id FROM incident_monitors AS im
+WHERE im.tenant_id = @tenant_id AND im.incident_id = @from_id
+ON CONFLICT DO NOTHING;
+
+-- name: IncidentPublished :one
+SELECT EXISTS (SELECT 1 FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @id)::boolean;
+
+-- name: RepointMerged :exec
+-- What was merged into an incident that is now merged itself follows it to the end of the chain.
+UPDATE incidents SET merged_into_id = @into_id
+WHERE tenant_id = @tenant_id AND merged_into_id = @from_id;

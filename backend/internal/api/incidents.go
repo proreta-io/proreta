@@ -111,6 +111,18 @@ func (s *server) ArchiveIncident(ctx context.Context, req gen.ArchiveIncidentReq
 	return gen.ArchiveIncident200JSONResponse(toManagedIncident(out, true)), nil
 }
 
+func (s *server) MergeIncident(ctx context.Context, req gen.MergeIncidentRequestObject) (gen.MergeIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.Merge(ctx, a, req.IncidentId, req.Body.IntoId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.MergeIncident200JSONResponse(toManagedIncident(out, true)), nil
+}
+
 func (s *server) UnarchiveIncident(ctx context.Context, req gen.UnarchiveIncidentRequestObject) (gen.UnarchiveIncidentResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
@@ -963,7 +975,7 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 		Number: in.Number, Title: in.Title, PublicTitle: nonEmpty(in.PublicTitle), Summary: in.Summary, CommanderUserId: in.CommanderUserID,
 		CreatedBy: in.CreatedBy, StartedAt: in.StartedAt, DetectedAt: in.DetectedAt, AcknowledgedAt: in.AcknowledgedAt, MitigatedAt: in.MitigatedAt,
 		ResolvedAt: in.ResolvedAt, ResolveReason: nonEmpty(in.ResolveReason), AwareAt: in.AwareAt, Visibility: gen.IncidentVisibility(in.Visibility),
-		Reason: nonEmpty(in.Reason), MonitorId: in.MonitorID, SpeculaId: in.SpeculaID, CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt, Version: in.Version, ArchivedAt: in.ArchivedAt}
+		Reason: nonEmpty(in.Reason), MonitorId: in.MonitorID, SpeculaId: in.SpeculaID, CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt, Version: in.Version, ArchivedAt: in.ArchivedAt, MergedIntoId: in.MergedIntoID}
 	if in.Number != nil {
 		kind := gen.ManagedIncidentNumberKind(in.NumberKind)
 		out.NumberKind = &kind

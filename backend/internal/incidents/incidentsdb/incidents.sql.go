@@ -57,7 +57,7 @@ const findReopenable = `-- name: FindReopenable :one
 SELECT id, started_at
 FROM incidents
 WHERE tenant_id = $1 AND monitor_id = $2 AND resolve_reason = 'recovered'
-  AND archived_at IS NULL AND resolved_at > $3
+  AND archived_at IS NULL AND merged_into_id IS NULL AND resolved_at > $3
 ORDER BY resolved_at DESC
 LIMIT 1
 FOR UPDATE
@@ -127,6 +127,23 @@ SELECT COALESCE((SELECT reopen_window_minutes FROM incident_settings WHERE tenan
 func (q *Queries) GetReopenWindow(ctx context.Context, tenantID uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, getReopenWindow, tenantID)
 	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const incidentMerged = `-- name: IncidentMerged :one
+SELECT (merged_into_id IS NOT NULL)::boolean FROM incidents WHERE tenant_id = $1 AND id = $2
+`
+
+type IncidentMergedParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// A merged incident is closed without a notification when its monitor recovers.
+func (q *Queries) IncidentMerged(ctx context.Context, arg IncidentMergedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, incidentMerged, arg.TenantID, arg.ID)
+	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
 }

@@ -8,6 +8,7 @@ import {
   incidentRef,
   incidentTitle,
   INCIDENT_PROBLEMS,
+  mergedIncident,
   isConflict,
   isFeatureUnavailable,
   mayResolve,
@@ -228,6 +229,29 @@ describe("timeline entries", () => {
     expect(eventSummary(event({ kind: "reopened" }), nameOf)).toBe(
       "Reopened: the check failed again",
     );
+    expect(eventSummary(event({ kind: "merged", data: { intoId: "i2" } }), nameOf)).toBe(
+      "Merged into",
+    );
+    expect(eventSummary(event({ kind: "merged", data: { incidentId: "i3" } }), nameOf)).toBe(
+      "Merged in",
+    );
+    expect(
+      mergedIncident(
+        event({
+          kind: "merged",
+          data: { incidentId: "i3", title: "Checkout", number: 4, numberKind: "incident" },
+        }),
+      ),
+    ).toEqual({ id: "i3", label: "INC-4 Checkout" });
+    expect(
+      mergedIncident(
+        event({ kind: "merged", data: { intoId: "i2", title: "", reason: "heartbeat_missed" } }),
+      ),
+    ).toEqual({
+      id: "i2",
+      label: "Monitor failing (heartbeat missed)",
+    });
+    expect(mergedIncident(event({ kind: "merged" }))).toBeNull();
     expect(eventSummary(event({ kind: "something_new" }), nameOf)).toBe("something new");
   });
 
