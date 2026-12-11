@@ -591,7 +591,7 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         if (to === i.status) return problem(409, "invalid-transition", `Already ${to}`);
         const now = new Date().toISOString();
         log(i, "status_changed", {
-          data: { from: i.status, to },
+          data: { from: i.status, to, ...(body.at ? { effectiveAt: body.at } : {}) },
           body: String(body.body ?? ""),
           audience: body.audience === "public" ? "public" : "internal",
         });
@@ -649,6 +649,50 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         );
         for (const i of done) i.archivedAt = new Date().toISOString();
         return { body: { archived: done.length } };
+      },
+    ],
+    [
+      "DELETE",
+      "/api/v1/incidents/:id",
+      ({ params }) => {
+        const i = find(params.id!);
+        if (!i) return notFound();
+        if (i.status !== "resolved") return problem(409, "invalid-transition", "Not resolved");
+        incidents.splice(incidents.indexOf(i), 1);
+        return { status: 204 };
+      },
+    ],
+    [
+      "POST",
+      "/api/v1/incident-archive/purge",
+      () => {
+        const gone = incidents.filter((i) => i.archivedAt && visible(i));
+        for (const i of gone) incidents.splice(incidents.indexOf(i), 1);
+        return { body: { deleted: gone.length } };
+      },
+    ],
+    [
+      "POST",
+      "/api/v1/incidents/:id/move",
+      ({ params, body }) => {
+        const i = find(params.id!);
+        if (!i) return notFound();
+        if (automatic(i)) return problem(409, "incident-automatic", "Automatic incident");
+        if (body.version !== i.version) return conflict();
+        const to = String(body.projectId);
+        if (!ctx.projectIds().includes(to) || to === i.projectId)
+          return invalid("projectId", "choose another project of the organization");
+        const restricted = i.numberKind === "restricted" ? "restricted" : "incident";
+        const key = `${to}:${restricted}`;
+        const number = (counter.get(key) ?? 0) + 1;
+        counter.set(key, number);
+        log(i, "details_changed", {
+          data: { fields: ["projectId"], fromProjectId: i.projectId, toProjectId: to },
+        });
+        i.projectId = to;
+        i.number = number;
+        touch(i);
+        return { body: i };
       },
     ],
     [
@@ -782,6 +826,20 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         f.completedAt = f.status === "completed" ? new Date().toISOString() : null;
         f.updatedAt = new Date().toISOString();
         return { body: f };
+      },
+    ],
+    [
+      "DELETE",
+      "/api/v1/incidents/:id/followups/:followupId",
+      ({ params }) => {
+        const i = find(params.id!);
+        const at = followups.findIndex(
+          (x) => x.id === params.followupId && x.incidentId === params.id,
+        );
+        if (!i || at < 0) return notFound();
+        const [f] = followups.splice(at, 1);
+        log(i, "followup_changed", { body: f!.title, data: { followupId: f!.id, removed: true } });
+        return { status: 204 };
       },
     ],
     [

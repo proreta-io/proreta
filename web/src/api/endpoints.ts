@@ -1117,6 +1117,15 @@ export const mergeIncident = (incidentId: string, intoId: string) =>
     }),
   );
 
+/** Moves a manual or security incident to another project of the organization. */
+export const moveIncident = (incidentId: string, projectId: string, version: number) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/move", {
+      ...incidentPath(incidentId),
+      body: { projectId, version },
+    }),
+  );
+
 /** Moves a resolved incident to the archive, or back. */
 export const setIncidentArchived = (incidentId: string, archived: boolean) =>
   unwrap(

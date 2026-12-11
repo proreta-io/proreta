@@ -9,6 +9,7 @@ import {
   incidentKeys,
   listManagedIncidents,
   mergeIncident,
+  moveIncident,
   POLL_MS,
   setIncidentArchived,
   setIncidentCommander,
@@ -332,7 +333,9 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
   const [moving, setMoving] = useState<ManualStatus | null>(null);
   const [merging, setMerging] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const canDelete = usePermissions().org("incident.delete");
+  const [relocating, setRelocating] = useState(false);
+  const can = usePermissions();
+  const canDelete = can.org("incident.delete");
   const after = (incident: ManagedIncident) => {
     queryClient.setQueryData(incidentKeys.one(i.id), incident);
     void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
@@ -404,6 +407,11 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
             Merge into…
           </Button>
         )}
+        {canManage && relocatable(i) && (
+          <Button variant="ghost" onClick={() => setRelocating(true)}>
+            Move to another project
+          </Button>
+        )}
         {resolved && canDelete && (
           <Button variant="ghost-destructive" onClick={() => setDeleting(true)}>
             Delete incident
@@ -443,6 +451,18 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
           )}
         </Field>
       </div>
+      {relocating && (
+        <MoveDialog
+          incident={i}
+          onClose={() => setRelocating(false)}
+          onDone={(incident) => {
+            setRelocating(false);
+            after(incident);
+            toast("Incident moved");
+          }}
+          fail={fail}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title="Delete this incident?"
@@ -499,6 +519,87 @@ function mergeable(i: ManagedIncident) {
     i.visibility === "tenant" &&
     (i.source === "manual" || i.source === "monitor") &&
     !i.statusPageIds?.length
+  );
+}
+
+/** A manual or security incident of a project: automatic and organization incidents stay where they are. */
+function relocatable(i: ManagedIncident) {
+  return i.projectId != null && (i.source === "manual" || i.source === "security");
+}
+
+function MoveDialog({
+  incident: i,
+  onClose,
+  onDone,
+  fail,
+}: {
+  incident: ManagedIncident;
+  onClose: () => void;
+  onDone: (incident: ManagedIncident) => void;
+  fail: IncidentContext["fail"];
+}) {
+  const can = usePermissions();
+  const [target, setTarget] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // The server needs incident.manage in the target project as well.
+  const options = can.projects.filter(
+    (p) => p.projectId !== i.projectId && can.inProject(p.projectId, "incident.manage"),
+  );
+  const move = useMutation({
+    mutationFn: () => moveIncident(i.id, target, i.version),
+    onSuccess: onDone,
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
+        setErrors(err.fieldErrorMap());
+        return;
+      }
+      onClose();
+      fail(err, "Could not move the incident.");
+    },
+  });
+  const people = [errors.commanderUserId, errors.followupOwnerUserId].filter(Boolean);
+  return (
+    <ConfirmDialog
+      title="Move to another project?"
+      confirmLabel="Move"
+      confirmVariant="primary"
+      busy={move.isPending}
+      onConfirm={() => {
+        if (!target) setErrors({ projectId: "Choose a project." });
+        else move.mutate();
+      }}
+      onCancel={onClose}
+    >
+      <p>
+        The incident gets the next number of the new project. Its monitors that are not in the new
+        project are unlinked, and the status pages of the old project stop showing it; status pages
+        of the whole organization are not changed. The timeline records both.
+      </p>
+      <Field label="Move to" error={errors.projectId}>
+        {(c) => (
+          <Select
+            {...c}
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value);
+              setErrors({});
+            }}
+          >
+            <option value="">Choose a project</option>
+            {options.map((p) => (
+              <option key={p.projectId} value={p.projectId}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {people.map((m) => (
+        <p key={m} role="alert" className="text-down">
+          {m}
+        </p>
+      ))}
+    </ConfirmDialog>
   );
 }
 
