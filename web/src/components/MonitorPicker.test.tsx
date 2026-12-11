@@ -30,7 +30,9 @@ function Harness({
   onSubmit = () => {},
   exclude = new Set<string>(),
   projectOf,
+  resetLabel,
 }: {
+  resetLabel?: string;
   onSubmit?: () => void;
   exclude?: Set<string>;
   projectOf?: (projectId: string) => string;
@@ -51,6 +53,11 @@ function Harness({
         projectOf={projectOf}
       />
       <output aria-label="picked">{picked?.id ?? "none"}</output>
+      {resetLabel && (
+        <button type="button" onClick={() => setPicked(null)}>
+          {resetLabel}
+        </button>
+      )}
     </form>
   );
 }
@@ -119,5 +126,19 @@ describe("MonitorPicker", () => {
     expect(screen.getByLabelText("picked")).toHaveTextContent("none");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(box).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  it("empties the text when the parent clears a choice, but keeps what is typed afterwards", async () => {
+    serve();
+    renderPicker({ resetLabel: "Reset" });
+    const box = screen.getByRole("combobox", { name: "Monitor" });
+    await userEvent.type(box, "bill");
+    await userEvent.click(await screen.findByRole("option", { name: /billing/ }));
+    expect(box).toHaveValue("billing (HTTPS)");
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByLabelText("picked")).toHaveTextContent("none");
+    expect(box).toHaveValue("");
+    await userEvent.type(box, "ap");
+    expect(box).toHaveValue("ap");
   });
 });
