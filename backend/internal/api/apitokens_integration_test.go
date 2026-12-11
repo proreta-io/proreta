@@ -102,3 +102,26 @@ func TestIntegrationAPITokenOverHTTP(t *testing.T) {
 		t.Errorf("second revoke: %d %s", r.code, r.raw)
 	}
 }
+
+func TestIntegrationAPITokenRateLimitOverHTTP(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("apitokenrate"))
+	c := newRegistrationServer(t, env, auth.Options{}, true, &lockedBuffer{})
+	cookie, csrf, _ := c.register("rate@example.com")
+	r := c.do(http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"loop","scope":"read"}`,
+		map[string]string{"Cookie": cookie["Cookie"], "X-CSRF-Token": csrf, "X-Forwarded-For": "198.51.100.42"})
+	tok, _ := r.body["token"].(string)
+	if r.code != http.StatusCreated || tok == "" {
+		t.Fatalf("create: %d %s", r.code, r.raw)
+	}
+	var limited response
+	for range 130 {
+		got := c.do(http.MethodGet, "/api/v1/permissions", "", map[string]string{"Authorization": "Bearer " + tok, "X-Forwarded-For": "198.51.100.42"})
+		if got.code == http.StatusTooManyRequests {
+			limited = got
+			break
+		}
+	}
+	if limited.code != http.StatusTooManyRequests || limited.header.Get("Retry-After") == "" || limited.body["type"] != "urn:proreta:problem:rate-limited" {
+		t.Fatalf("after 130 requests: %d %v %s, want 429 rate-limited with Retry-After", limited.code, limited.header, limited.raw)
+	}
+}

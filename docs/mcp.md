@@ -16,7 +16,7 @@ Open **Profile → API tokens**, name the token, choose its access and expiry an
 
 A token belongs to your account and your current organization. It acts **as you, with your role right now**: if you are demoted or removed, the token loses those rights on its next request. It never does more than you can, and the scope only narrows it. Tokens are created, listed and revoked from a signed-in session only; a token cannot manage tokens. Creating and revoking are written to the audit log (`api_token.created`, `api_token.revoked`).
 
-Changing your password does not revoke your tokens: revoke them yourself under **Profile → API tokens** if one may have leaked.
+Changing or resetting your password revokes all your tokens (as it ends your sessions), and so does deactivating or deleting your account. Each token is limited to 120 requests a minute (per api replica); beyond that the API answers `429` with `Retry-After`, which an agent sees as a tool error.
 
 ## Connect an agent
 The endpoint is `https://<your Proreta host>/mcp` and the token goes in the `Authorization` header. For Claude Code:
@@ -48,5 +48,5 @@ The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)
 
 ## Safety
 - **Monitoring data is untrusted text.** Monitor names, URLs and check errors come from users and from the systems you monitor. The server tells the agent to treat them as data, but the agent is the last line of defence: give it a **read-only** token unless it must change things, and keep a human in the loop for write tools.
-- Treat a token like a password. Name each one after its use, give it the shortest expiry that works, and revoke it when the agent is retired. There is no per-token rate limit yet.
+- Treat a token like a password. Name each one after its use, give it the shortest expiry that works, and revoke it when the agent is retired.
 - The endpoint rejects browser cross-origin requests; it is meant for agents, not pages.

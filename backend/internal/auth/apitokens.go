@@ -37,6 +37,8 @@ const (
 
 const (
 	apiTokenPrefix = "prt_"
+	// APITokenRequestsPerMinute is the request limit of one token.
+	APITokenRequestsPerMinute = 120
 	// DefaultAPITokenDays is the lifetime of a token created without an explicit one.
 	DefaultAPITokenDays = 90
 	// MaxAPITokenDays caps the lifetime: a token is a bearer secret and should be replaced.
@@ -218,6 +220,9 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, token string) (Princ
 	}
 	if err != nil {
 		return Principal{}, fmt.Errorf("auth: lookup api token: %w", err)
+	}
+	if ok, wait := s.tokenLimit.Reserve(p.APITokenID.String()); !ok {
+		return Principal{}, &RateLimitedError{RetryAfter: wait}
 	}
 	p.ExpiresAt = expires
 	now := s.clock.Now()

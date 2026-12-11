@@ -82,6 +82,9 @@ type Options struct {
 	// and per organization and recipient. They default to 30 per hour and 3 per day.
 	InviteMailLimiter          *Limiter
 	InviteMailRecipientLimiter *Limiter
+	// APITokenLimiter limits the requests made with one API token (default APITokenRequestsPerMinute per
+	// minute, per api replica). Every request counts, a refused one too.
+	APITokenLimiter *Limiter
 	// ResetLimiter limits password reset requests and attempts per client IP (every request
 	// counts; a success is refunded) and ResetAddressLimiter the requests per address. Defaults:
 	// 10 per 15 minutes and 3 per hour.
@@ -113,6 +116,8 @@ type Service struct {
 	// resetLimit and resetAddrLimit limit the password reset flow (see ResetLimiter).
 	resetLimit     *Limiter
 	resetAddrLimit *Limiter
+	// tokenLimit limits the requests of one API token (see APITokenLimiter).
+	tokenLimit *Limiter
 	// inviteMail* limit invitation emails (see InviteMailLimiter).
 	inviteMailLimit          *Limiter
 	inviteMailRecipientLimit *Limiter
@@ -177,6 +182,9 @@ func NewService(pool *db.Pool, opts Options) (*Service, error) {
 	if opts.ResetAddressLimiter == nil {
 		opts.ResetAddressLimiter = NewLimiter(3, time.Hour, 100_000, opts.Clock)
 	}
+	if opts.APITokenLimiter == nil {
+		opts.APITokenLimiter = NewLimiter(APITokenRequestsPerMinute, time.Minute, 100_000, opts.Clock)
+	}
 	if opts.HashQueueWait <= 0 {
 		opts.HashQueueWait = defaultHashQueueWait
 	}
@@ -191,6 +199,7 @@ func NewService(pool *db.Pool, opts Options) (*Service, error) {
 		verifyLimit:     opts.VerifyLimiter,
 		resetLimit:      opts.ResetLimiter,
 		resetAddrLimit:  opts.ResetAddressLimiter,
+		tokenLimit:      opts.APITokenLimiter,
 		inviteMailLimit: opts.InviteMailLimiter,
 
 		inviteMailRecipientLimit: opts.InviteMailRecipientLimiter,

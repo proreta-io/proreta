@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/proreta-io/proreta/backend/internal/auth"
+	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/crypto"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
@@ -132,5 +134,62 @@ func TestIntegrationAPITokenValidation(t *testing.T) {
 		if _, _, err := svc.CreateAPIToken(context.Background(), p, in); !fieldErrorOn(err, field) {
 			t.Errorf("%s: err = %v, want a field error", field, err)
 		}
+	}
+}
+
+func TestIntegrationAPITokenRevokedWithPassword(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("auth_apitoken_pw"))
+	ctx := context.Background()
+	hash, _ := crypto.HashPassword("pw", cheap)
+	svc := newBootstrapped(t, env, "admin", hash)
+	p := principalOf(t, svc, mustLogin(t, svc, "admin", "pw"))
+	secret, _, err := svc.CreateAPIToken(ctx, p, auth.CreateAPITokenInput{Name: "ci", Scope: auth.ScopeRead, IP: testIP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AuthenticateAPIToken(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ChangePassword(ctx, p, auth.ChangePasswordInput{Current: "pw", New: strongPassword, IP: testIP}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AuthenticateAPIToken(ctx, secret); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("token after a password change: %v, want unauthenticated", err)
+	}
+	// The row stays, marked revoked, so the list shows what happened.
+	list, err := svc.ListAPITokens(ctx, principalOf(t, svc, mustLogin(t, svc, "admin", strongPassword)))
+	if err != nil || len(list) != 1 || list[0].RevokedAt == nil {
+		t.Fatalf("list = %+v, err %v", list, err)
+	}
+}
+
+func TestIntegrationAPITokenRateLimit(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("auth_apitoken_rate"))
+	ctx := context.Background()
+	hash, _ := crypto.HashPassword("pw", cheap)
+	svc, err := auth.NewService(env.Pool(t, env.APIURL, 8), auth.Options{
+		SessionTTL: time.Hour, APITokenLimiter: auth.NewLimiter(2, time.Minute, 100, clock.System{}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.BootstrapAdmin(ctx, "admin", hash); err != nil {
+		t.Fatal(err)
+	}
+	p := principalOf(t, svc, mustLogin(t, svc, "admin", "pw"))
+	a, _, _ := svc.CreateAPIToken(ctx, p, auth.CreateAPITokenInput{Name: "a", Scope: auth.ScopeRead, IP: testIP})
+	b, _, _ := svc.CreateAPIToken(ctx, p, auth.CreateAPITokenInput{Name: "b", Scope: auth.ScopeRead, IP: testIP})
+	for range 2 {
+		if _, err := svc.AuthenticateAPIToken(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rl *auth.RateLimitedError
+	if _, err := svc.AuthenticateAPIToken(ctx, a); !errors.As(err, &rl) || rl.RetryAfter <= 0 {
+		t.Fatalf("third request: %v, want a rate limit with a wait", err)
+	}
+	// The limit is per token: another token of the same user is not affected.
+	if _, err := svc.AuthenticateAPIToken(ctx, b); err != nil {
+		t.Fatalf("other token: %v", err)
 	}
 }
