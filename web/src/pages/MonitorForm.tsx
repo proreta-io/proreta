@@ -323,6 +323,7 @@ function MonitorFormBody({
           "projectId",
           "notificationsEnabled",
           "incidentsOnStatusPage",
+          "incidentsEnabled",
           "channelIds",
         ] as const
       ).find((f) => found[f]);
@@ -491,6 +492,16 @@ function MonitorFormBody({
             }));
             setErrors((e) => ({ ...e, projectId: undefined, channelIds: undefined }));
           }}
+        />
+
+        <Checkbox
+          name="incidentsEnabled"
+          label="Open incidents"
+          description="Off: a failing monitor opens no incident, so nobody is notified and no incident is listed. The status and the checks still work, and an incident that is already open is resolved when it recovers."
+          data-field="incidentsEnabled"
+          error={errors.incidentsEnabled}
+          checked={values.incidentsEnabled}
+          onChange={(e) => update("incidentsEnabled", e.target.checked)}
         />
 
         <Checkbox

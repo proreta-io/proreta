@@ -283,6 +283,46 @@ func TestIntegrationNotifyOff(t *testing.T) {
 	}
 }
 
+// A monitor with incidents off goes down without an incident or a notification; turning the switch
+// off while an incident is open still lets the recovery resolve it.
+func TestIntegrationIncidentsOff(t *testing.T) {
+	f := newFixture(t)
+	f.addSlack(tenantA)
+	off, on := false, true
+	url, threshold := "https://shop.example.com/health", 1
+	m, err := f.monitors.Create(f.ctx, f.actor, monitors.CreateInput{
+		Name: "Quiet", HTTP: &monitors.HTTPSettings{URL: &url, FailureThreshold: &threshold}, IncidentsEnabled: &off,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := f.apply(m.ID, failed("dns")); out.Transition != machine.None || len(out.Emit) != 0 {
+		t.Fatalf("incidents off: %s %v", out.Transition, out.Emit)
+	}
+	if s := f.state(m.ID); s.status != "down" || s.current != nil {
+		t.Fatalf("state = %+v", s)
+	}
+	if d := f.deliveries(m.ID); len(d) != 0 {
+		t.Fatalf("deliveries without incidents: %v", d)
+	}
+	f.apply(m.ID, machine.Result{OK: true})
+
+	// Switch it back on, open an incident, switch it off again: recovery still resolves it.
+	if _, err := f.monitors.Update(f.ctx, f.actor, m.ID, monitors.UpdateInput{IncidentsEnabled: &on}); err != nil {
+		t.Fatal(err)
+	}
+	f.apply(m.ID, failed("dns"))
+	if f.state(m.ID).current == nil {
+		t.Fatal("no incident with incidents on")
+	}
+	if _, err := f.monitors.Update(f.ctx, f.actor, m.ID, monitors.UpdateInput{IncidentsEnabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.apply(m.ID, machine.Result{OK: true}); out.Transition != machine.Resolved || f.state(m.ID).current != nil {
+		t.Fatalf("recovery after switching off: %s", out.Transition)
+	}
+}
+
 func TestIntegrationPauseAndDeleteResolveIncidents(t *testing.T) {
 	f := newFixture(t)
 	f.addSlack(tenantA)

@@ -74,6 +74,9 @@ type Config struct {
 	// values below 1 count as 1.
 	FailureThreshold     int
 	NotificationsEnabled bool
+	// NoIncidents stops a failing monitor from opening an incident; one that is already open is
+	// still resolved when the monitor recovers.
+	NoIncidents bool
 }
 
 // Input is everything one step needs.
@@ -138,7 +141,7 @@ func Apply(in Input) Output {
 	}
 
 	switch {
-	case m.Status == Down && !m.IncidentOpen:
+	case m.Status == Down && !m.IncidentOpen && !in.Config.NoIncidents:
 		m.IncidentOpen, out.Transition = true, Opened
 		out.emit(in.Config, KindOpened)
 	case m.Status == Up && m.IncidentOpen:

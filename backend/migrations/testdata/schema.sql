@@ -315,6 +315,7 @@ monitors.12 updated_at timestamp with time zone not null default now()
 monitors.13 deleted_at timestamp with time zone
 monitors.14 project_id uuid not null
 monitors.15 incidents_on_status_page boolean not null default true
+monitors.16 incidents_enabled boolean not null default true
 notification_channels.1 id uuid not null
 notification_channels.2 tenant_id uuid not null
 notification_channels.3 type text not null

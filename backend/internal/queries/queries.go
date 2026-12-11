@@ -98,7 +98,9 @@ type Monitor struct {
 	NotificationsEnabled bool
 	// IncidentsOnStatusPage says whether status pages list the monitor's automatic incidents.
 	IncidentsOnStatusPage bool
-	Paused                bool
+	// IncidentsEnabled says whether a failing monitor opens incidents.
+	IncidentsEnabled bool
+	Paused           bool
 	// Status is "unknown" for a paused monitor (it is not being checked).
 	Status        string
 	StatusSince   time.Time
@@ -143,7 +145,7 @@ type Summary struct {
 const monitorColumns = `
 SELECT m.id, m.project_id, m.type, m.name, COALESCE(m.config ->> 'url', ''), COALESCE(m.config ->> 'expectedStatus', '2xx'),
        COALESCE(m.config ->> 'method', 'GET'), COALESCE(m.config -> 'headerNames', '[]'::jsonb), COALESCE((m.config ->> 'bodySet')::boolean, false),
-       m.interval_seconds, m.timeout_seconds, m.failure_threshold, m.notifications_enabled, m.incidents_on_status_page, m.paused,
+       m.interval_seconds, m.timeout_seconds, m.failure_threshold, m.notifications_enabled, m.incidents_on_status_page, m.incidents_enabled, m.paused,
        m.created_at, m.updated_at,
        s.status, s.status_changed_at, s.last_error_kind, s.last_checked_at, s.tls_expires_at,
        i.id, i.started_at, COALESCE(i.reason, '` + unknownReason + `'),
@@ -185,7 +187,7 @@ func scanMonitor(row pgx.Row) (Monitor, error) {
 	var incReason string
 	var latency, grace *int32
 	var speculaName *string
-	err := row.Scan(&m.ID, &m.ProjectID, &m.Type, &m.Name, &m.URL, &m.ExpectedStatus, &m.Method, &m.HeaderNames, &m.BodySet, &interval, &timeout, &threshold, &m.NotificationsEnabled, &m.IncidentsOnStatusPage, &m.Paused,
+	err := row.Scan(&m.ID, &m.ProjectID, &m.Type, &m.Name, &m.URL, &m.ExpectedStatus, &m.Method, &m.HeaderNames, &m.BodySet, &interval, &timeout, &threshold, &m.NotificationsEnabled, &m.IncidentsOnStatusPage, &m.IncidentsEnabled, &m.Paused,
 		&m.CreatedAt, &m.UpdatedAt, &m.Status, &m.StatusSince, &m.LastErrorKind, &m.LastCheckedAt, &m.TLSExpiresAt,
 		&incID, &incStarted, &incReason, &latency, &m.LastPingAt, &grace, &m.SpeculaID, &speculaName, &m.Host, &m.Port,
 		&m.SendSet, &m.Expect, &m.ReadTimeoutSeconds, &m.MaxResponseBytes)

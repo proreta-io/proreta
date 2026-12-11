@@ -54,7 +54,7 @@ func (q *Queries) DeliveryStillRouted(ctx context.Context, arg DeliveryStillRout
 }
 
 const getMonitorForResult = `-- name: GetMonitorForResult :one
-SELECT name, config, failure_threshold, notifications_enabled, paused, (deleted_at IS NOT NULL)::boolean AS deleted
+SELECT name, config, failure_threshold, notifications_enabled, incidents_enabled, paused, (deleted_at IS NOT NULL)::boolean AS deleted
 FROM monitors
 WHERE tenant_id = $1 AND id = $2
 `
@@ -69,6 +69,7 @@ type GetMonitorForResultRow struct {
 	Config               []byte
 	FailureThreshold     int32
 	NotificationsEnabled bool
+	IncidentsEnabled     bool
 	Paused               bool
 	Deleted              bool
 }
@@ -81,6 +82,7 @@ func (q *Queries) GetMonitorForResult(ctx context.Context, arg GetMonitorForResu
 		&i.Config,
 		&i.FailureThreshold,
 		&i.NotificationsEnabled,
+		&i.IncidentsEnabled,
 		&i.Paused,
 		&i.Deleted,
 	)

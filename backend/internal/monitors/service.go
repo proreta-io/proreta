@@ -112,15 +112,17 @@ type Monitor struct {
 	NotificationsEnabled bool
 	// IncidentsOnStatusPage says whether status pages list the monitor's automatic incidents.
 	IncidentsOnStatusPage bool
-	Paused                bool
-	Status                string
-	StatusSince           time.Time
-	LastErrorKind         *string
-	LastCheckedAt         *time.Time
-	TLSExpiresAt          *time.Time
-	CurrentIncidentID     *uuid.UUID
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// IncidentsEnabled says whether a failing monitor opens incidents.
+	IncidentsEnabled  bool
+	Paused            bool
+	Status            string
+	StatusSince       time.Time
+	LastErrorKind     *string
+	LastCheckedAt     *time.Time
+	TLSExpiresAt      *time.Time
+	CurrentIncidentID *uuid.UUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 	// HeartbeatToken is the secret of a new heartbeat's URL, set only in the result of Create. It
 	// is never stored (only its hash is) and cannot be read again.
 	HeartbeatToken string
@@ -133,8 +135,9 @@ type CreateInput struct {
 	Type                 string
 	Name                 string
 	NotificationsEnabled *bool
-	// IncidentsOnStatusPage defaults to true.
+	// IncidentsOnStatusPage and IncidentsEnabled default to true.
 	IncidentsOnStatusPage *bool
+	IncidentsEnabled      *bool
 	HTTP                  *HTTPSettings
 	TCP                   *TCPSettings
 	Heartbeat             *HeartbeatSettings
@@ -194,6 +197,7 @@ type UpdateInput struct {
 	Name                  *string
 	NotificationsEnabled  *bool
 	IncidentsOnStatusPage *bool
+	IncidentsEnabled      *bool
 	HTTP                  *HTTPSettings
 	TCP                   *TCPSettings
 	Heartbeat             *HeartbeatSettings
@@ -335,6 +339,7 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Monitor,
 	p.row.ID, p.row.TenantID, p.row.Name, p.row.Config = id, a.TenantID, name, raw
 	p.row.TimeoutSeconds, p.row.NotificationsEnabled = TimeoutSeconds, orDefault(in.NotificationsEnabled, true)
 	p.row.IncidentsOnStatusPage = orDefault(in.IncidentsOnStatusPage, true)
+	p.row.IncidentsEnabled = orDefault(in.IncidentsEnabled, true)
 	var m Monitor
 	err = db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
 		var err error
@@ -637,6 +642,7 @@ type monitorEdit struct {
 	interval, threshold   int
 	notificationsEnabled  bool
 	incidentsOnStatusPage bool
+	incidentsEnabled      bool
 	changed               []string
 	config                any
 	// wantSpecula is where the monitor should run after the change (nil: Proreta's worker) and
@@ -649,7 +655,7 @@ type monitorEdit struct {
 // problems are reported together, in the order name, notificationsEnabled, then those of the
 // monitor's type.
 func (s *Service) planUpdate(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, cur monitorsdb.LockMonitorRow, in UpdateInput) (*monitorEdit, error) {
-	e := &monitorEdit{name: cur.Name, interval: int(cur.IntervalSeconds), threshold: int(cur.FailureThreshold), notificationsEnabled: cur.NotificationsEnabled, incidentsOnStatusPage: cur.IncidentsOnStatusPage}
+	e := &monitorEdit{name: cur.Name, interval: int(cur.IntervalSeconds), threshold: int(cur.FailureThreshold), notificationsEnabled: cur.NotificationsEnabled, incidentsOnStatusPage: cur.IncidentsOnStatusPage, incidentsEnabled: cur.IncidentsEnabled}
 
 	// Where the monitor runs now and where it should run after this change.
 	curSpecula, err := currentSpecula(ctx, tx, a.TenantID, id)
@@ -675,6 +681,9 @@ func (s *Service) planUpdate(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UU
 	}
 	if in.IncidentsOnStatusPage != nil {
 		e.changed, e.incidentsOnStatusPage = appendIf(e.changed, "incidentsOnStatusPage", *in.IncidentsOnStatusPage != e.incidentsOnStatusPage), *in.IncidentsOnStatusPage
+	}
+	if in.IncidentsEnabled != nil {
+		e.changed, e.incidentsEnabled = appendIf(e.changed, "incidentsEnabled", *in.IncidentsEnabled != e.incidentsEnabled), *in.IncidentsEnabled
 	}
 	switch cur.Type {
 	case TypeHeartbeat:
@@ -899,7 +908,7 @@ func (s *Service) saveUpdate(ctx context.Context, tx pgx.Tx, q *monitorsdb.Queri
 	}
 	if err := q.UpdateMonitor(ctx, monitorsdb.UpdateMonitorParams{
 		TenantID: a.TenantID, ID: id, Name: e.name, Config: raw, IntervalSeconds: int32(e.interval), //nolint:gosec // validated
-		FailureThreshold: int32(e.threshold), NotificationsEnabled: e.notificationsEnabled, IncidentsOnStatusPage: e.incidentsOnStatusPage, //nolint:gosec // validated 1..3
+		FailureThreshold: int32(e.threshold), NotificationsEnabled: e.notificationsEnabled, IncidentsOnStatusPage: e.incidentsOnStatusPage, IncidentsEnabled: e.incidentsEnabled, //nolint:gosec // validated 1..3
 	}); err != nil {
 		return fmt.Errorf("update monitor: %w", err)
 	}
@@ -1069,7 +1078,7 @@ func fromRow(r monitorsdb.GetMonitorRow) (Monitor, error) {
 		ID: r.ID, ProjectID: r.ProjectID, Type: r.Type, Name: r.Name, URL: h.URL, ExpectedStatus: h.ExpectedStatus,
 		Method: h.Method, HeaderNames: h.HeaderNames, BodySet: h.BodySet, Host: t.Host, Port: t.Port,
 		IntervalSeconds: int(r.IntervalSeconds), TimeoutSeconds: int(r.TimeoutSeconds), GraceSeconds: hb.GraceSeconds,
-		FailureThreshold: int(r.FailureThreshold), NotificationsEnabled: r.NotificationsEnabled, IncidentsOnStatusPage: r.IncidentsOnStatusPage, Paused: r.Paused,
+		FailureThreshold: int(r.FailureThreshold), NotificationsEnabled: r.NotificationsEnabled, IncidentsOnStatusPage: r.IncidentsOnStatusPage, IncidentsEnabled: r.IncidentsEnabled, Paused: r.Paused,
 		Status: r.Status, StatusSince: r.StatusChangedAt, LastErrorKind: r.LastErrorKind,
 		LastCheckedAt: r.LastCheckedAt, TLSExpiresAt: r.TlsExpiresAt, CurrentIncidentID: r.CurrentIncidentID,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,

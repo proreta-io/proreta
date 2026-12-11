@@ -112,7 +112,7 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 			IncidentOpen: st.CurrentIncidentID != nil,
 		},
 		Result: in.Result,
-		Config: machine.Config{FailureThreshold: int(mon.FailureThreshold), NotificationsEnabled: mon.NotificationsEnabled},
+		Config: machine.Config{FailureThreshold: int(mon.FailureThreshold), NotificationsEnabled: mon.NotificationsEnabled, NoIncidents: !mon.IncidentsEnabled},
 		Now:    in.Now,
 	}
 	found := false

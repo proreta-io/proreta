@@ -1,5 +1,5 @@
 -- name: GetMonitorForResult :one
-SELECT name, config, failure_threshold, notifications_enabled, paused, (deleted_at IS NOT NULL)::boolean AS deleted
+SELECT name, config, failure_threshold, notifications_enabled, incidents_enabled, paused, (deleted_at IS NOT NULL)::boolean AS deleted
 FROM monitors
 WHERE tenant_id = @tenant_id AND id = @id;
 

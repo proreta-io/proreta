@@ -4218,6 +4218,13 @@ export interface components {
        */
       incidentsOnStatusPage?: boolean;
       /**
+       * @description Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+       *     component of a status page and its bars still follow the results, but no incident is
+       *     opened, so nobody is notified of the outage. An incident that is already open is still
+       *     resolved when the monitor recovers.
+       */
+      incidentsEnabled?: boolean;
+      /**
        * Format: uuid
        * @description The monitor's project; the Default project when omitted
        */
@@ -4242,6 +4249,13 @@ export interface components {
        *     page lists no incident for it.
        */
       incidentsOnStatusPage?: boolean;
+      /**
+       * @description Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+       *     component of a status page and its bars still follow the results, but no incident is
+       *     opened, so nobody is notified of the outage. An incident that is already open is still
+       *     resolved when the monitor recovers.
+       */
+      incidentsEnabled?: boolean;
       /**
        * Format: uuid
        * @description Moves the monitor to this project
@@ -4313,6 +4327,13 @@ export interface components {
        *     page lists no incident for it.
        */
       incidentsOnStatusPage: boolean;
+      /**
+       * @description Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+       *     component of a status page and its bars still follow the results, but no incident is
+       *     opened, so nobody is notified of the outage. An incident that is already open is still
+       *     resolved when the monitor recovers.
+       */
+      incidentsEnabled: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -4442,6 +4463,13 @@ export interface components {
        *     page lists no incident for it.
        */
       incidentsOnStatusPage: boolean;
+      /**
+       * @description Whether a failing monitor opens incidents (default true). Off: the checks, the status, the
+       *     component of a status page and its bars still follow the results, but no incident is
+       *     opened, so nobody is notified of the outage. An incident that is already open is still
+       *     resolved when the monitor recovers.
+       */
+      incidentsEnabled: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
