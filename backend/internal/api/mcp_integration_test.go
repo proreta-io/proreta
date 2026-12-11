@@ -112,10 +112,10 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 46 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 52 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
-	if len(rn) != 24 || slices.Contains(rn, "createMonitor") {
+	if len(rn) != 25 || slices.Contains(rn, "createMonitor") {
 		t.Errorf("read tools = %v", rn)
 	}
 	if _, err := rs.CallTool(context.Background(), &mcp.CallToolParams{Name: "createMonitor", Arguments: map[string]any{}}); err == nil {
@@ -183,6 +183,26 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	if out, isErr := callText(t, rs, "getSecurityFinding", map[string]any{"findingId": fnd.ID}); isErr || !strings.Contains(out, fnd.ID) {
 		t.Errorf("getSecurityFinding: error=%v %s", isErr, out)
+	}
+	// Projects: created, renamed and deleted through the tools; who is in them is not a tool.
+	out, isErr = callText(t, ws, "createProject", map[string]any{"body": map[string]any{"name": "Platform"}})
+	var pr struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &pr); isErr || err != nil || pr.ID == "" {
+		t.Fatalf("createProject: error=%v %v %s", isErr, err, out)
+	}
+	if out, isErr := callText(t, ws, "updateProject", map[string]any{"projectId": pr.ID, "body": map[string]any{"name": "Platform team"}}); isErr || !strings.Contains(out, "Platform team") {
+		t.Errorf("updateProject: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, rs, "listProjectMembers", map[string]any{"projectId": pr.ID}); isErr {
+		t.Errorf("listProjectMembers: %s", out)
+	}
+	if out, isErr := callText(t, ws, "deleteProject", map[string]any{"projectId": pr.ID}); isErr {
+		t.Errorf("deleteProject: %s", out)
+	}
+	for _, name := range []string{"putProjectMember", "removeProjectMember"} {
+		if slices.Contains(wn, name) {
+			t.Errorf("%s is a tool: who is in a project is a person's decision", name)
+		}
 	}
 	for _, name := range []string{"requestIncidentApproval", "decideIncidentApproval", "grantIncidentAccess", "redactIncidentEvent", "publishIncident", "archiveIncident", "setPostmortemStatus", "setMemberIncidentAccess"} {
 		if slices.Contains(wn, name) {

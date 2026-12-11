@@ -360,7 +360,8 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 // security findings (open, update, post to the timeline, acknowledge, change status, follow-ups,
 // deadlines, postmortem text). Not allowed: deletes, administration, token management, anything that
 // carries a secret, and the governance steps of incidents that a person must take (approvals,
-// access lists, redacting, archiving, publishing to a status page or a postmortem, templates).
+// access lists, redacting, archiving, publishing to a status page or a postmortem, templates,
+// project membership).
 // Widening it is a security decision: edit this list in the same change.
 var tokenOperations = []string{
 	"CreateMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
@@ -374,6 +375,9 @@ var tokenOperations = []string{
 	"ListIncidentFollowups", "ListIncidents", "ListProjectIncidents", "ListSecurityFindings",
 	"PostIncidentEvent", "PutPostmortem", "SetIncidentCommander", "SetIncidentStatus", "SetIncidentTags",
 	"UnlinkIncidentMonitor", "UpdateFindingFollowup", "UpdateIncident", "UpdateIncidentFollowup", "UpdateSecurityFinding",
+	// Projects: create, rename, delete an empty one, read the member list, and list a project as
+	// affected by an organization incident. Changing who is in a project stays with people.
+	"CreateProject", "DeleteProject", "LinkIncidentProject", "ListProjectMembers", "UnlinkIncidentProject", "UpdateProject",
 }
 
 func TestSpecBearerAuthAllowlist(t *testing.T) {

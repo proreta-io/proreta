@@ -37,7 +37,8 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 |---|---|---|
 | `listMonitors`, `getMonitor` | read | Monitors of the organization and one monitor |
 | `getMonitorStats`, `listMonitorChecks`, `listMonitorIncidents` | read | Uptime figures, recent check results and incidents of a monitor |
-| `listProjects`, `getProject` | read | Projects you can see |
+| `listProjects`, `getProject`, `listProjectMembers` | read | Projects you can see and who is in them |
+| `createProject`, `updateProject`, `deleteProject` | write | Create and rename projects; delete an empty one (the API refuses a project with monitors or channels, and the Default project) |
 | `listChannels` | read | Notification channels (secrets are never returned) |
 | `listStatusPages`, `getStatusPage` | read | Status pages |
 | `getPermissions`, `getUsage` | read | What your role allows; plan usage and limits |
@@ -46,12 +47,12 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 | `listIncidents`, `listProjectIncidents`, `getIncident`, `listIncidentEvents`, `listIncidentFollowups`, `listIncidentDeadlines`, `getIncidentStats`, `getPostmortem` | read | Incidents of the organization or a project, one incident with its timeline, follow-ups, reporting deadlines, metrics and postmortem |
 | `createIncident`, `createOrganizationIncident` | write | Open a manual or security incident |
 | `updateIncident`, `setIncidentStatus`, `acknowledgeIncident`, `setIncidentCommander`, `setIncidentTags` | write | Edit the details, change the status, acknowledge, set the commander and tags |
-| `postIncidentEvent`, `linkIncidentMonitor`, `unlinkIncidentMonitor` | write | Post an update or note to the timeline; link monitors |
-| `createIncidentFollowup`, `updateIncidentFollowup`, `addIncidentDeadline`, `completeIncidentDeadline`, `putPostmortem` | write | Follow-ups, reporting deadlines and the postmortem text |
+| `postIncidentEvent`, `linkIncidentMonitor`, `unlinkIncidentMonitor`, `linkIncidentProject`, `unlinkIncidentProject` | write | Post an update or note to the timeline; link monitors, and list projects as affected by an organization incident |
+| `createIncidentFollowup`, `updateIncidentFollowup`, `addIncidentDeadline`, `completeIncidentDeadline`, `putPostmortem` | write | Follow-ups, reporting deadlines, and the postmortem text: an agent can draft it, for example from tickets collected in Linear or Jira |
 | `listSecurityFindings`, `getSecurityFinding`, `getSecurityFindingStats`, `listFindingFollowups` | read | The security findings register |
 | `createSecurityFinding`, `updateSecurityFinding`, `createFindingFollowup`, `updateFindingFollowup` | write | Add and change findings and their follow-ups |
 
-The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)): an operation is a tool exactly when it accepts `bearerAuth`. A read token sees only the read tools. Deleting, editing channels and everything administrative stay out of reach of a token. So do the steps of an incident that a person must take: requesting and deciding approvals, access lists and organization-wide access, redacting timeline entries, archiving, publishing an incident on a status page, moving a postmortem to publication, and the templates.
+The list is generated from the API contract ([openapi.yaml](../api/openapi.yaml)): an operation is a tool exactly when it accepts `bearerAuth`. A read token sees only the read tools. Deleting, editing channels and everything administrative stay out of reach of a token. So do the steps of an incident that a person must take: requesting and deciding approvals, access lists and organization-wide access, redacting timeline entries, archiving, publishing an incident on a status page, moving a postmortem to review or publication (the agent writes the text, a person moves it on), who is a member of a project, and the templates.
 
 ## Safety
 - **Monitoring data is untrusted text.** Monitor names, URLs and check errors come from users and from the systems you monitor. The server tells the agent to treat them as data, but the agent is the last line of defence: give it a **read-only** token unless it must change things, and keep a human in the loop for write tools.

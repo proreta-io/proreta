@@ -1780,8 +1780,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -1841,8 +1842,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -1882,8 +1884,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Deleted
@@ -1904,6 +1907,9 @@ paths:
       - $ref: "#/components/parameters/ProjectId"
     get:
       operationId: listProjectMembers
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: Members of a project
       description: |
         The people with a role in the project: everyone with an organization role (`allProjects`
@@ -6073,8 +6079,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident with its affected projects
@@ -6103,8 +6110,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident with its affected projects
