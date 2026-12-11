@@ -114,6 +114,9 @@ type API struct {
 	// PasswordLoginEnabled turns the password form off for everyone but the admin login when
 	// false (PRORETA_PASSWORD_LOGIN_ENABLED, default true).
 	PasswordLoginEnabled bool
+	// MCPEnabled serves the MCP endpoint /mcp (PRORETA_MCP_ENABLED, default false); off, it answers
+	// 404. API tokens work either way.
+	MCPEnabled bool
 	// StatusPageCustomDomains turns on status pages on a customer's own domain
 	// (PRORETA_STATUS_PAGE_CUSTOM_DOMAINS, default false); off, the domain operations answer 404.
 	StatusPageCustomDomains bool
@@ -307,6 +310,7 @@ func LoadAPI(lookup LookupFunc) (API, error) {
 		PublicURL:               l.publicURL("PRORETA_PUBLIC_URL"),
 		RegistrationEnabled:     l.boolean("PRORETA_REGISTRATION_ENABLED", false),
 		PasswordLoginEnabled:    l.boolean("PRORETA_PASSWORD_LOGIN_ENABLED", true),
+		MCPEnabled:              l.boolean("PRORETA_MCP_ENABLED", false),
 		StatusPageCustomDomains: l.boolean("PRORETA_STATUS_PAGE_CUSTOM_DOMAINS", false),
 		OAuth:                   l.oauth(),
 	}

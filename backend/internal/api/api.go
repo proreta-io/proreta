@@ -74,6 +74,8 @@ type Config struct {
 	// PasswordLoginEnabled is PRORETA_PASSWORD_LOGIN_ENABLED; auth enforces it, the api only
 	// reports it.
 	PasswordLoginEnabled bool
+	// MCPEnabled serves /mcp (PRORETA_MCP_ENABLED); off, the path is not routed and answers 404.
+	MCPEnabled bool
 	// StatusPageCustomDomains is PRORETA_STATUS_PAGE_CUSTOM_DOMAINS: with false every status page
 	// domain operation answers 404 custom-domains-disabled.
 	StatusPageCustomDomains bool
@@ -196,10 +198,14 @@ func NewHandler(cfg Config, deps Deps) (http.Handler, error) {
 		RequestErrorHandlerFunc:  badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) { writeError(w, r, s.log, err) },
 	})
-	return gen.HandlerWithOptions(strict, gen.ChiServerOptions{
+	h := gen.HandlerWithOptions(strict, gen.ChiServerOptions{
 		BaseRouter:       r,
 		ErrorHandlerFunc: badRequest,
-	}), nil
+	})
+	if !cfg.MCPEnabled {
+		return h, nil
+	}
+	return s.withMCP(h, spec)
 }
 
 // apiHeaders keeps API responses (sessions, CSRF tokens, tenant data) out of shared caches and

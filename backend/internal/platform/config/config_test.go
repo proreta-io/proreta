@@ -814,3 +814,23 @@ func TestDatabaseMaxConnsOverride(t *testing.T) {
 		t.Fatal("1 connection must be refused")
 	}
 }
+
+func TestMCPSwitch(t *testing.T) {
+	cfg, err := LoadAPI(env(apiEnv(t)))
+	if err != nil || cfg.MCPEnabled {
+		t.Fatalf("default: %v, %v", cfg.MCPEnabled, err)
+	}
+	for in, want := range map[string]bool{"true": true, "1": true, "false": false} {
+		e := apiEnv(t)
+		e["PRORETA_MCP_ENABLED"] = in
+		cfg, err := LoadAPI(env(e))
+		if err != nil || cfg.MCPEnabled != want {
+			t.Fatalf("%q: %v, %v", in, cfg.MCPEnabled, err)
+		}
+	}
+	e := apiEnv(t)
+	e["PRORETA_MCP_ENABLED"] = "yes"
+	if _, err := LoadAPI(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_MCP_ENABLED: must be true or false") {
+		t.Fatalf("yes accepted: %v", err)
+	}
+}

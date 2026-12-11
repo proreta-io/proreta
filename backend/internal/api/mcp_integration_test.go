@@ -1,0 +1,154 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/proreta-io/proreta/backend/internal/api"
+	"github.com/proreta-io/proreta/backend/internal/auth"
+	"github.com/proreta-io/proreta/backend/internal/statuspages"
+	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
+)
+
+type bearerTransport struct{ token string }
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func mcpSession(t *testing.T, base, token string) *mcp.ClientSession {
+	t.Helper()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:             base + "/mcp",
+		HTTPClient:           &http.Client{Transport: bearerTransport{token}},
+		DisableStandaloneSSE: true,
+		MaxRetries:           -1,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+func callText(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: protocol error %v", name, err)
+	}
+	var sb strings.Builder
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			sb.WriteString(tc.Text)
+		}
+	}
+	return sb.String(), res.IsError
+}
+
+func TestIntegrationMCPOffByDefault(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("mcpoff"))
+	c := newRegistrationServer(t, env, auth.Options{}, true, &lockedBuffer{})
+	if r := c.do(http.MethodPost, "/mcp", `{}`, map[string]string{"Content-Type": "application/json"}); r.code != http.StatusNotFound {
+		t.Fatalf("POST /mcp with the switch off: %d %s", r.code, r.raw)
+	}
+}
+
+func TestIntegrationMCP(t *testing.T) {
+	domainsHook = func(cfg *api.Config, _ *statuspages.Options) { cfg.MCPEnabled = true }
+	t.Cleanup(func() { domainsHook = nil })
+	env := pgtest.New(t, pgtest.DBName("mcpon"))
+	c := newRegistrationServer(t, env, auth.Options{}, true, &lockedBuffer{})
+	cookie, csrf, _ := c.register("mcp@example.com")
+	sess := map[string]string{"Cookie": cookie["Cookie"], "X-CSRF-Token": csrf, "X-Forwarded-For": "198.51.100.51"}
+	create := func(scope string) string {
+		r := c.do(http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"mcp","scope":"`+scope+`"}`, sess)
+		tok, _ := r.body["token"].(string)
+		if r.code != http.StatusCreated || tok == "" {
+			t.Fatalf("create token: %d %s", r.code, r.raw)
+		}
+		return tok
+	}
+	write, read := create("write"), create("read")
+
+	// No credential or a bad one: 401 with a plain Bearer challenge (no OAuth to discover).
+	post := func(hdr map[string]string) response {
+		h := map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+		for k, v := range hdr {
+			h[k] = v
+		}
+		return c.do(http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, h)
+	}
+	if r := post(nil); r.code != http.StatusUnauthorized || r.header.Get("WWW-Authenticate") != "Bearer" {
+		t.Errorf("no token: %d %v", r.code, r.header)
+	}
+	if r := post(map[string]string{"Authorization": "Bearer prt_" + strings.Repeat("A", 43)}); r.code != http.StatusUnauthorized || !strings.Contains(r.header.Get("WWW-Authenticate"), "invalid_token") {
+		t.Errorf("bad token: %d %v", r.code, r.header)
+	}
+	if r := post(map[string]string{"Cookie": sess["Cookie"]}); r.code != http.StatusUnauthorized {
+		t.Errorf("a session cookie alone: %d", r.code)
+	}
+
+	// The tool list is the token's: a write token sees the allowlist, a read token only the reads.
+	names := func(cs *mcp.ClientSession) []string {
+		res, err := cs.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, tl := range res.Tools {
+			out = append(out, tl.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
+	wn, rn := names(ws), names(rs)
+	if len(wn) != 15 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+		t.Errorf("write tools = %v", wn)
+	}
+	if len(rn) != 12 || slices.Contains(rn, "createMonitor") {
+		t.Errorf("read tools = %v", rn)
+	}
+	if _, err := rs.CallTool(context.Background(), &mcp.CallToolParams{Name: "createMonitor", Arguments: map[string]any{}}); err == nil {
+		t.Error("a read token called createMonitor")
+	}
+
+	// A write token creates, reads and pauses a monitor through the tools.
+	out, isErr := callText(t, ws, "createMonitor", map[string]any{"body": map[string]any{"type": "http", "name": "mcp monitor", "http": map[string]any{"url": "https://example.com/"}}})
+	var m struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &m); isErr || err != nil || m.ID == "" {
+		t.Fatalf("createMonitor: error=%v %v %s", isErr, err, out)
+	}
+	if out, isErr := callText(t, rs, "listMonitors", nil); isErr || !strings.Contains(out, "mcp monitor") {
+		t.Errorf("listMonitors: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, rs, "getMonitor", map[string]any{"monitorId": m.ID}); isErr || !strings.Contains(out, m.ID) {
+		t.Errorf("getMonitor: error=%v %s", isErr, out)
+	}
+	if out, isErr := callText(t, ws, "pauseMonitor", map[string]any{"monitorId": m.ID}); isErr || !strings.Contains(out, `"paused":true`) {
+		t.Errorf("pauseMonitor: error=%v %s", isErr, out)
+	}
+
+	// Errors of the REST API come back as tool errors; a path argument cannot leave its segment.
+	for name, args := range map[string]map[string]any{
+		"getMonitor":    {},                                                   // missing id
+		"getMonitor ":   {"monitorId": "../../auth/me"},                       // traversal attempt
+		"createMonitor": {"body": map[string]any{"type": "http", "name": ""}}, // validation
+	} {
+		if _, isErr := callText(t, ws, strings.TrimSpace(name), args); !isErr {
+			t.Errorf("%s %v: want a tool error", name, args)
+		}
+	}
+	if _, isErr := callText(t, ws, "getMonitor", map[string]any{"monitorId": m.ID, "extra": 1}); !isErr {
+		t.Error("an unknown argument was accepted")
+	}
+}
