@@ -196,7 +196,15 @@ function Details({
         ) : incidents.data.items.length === 0 ? (
           <EmptyNote>No incidents.</EmptyNote>
         ) : (
-          <IncidentTable items={incidents.data.items} now={now} />
+          <>
+            {incidents.data.items.some((i) => !i.resolvedAt && i.mergedIntoId) && (
+              <Alert tone="neutral">
+                The incident of this failure was merged into another one, so no new incident opens
+                until the monitor recovers.
+              </Alert>
+            )}
+            <IncidentTable items={incidents.data.items} now={now} />
+          </>
         )}
       </Section>
 
@@ -713,6 +721,11 @@ function IncidentTable({ items, now }: { items: Incident[]; now: number }) {
             </Td>
             <Td>
               {describeErrorKind(i.reason)}
+              {i.mergedIntoId && (
+                <Link className="block text-caption underline" to={`/incidents/${i.mergedIntoId}`}>
+                  Merged into another incident
+                </Link>
+              )}
               {lateNote(i) && (
                 <span
                   className="block text-caption text-muted-foreground"

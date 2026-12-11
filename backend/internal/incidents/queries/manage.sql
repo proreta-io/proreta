@@ -26,7 +26,7 @@ SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS p
        i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at, i.merged_into_id
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-WHERE i.tenant_id = @tenant_id AND i.merged_into_id IS NULL
+WHERE i.tenant_id = @tenant_id
   AND (@all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@project_ids::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND (@org_incidents::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY(@project_ids::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY(@project_ids::uuid[])))) OR (i.source = 'security' AND @org_security::boolean))))
   AND (i.visibility = 'tenant' OR @org_owner::boolean OR (@org_security::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
@@ -41,7 +41,7 @@ WHERE i.tenant_id = @tenant_id AND i.merged_into_id IS NULL
   AND (sqlc.narg(severity)::text IS NULL OR i.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(source)::text IS NULL OR i.source = sqlc.narg(source)::text)
   AND (NOT @mine::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid)
-  AND (@archived_only::boolean = (i.archived_at IS NOT NULL))
+  AND (@archived_only::boolean = (i.archived_at IS NOT NULL OR i.merged_into_id IS NOT NULL))
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (i.started_at, i.id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::uuid))
 ORDER BY i.started_at DESC, i.id DESC
 LIMIT @max_rows::int;
@@ -514,3 +514,8 @@ ON CONFLICT DO NOTHING;
 
 -- name: IncidentPublished :one
 SELECT EXISTS (SELECT 1 FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @id)::boolean;
+
+-- name: RepointMerged :exec
+-- What was merged into an incident that is now merged itself follows it to the end of the chain.
+UPDATE incidents SET merged_into_id = @into_id
+WHERE tenant_id = @tenant_id AND merged_into_id = @from_id;

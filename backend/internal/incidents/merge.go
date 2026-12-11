@@ -113,6 +113,9 @@ func (m *Manager) mergeInto(ctx context.Context, q *incidentsdb.Queries, tx pgx.
 	if err := q.MergeIncident(ctx, incidentsdb.MergeIncidentParams{TenantID: a.TenantID, ID: from.ID, IntoID: &into.ID, Resolve: !from.Automatic()}); err != nil {
 		return fmt.Errorf("incidents: merge: %w", err)
 	}
+	if err := q.RepointMerged(ctx, incidentsdb.RepointMergedParams{TenantID: a.TenantID, FromID: &from.ID, IntoID: &into.ID}); err != nil {
+		return fmt.Errorf("incidents: repoint merged: %w", err)
+	}
 	if _, err := m.appendEvent(ctx, q, a, from.ID, eventInput{Kind: "merged", Audience: AudienceInternal, Data: mergeData("intoId", into)}); err != nil {
 		return err
 	}

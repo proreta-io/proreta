@@ -1700,7 +1700,7 @@ SELECT i.id, i.source, i.status, COALESCE(i.project_id, m.project_id)::uuid AS p
        i.visibility, i.reason, i.monitor_id, i.specula_id, i.created_at, i.updated_at, i.version, i.archived_at, i.merged_into_id
 FROM incidents AS i
 LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-WHERE i.tenant_id = $1 AND i.merged_into_id IS NULL
+WHERE i.tenant_id = $1
   AND ($2::boolean OR COALESCE(i.project_id, m.project_id) = ANY($3::uuid[]) OR (i.project_id IS NULL AND ((i.source = 'manual' AND ($4::boolean OR EXISTS (SELECT 1 FROM incident_projects AS lp WHERE lp.tenant_id = i.tenant_id AND lp.incident_id = i.id AND lp.project_id = ANY($3::uuid[])) OR EXISTS (SELECT 1 FROM incident_monitors AS lm JOIN monitors AS lmm ON lmm.tenant_id = lm.tenant_id AND lmm.id = lm.monitor_id WHERE lm.tenant_id = i.tenant_id AND lm.incident_id = i.id AND lmm.project_id = ANY($3::uuid[])))) OR (i.source = 'security' AND $5::boolean))))
   AND (i.visibility = 'tenant' OR $6::boolean OR ($5::boolean AND i.project_id IS NULL AND i.source = 'security') OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid
        OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
@@ -1715,7 +1715,7 @@ WHERE i.tenant_id = $1 AND i.merged_into_id IS NULL
   AND ($11::text IS NULL OR i.severity = $11::text)
   AND ($12::text IS NULL OR i.source = $12::text)
   AND (NOT $13::boolean OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid)
-  AND ($14::boolean = (i.archived_at IS NOT NULL))
+  AND ($14::boolean = (i.archived_at IS NOT NULL OR i.merged_into_id IS NOT NULL))
   AND ($15::timestamptz IS NULL OR (i.started_at, i.id) < ($15::timestamptz, $16::uuid))
 ORDER BY i.started_at DESC, i.id DESC
 LIMIT $17::int
@@ -2136,6 +2136,23 @@ func (q *Queries) RedactEvent(ctx context.Context, arg RedactEventParams) (bool,
 	var incident_event_redact bool
 	err := row.Scan(&incident_event_redact)
 	return incident_event_redact, err
+}
+
+const repointMerged = `-- name: RepointMerged :exec
+UPDATE incidents SET merged_into_id = $1
+WHERE tenant_id = $2 AND merged_into_id = $3
+`
+
+type RepointMergedParams struct {
+	IntoID   *uuid.UUID
+	TenantID uuid.UUID
+	FromID   *uuid.UUID
+}
+
+// What was merged into an incident that is now merged itself follows it to the end of the chain.
+func (q *Queries) RepointMerged(ctx context.Context, arg RepointMergedParams) error {
+	_, err := q.db.Exec(ctx, repointMerged, arg.IntoID, arg.TenantID, arg.FromID)
+	return err
 }
 
 const revokeAccess = `-- name: RevokeAccess :execrows

@@ -8130,6 +8130,11 @@ components:
         resolvedLate:
           type: boolean
           description: The result that resolved the incident reached Proreta long after it was checked, so `resolvedAt` is the check time and Proreta learned of it later
+        mergedIntoId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The incident this one was merged into; while it is open, the monitor does not open another one
     OngoingIncident:
       type: object
       nullable: true

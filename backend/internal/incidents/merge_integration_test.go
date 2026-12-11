@@ -192,3 +192,30 @@ func TestIntegrationMergeRules(t *testing.T) {
 		t.Fatal("a viewer merged")
 	}
 }
+
+// A merged incident is found in the archive view and not in the live list, and what was merged
+// into it follows it when it is merged on.
+func TestIntegrationMergedIncidentsAreInTheArchive(t *testing.T) {
+	f := newMgr(t, "mergearchive")
+	maintainer := f.actor(f.maintainer)
+	a := f.create(f.member, incidents.CreateInput{Title: "A"})
+	b := f.create(f.member, incidents.CreateInput{Title: "B"})
+	c := f.create(f.member, incidents.CreateInput{Title: "C"})
+	if _, err := f.m.Merge(f.ctx, maintainer, a.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.Merge(f.ctx, maintainer, b.ID, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m := f.merged(a.ID); m == nil || *m != c.ID {
+		t.Fatalf("a was merged into %v, want the end of the chain", m)
+	}
+	live, _, err := f.m.List(f.ctx, maintainer, incidents.ListFilter{})
+	if err != nil || len(live) != 1 || live[0].ID != c.ID {
+		t.Fatalf("live list = %d, %v", len(live), err)
+	}
+	archive, _, err := f.m.List(f.ctx, maintainer, incidents.ListFilter{Archived: true})
+	if err != nil || len(archive) != 2 {
+		t.Fatalf("archive = %d, %v", len(archive), err)
+	}
+}

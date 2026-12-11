@@ -4354,6 +4354,11 @@ export interface components {
       openedLate: boolean;
       /** @description The result that resolved the incident reached Proreta long after it was checked, so `resolvedAt` is the check time and Proreta learned of it later */
       resolvedLate: boolean;
+      /**
+       * Format: uuid
+       * @description The incident this one was merged into; while it is open, the monitor does not open another one
+       */
+      mergedIntoId?: string | null;
     };
     /** @description The open incident of a monitor; null when there is none */
     OngoingIncident: {

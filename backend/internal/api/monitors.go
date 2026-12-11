@@ -268,7 +268,7 @@ func (s *server) ListMonitorIncidents(ctx context.Context, req gen.ListMonitorIn
 	}
 	items := make([]gen.Incident, len(list))
 	for i, in := range list {
-		items[i] = gen.Incident{Id: in.ID, StartedAt: in.StartedAt, ResolvedAt: in.ResolvedAt, Reason: in.Reason, OpenedLate: in.OpenedLate, ResolvedLate: in.ResolvedLate}
+		items[i] = gen.Incident{Id: in.ID, StartedAt: in.StartedAt, ResolvedAt: in.ResolvedAt, Reason: in.Reason, OpenedLate: in.OpenedLate, ResolvedLate: in.ResolvedLate, MergedIntoId: in.MergedIntoID}
 	}
 	return gen.ListMonitorIncidents200JSONResponse{Items: items}, nil
 }
