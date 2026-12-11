@@ -55,6 +55,8 @@ type Payload struct {
 	// received it.
 	Late       bool       `json:"late,omitempty"`
 	ObservedAt *time.Time `json:"observedAt,omitempty"`
+	// Reopened: the incident recovered a moment ago and failed again.
+	Reopened bool `json:"reopened,omitempty"`
 	// SpeculaID, SpeculaName and MonitorCount are set for agent_offline and agent_online.
 	SpeculaID    *uuid.UUID `json:"speculaId,omitempty"`
 	SpeculaName  string     `json:"speculaName,omitempty"`
@@ -134,6 +136,9 @@ func Message(kind string, raw []byte, publicURL string, mention []string) (strin
 func FormatOpened(p Payload, publicURL string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, ":red_circle: *%s* is down", Escape(p.MonitorName))
+	if p.Reopened {
+		b.WriteString(" again")
+	}
 	if p.Late {
 		b.WriteString(" (reported late)")
 	}

@@ -40,6 +40,7 @@ Write a placeholder as `{{name}}` (spaces inside the braces are ignored). A name
 | `error.kind` | Why the monitor went down, for example `timeout` or `heartbeat_missed` |
 | `tls.expiresAt`, `tls.daysLeft` | `tls_expiring` only |
 | `late` | `true` when the alert is for a result that reached Proreta long after it was checked (a Specula replaying after an outage), else `false` |
+| `reopened` | `true` when the `opened` message is for an incident that recovered within the reopen window and failed again (the same incident is reopened), else `false` |
 | `observedAt` | RFC 3339, UTC; when Proreta received that late result. Empty unless `late` is `true` |
 | `link` | The monitor in the dashboard, built from the public URL of the installation (the incident for the incident management events) |
 | `incident.title`, `incident.severity`, `incident.status`, `incident.url`, `update.body` | Incident management events only: the title, severity (`sev1` to `sev4`) and status of a manual or security incident, its link in the dashboard, and the public update text (empty for internal changes). `monitor.*` is empty for these events |

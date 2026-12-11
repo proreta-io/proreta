@@ -78,3 +78,7 @@ SELECT finding_id::uuid AS finding_id, count(*)::int AS open,
 FROM incident_followups
 WHERE tenant_id = @tenant_id AND finding_id = ANY(@finding_ids::uuid[]) AND status = 'outstanding'
 GROUP BY finding_id;
+
+-- name: SetReopenWindow :exec
+INSERT INTO incident_settings (tenant_id, reopen_window_minutes, updated_by) VALUES (@tenant_id, @minutes, @updated_by)
+ON CONFLICT (tenant_id) DO UPDATE SET reopen_window_minutes = EXCLUDED.reopen_window_minutes, updated_by = EXCLUDED.updated_by, updated_at = now();

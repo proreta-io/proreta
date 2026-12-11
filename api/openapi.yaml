@@ -6399,6 +6399,64 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incident-reopen-window:
+    get:
+      operationId: getIncidentReopenWindow
+      x-experimental: true
+      summary: How long after a recovery a new failure reopens the incident
+      description: Minutes; `0` means a new failure always opens a new incident. 10 until the organization sets it.
+      tags: [incidents]
+      responses:
+        "200":
+          description: The window
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentReopenWindow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setIncidentReopenWindow
+      x-experimental: true
+      summary: Set the reopen window of the organization
+      description: |
+        When a monitor recovers and fails again within `minutes`, its automatic incident is reopened
+        and the channels get a new "down" message, instead of a new incident being opened. A person
+        closing an incident, a pause or a delete never reopens it (`incident.settings`: owner and
+        maintainer). 0 to 1440, 422 otherwise.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentReopenWindow"
+      responses:
+        "200":
+          description: The window now in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentReopenWindow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/finding-template:
     get:
       operationId: getFindingTemplate
@@ -11354,6 +11412,15 @@ components:
         custom:
           type: boolean
           description: true when the organization replaced the built-in template
+    IncidentReopenWindow:
+      type: object
+      additionalProperties: false
+      required: [minutes]
+      properties:
+        minutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
     IncidentTemplate:
       type: object
       additionalProperties: false

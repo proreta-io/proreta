@@ -132,8 +132,12 @@ func TestWebhookValues(t *testing.T) {
 	if v["incident.resolvedAt"] != "" || v["tls.daysLeft"] != "" {
 		t.Errorf("absent values must stay empty: %v", v)
 	}
-	if v["late"] != "false" || v["observedAt"] != "" {
-		t.Errorf("a live alert is not late: %v", v)
+	if v["late"] != "false" || v["observedAt"] != "" || v["reopened"] != "false" {
+		t.Errorf("a live alert is not late or reopened: %v", v)
+	}
+	again := []byte(`{"monitorId":"` + id.String() + `","monitorName":"API","reopened":true}`)
+	if rv, err := WebhookValues(DeliveryOpened, again, "https://p.example", hc); err != nil || rv["reopened"] != "true" {
+		t.Errorf("reopened alert: %v %v", rv, err)
 	}
 	lateRaw := []byte(`{"monitorId":"` + id.String() + `","monitorName":"API","late":true,"observedAt":"2026-01-02T05:06:07+01:00"}`)
 	if lv, err := WebhookValues(DeliveryOpened, lateRaw, "https://p.example", hc); err != nil || lv["late"] != "true" || lv["observedAt"] != "2026-01-02T04:06:07Z" {

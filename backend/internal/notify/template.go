@@ -30,7 +30,7 @@ var Placeholders = []string{
 	"monitor.id", "monitor.name", "monitor.url", "monitor.type",
 	"project.name", "organization.name",
 	"incident.id", "incident.startedAt", "incident.resolvedAt", "incident.duration",
-	"specula.id", "specula.name", "error.kind", "tls.expiresAt", "tls.daysLeft", "late", "observedAt", "link",
+	"specula.id", "specula.name", "error.kind", "tls.expiresAt", "tls.daysLeft", "late", "reopened", "observedAt", "link",
 	"incident.title", "incident.severity", "incident.status", "incident.url", "update.body",
 }
 
@@ -221,6 +221,7 @@ func SampleData(publicURL string) map[string]string {
 		"tls.expiresAt":       "2026-02-01T00:00:00Z",
 		"tls.daysLeft":        "30",
 		"late":                "false",
+		"reopened":            "false",
 		"observedAt":          "",
 		"link":                strings.TrimRight(publicURL, "/") + "/monitors/0190a8d0-0000-7000-8000-000000000001",
 		"incident.title":      `Checkout "errors" for some customers`,

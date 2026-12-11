@@ -53,6 +53,36 @@ func (q *Queries) DeliveryStillRouted(ctx context.Context, arg DeliveryStillRout
 	return column_1, err
 }
 
+const findReopenable = `-- name: FindReopenable :one
+SELECT id, started_at
+FROM incidents
+WHERE tenant_id = $1 AND monitor_id = $2 AND resolve_reason = 'recovered'
+  AND archived_at IS NULL AND resolved_at > $3
+ORDER BY resolved_at DESC
+LIMIT 1
+FOR UPDATE
+`
+
+type FindReopenableParams struct {
+	TenantID  uuid.UUID
+	MonitorID *uuid.UUID
+	Since     *time.Time
+}
+
+type FindReopenableRow struct {
+	ID        uuid.UUID
+	StartedAt time.Time
+}
+
+// The monitor's incident that recovered by itself after @since and was not archived. A pause, a
+// delete or a person closing it never reopens.
+func (q *Queries) FindReopenable(ctx context.Context, arg FindReopenableParams) (FindReopenableRow, error) {
+	row := q.db.QueryRow(ctx, findReopenable, arg.TenantID, arg.MonitorID, arg.Since)
+	var i FindReopenableRow
+	err := row.Scan(&i.ID, &i.StartedAt)
+	return i, err
+}
+
 const getMonitorForResult = `-- name: GetMonitorForResult :one
 SELECT name, config, failure_threshold, notifications_enabled, incidents_enabled, paused, (deleted_at IS NOT NULL)::boolean AS deleted
 FROM monitors
@@ -87,6 +117,18 @@ func (q *Queries) GetMonitorForResult(ctx context.Context, arg GetMonitorForResu
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const getReopenWindow = `-- name: GetReopenWindow :one
+SELECT COALESCE((SELECT reopen_window_minutes FROM incident_settings WHERE tenant_id = $1), 10)::int
+`
+
+// Minutes after a recovery during which a new failure reopens the incident; 10 without settings.
+func (q *Queries) GetReopenWindow(ctx context.Context, tenantID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getReopenWindow, tenantID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const incidentStillDown = `-- name: IncidentStillDown :one
@@ -316,6 +358,23 @@ func (q *Queries) LockMonitorState(ctx context.Context, arg LockMonitorStatePara
 		&i.CurrentIncidentID,
 	)
 	return i, err
+}
+
+const reopenIncident = `-- name: ReopenIncident :exec
+UPDATE incidents
+SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open'
+WHERE tenant_id = $1 AND id = $2 AND resolved_at IS NOT NULL
+`
+
+type ReopenIncidentParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// status is set here because incidents_sync only moves it to resolved.
+func (q *Queries) ReopenIncident(ctx context.Context, arg ReopenIncidentParams) error {
+	_, err := q.db.Exec(ctx, reopenIncident, arg.TenantID, arg.ID)
+	return err
 }
 
 const resolveIncident = `-- name: ResolveIncident :one

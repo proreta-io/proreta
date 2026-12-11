@@ -492,6 +492,8 @@ var operations = map[string]Permission{
 	"listincidentpeople":         "incident.read",
 	"setpostmortemtemplate":      "incident.settings",
 	"getincidenttemplate":        "incident.read",
+	"getincidentreopenwindow":    "incident.read",
+	"setincidentreopenwindow":    "incident.settings",
 	"getfindingtemplate":         "security.manage",
 	"setfindingtemplate":         "incident.settings",
 	"setincidenttemplate":        "incident.settings",

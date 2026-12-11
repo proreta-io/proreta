@@ -246,6 +246,8 @@ func TestIntegrationIncidentLifecycle(t *testing.T) {
 // (the outbox carries the marker only when a channel exists); a live result does not.
 func TestIntegrationLateMarkerOnIncident(t *testing.T) {
 	f := newFixture(t)
+	// Each failure must open its own incident here, so none is reopened.
+	pgtest.MustExec(t, f.admin, `INSERT INTO incident_settings (tenant_id, reopen_window_minutes) VALUES ('`+tenantA+`', 0)`)
 	m := f.createMonitor(1, false)
 	marks := func(id uuid.UUID) (opened, resolved bool) {
 		f.t.Helper()
@@ -320,6 +322,84 @@ func TestIntegrationIncidentsOff(t *testing.T) {
 	}
 	if out := f.apply(m.ID, machine.Result{OK: true}); out.Transition != machine.Resolved || f.state(m.ID).current != nil {
 		t.Fatalf("recovery after switching off: %s", out.Transition)
+	}
+}
+
+// A failure shortly after a recovery reopens the incident and tells the channels again; after the
+// window, with the window off, or after a pause, a new incident is opened.
+func TestIntegrationIncidentReopens(t *testing.T) {
+	f := newFixture(t)
+	f.addSlack(tenantA)
+	events := func(id uuid.UUID, kind string) (n int) {
+		f.t.Helper()
+		if err := f.admin.QueryRow(f.ctx, `SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind = $2`, id, kind).Scan(&n); err != nil {
+			f.t.Fatal(err)
+		}
+		return n
+	}
+
+	m := f.createMonitor(1, true)
+	f.apply(m, failed("timeout"))
+	first := *f.state(m).current
+	f.apply(m, machine.Result{OK: true})
+	if st := f.state(m); st.current != nil {
+		t.Fatal("incident open after recovery")
+	}
+	if out := f.apply(m, failed("dns")); out.Transition != machine.Opened {
+		t.Fatalf("transition = %s", out.Transition)
+	}
+	if cur := f.state(m).current; cur == nil || *cur != first {
+		t.Fatalf("current incident = %v, want the reopened %s", cur, first)
+	}
+	if resolved, _, _ := f.incident(first); resolved {
+		t.Fatal("reopened incident is resolved")
+	}
+	var status string
+	if err := f.admin.QueryRow(f.ctx, `SELECT status FROM incidents WHERE id = $1`, first).Scan(&status); err != nil || status != "open" {
+		t.Fatalf("status = %q, %v", status, err)
+	}
+	if events(first, "reopened") != 1 {
+		t.Fatal("no reopened event")
+	}
+	d := f.deliveries(m)
+	if len(d) != 3 || d[2].kind != "opened" || d[2].payload["reopened"] != true || d[0].payload["reopened"] != nil {
+		t.Fatalf("deliveries: %v", d)
+	}
+	f.apply(m, machine.Result{OK: true})
+	if d := f.deliveries(m); len(d) != 4 || d[3].kind != "resolved" || d[3].incident == nil || *d[3].incident != first {
+		t.Fatalf("deliveries after the second recovery: %v", d)
+	}
+
+	// Past the window: a new incident.
+	f.clock = f.clock.Add(11 * time.Minute)
+	f.apply(m, failed("dns"))
+	if cur := f.state(m).current; cur == nil || *cur == first {
+		t.Fatalf("incident after the window = %v", cur)
+	}
+
+	// Off: a new incident right away.
+	third := *f.state(m).current
+	f.apply(m, machine.Result{OK: true})
+	pgtest.MustExec(t, f.admin, `INSERT INTO incident_settings (tenant_id, reopen_window_minutes) VALUES ('`+tenantA+`', 0)`)
+	f.apply(m, failed("dns"))
+	if cur := f.state(m).current; cur == nil || *cur == third {
+		t.Fatalf("incident with reopening off = %v", cur)
+	}
+
+	// A pause resolves without reopening, even inside the window.
+	pgtest.MustExec(t, f.admin, `UPDATE incident_settings SET reopen_window_minutes = 10 WHERE tenant_id = '`+tenantA+`'`)
+	p := f.createMonitor(1, true)
+	f.apply(p, failed("timeout"))
+	paused := *f.state(p).current
+	if _, err := f.monitors.Pause(f.ctx, f.actor, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.monitors.Resume(f.ctx, f.actor, p); err != nil {
+		t.Fatal(err)
+	}
+	f.apply(p, failed("timeout"))
+	if cur := f.state(p).current; cur == nil || *cur == paused {
+		t.Fatalf("incident after a pause = %v", cur)
 	}
 }
 

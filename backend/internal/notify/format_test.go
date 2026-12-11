@@ -251,3 +251,14 @@ func TestValidateEventsAgent(t *testing.T) {
 		t.Fatalf("got %v %q", got, msg)
 	}
 }
+
+func TestFormatOpenedAgain(t *testing.T) {
+	p := Payload{MonitorID: uuid.New(), MonitorName: "API", Reason: "timeout"}
+	if got := FormatOpened(p, "https://p.example"); strings.Contains(got, "again") {
+		t.Errorf("first failure says again: %q", got)
+	}
+	p.Reopened = true
+	if got := FormatOpened(p, "https://p.example"); !strings.Contains(got, "*API* is down again") {
+		t.Errorf("reopened: %q", got)
+	}
+}

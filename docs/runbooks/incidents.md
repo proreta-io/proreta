@@ -179,6 +179,8 @@ Automatic incidents keep appearing on pages with their generated titles, as desc
 
 A monitor can also open no incidents at all: with **Open incidents** off (`incidentsEnabled: false` on the monitor, default on) a failing monitor opens no incident, so nothing is notified and nothing is listed, while the checks, the status, the component of a status page and its daily bars still follow the results. An incident that is already open when the switch is turned off is still resolved when the monitor recovers. The warning about a TLS certificate that is about to expire is not an incident and is still sent when notifications are on.
 
+**Reopening.** When a monitor recovers and fails again within the reopen window (10 minutes by default, **Settings → Reopening incidents**, `GET`/`PUT /api/v1/incident-reopen-window`, owner and maintainer; 0 turns it off), its automatic incident is reopened instead of a new one being opened: the incident becomes open again, the timeline gets a `reopened` event, and the channels receive a new down message ("is down again"; the `reopened` placeholder is `true` in webhook templates). Reminders start counting again from that message. Only an incident that recovered by itself is reopened: one a person closed, one closed by a pause or a delete, and an archived one are not. The incident keeps its original start, so its duration includes the time the monitor was up in between; the timeline shows it. A status page lists the reopened incident again at its next rebuild.
+
 ## Notifications
 Channels subscribe to three more events besides `down`, `recovered`, `tls_expiring`, `agent_offline` and `agent_online`:
 

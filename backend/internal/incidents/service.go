@@ -142,8 +142,23 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 
 	incidentID := st.CurrentIncidentID
 	var startedAt time.Time
+	reopened := false
 	switch out.Transition {
 	case machine.Opened:
+		prev, err := reopenable(ctx, q, in)
+		if err != nil {
+			return machine.Output{}, err
+		}
+		if prev != nil {
+			if err := q.ReopenIncident(ctx, incidentsdb.ReopenIncidentParams{TenantID: in.TenantID, ID: prev.ID}); err != nil {
+				return machine.Output{}, fmt.Errorf("incidents: reopen: %w", err)
+			}
+			if err := systemEvent(ctx, tx, in.TenantID, prev.ID, in.Result.CheckedAt.UTC(), "reopened", map[string]any{"reason": in.Result.ErrorKind}); err != nil {
+				return machine.Output{}, err
+			}
+			incidentID, startedAt, reopened = &prev.ID, prev.StartedAt.UTC(), true
+			break
+		}
 		id := uuidv7.New()
 		incidentID, startedAt = &id, in.Result.CheckedAt.UTC()
 		if err := q.InsertIncident(ctx, incidentsdb.InsertIncidentParams{
@@ -195,11 +210,32 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 
 	if len(out.Emit) > 0 {
 		p := payloadBase{MonitorID: in.MonitorID, MonitorName: mon.Name, URL: displayURL(mon.Config)}
-		if err := s.enqueue(ctx, q, in, out, p, incidentID, startedAt); err != nil {
+		if err := s.enqueue(ctx, q, in, out, p, incidentID, startedAt, reopened); err != nil {
 			return machine.Output{}, err
 		}
 	}
 	return out, nil
+}
+
+// reopenable is the incident a new failure of the monitor reopens, nil when there is none or the
+// organization turned reopening off.
+func reopenable(ctx context.Context, q *incidentsdb.Queries, in ResultInput) (*incidentsdb.FindReopenableRow, error) {
+	minutes, err := q.GetReopenWindow(ctx, in.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("incidents: reopen window: %w", err)
+	}
+	if minutes <= 0 {
+		return nil, nil
+	}
+	since := in.Result.CheckedAt.Add(-time.Duration(minutes) * time.Minute)
+	row, err := q.FindReopenable(ctx, incidentsdb.FindReopenableParams{TenantID: in.TenantID, MonitorID: &in.MonitorID, Since: &since})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("incidents: find reopenable: %w", err)
+	}
+	return &row, nil
 }
 
 // eventOf is the channel event (notification_channels.events) that receives a kind.
@@ -247,7 +283,7 @@ func (s *Service) resolvedChannels(ctx context.Context, q *incidentsdb.Queries, 
 // receives the kind's event: the channels the monitor selected, or every active
 // channel of the tenant when it selected none. Without such a channel nothing is queued.
 func (s *Service) enqueue(ctx context.Context, q *incidentsdb.Queries, in ResultInput, out machine.Output, base payloadBase,
-	incidentID *uuid.UUID, startedAt time.Time) error {
+	incidentID *uuid.UUID, startedAt time.Time, reopened bool) error {
 	channels, err := q.ListDeliveryChannels(ctx, incidentsdb.ListDeliveryChannelsParams{TenantID: in.TenantID, MonitorID: in.MonitorID})
 	if err != nil {
 		return fmt.Errorf("incidents: delivery channels: %w", err)
@@ -267,7 +303,7 @@ func (s *Service) enqueue(ctx context.Context, q *incidentsdb.Queries, in Result
 		switch kind {
 		case machine.KindOpened:
 			incident = incidentID
-			p.IncidentID, p.Reason, p.StartedAt = incidentID, in.Result.ErrorKind, &startedAt
+			p.IncidentID, p.Reason, p.StartedAt, p.Reopened = incidentID, in.Result.ErrorKind, &startedAt, reopened
 			p.lateAt(in)
 		case machine.KindResolved:
 			incident = incidentID
@@ -379,6 +415,8 @@ type payload struct {
 	// Late and ObservedAt: the result was replayed, and this is when Proreta received it.
 	Late       bool       `json:"late,omitempty"`
 	ObservedAt *time.Time `json:"observedAt,omitempty"`
+	// Reopened: the failure reopened the incident that recovered a moment ago.
+	Reopened bool `json:"reopened,omitempty"`
 }
 
 func (p *payload) lateAt(in ResultInput) {

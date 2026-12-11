@@ -493,3 +493,19 @@ func (q *Queries) SetPostmortemTemplateText(ctx context.Context, arg SetPostmort
 	_, err := q.db.Exec(ctx, setPostmortemTemplateText, arg.TenantID, arg.Body, arg.UpdatedBy)
 	return err
 }
+
+const setReopenWindow = `-- name: SetReopenWindow :exec
+INSERT INTO incident_settings (tenant_id, reopen_window_minutes, updated_by) VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id) DO UPDATE SET reopen_window_minutes = EXCLUDED.reopen_window_minutes, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type SetReopenWindowParams struct {
+	TenantID  uuid.UUID
+	Minutes   int16
+	UpdatedBy *uuid.UUID
+}
+
+func (q *Queries) SetReopenWindow(ctx context.Context, arg SetReopenWindowParams) error {
+	_, err := q.db.Exec(ctx, setReopenWindow, arg.TenantID, arg.Minutes, arg.UpdatedBy)
+	return err
+}

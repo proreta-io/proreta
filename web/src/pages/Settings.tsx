@@ -64,6 +64,7 @@ import { useTheme } from "../lib/theme";
 import { channelScopeLabel } from "../lib/projects";
 import { useProjectScope } from "../lib/useProjectScope";
 import { countOf, useUsage } from "../lib/usage";
+import ReopenSettings from "./ReopenSettings";
 import TemplateSettings from "./TemplateSettings";
 
 export default function Settings() {
@@ -98,6 +99,15 @@ export default function Settings() {
           description="People with a Google Workspace account of a claimed domain join this organization on their first sign-in with Google. Only the owner manages this."
         >
           <SignInDomains />
+        </SettingsSection>
+      )}
+      {can.org("incident.settings") && (
+        <SettingsSection
+          id="reopen-window"
+          title="Reopening incidents"
+          description="When a monitor recovers and fails again within this many minutes, its incident is reopened and the channels get a new down message instead of a new incident being opened. 0 always opens a new one."
+        >
+          <ReopenSettings />
         </SettingsSection>
       )}
       {can.org("incident.settings") && (

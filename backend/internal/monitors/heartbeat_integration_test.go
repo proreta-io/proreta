@@ -155,6 +155,10 @@ func (f *hbFixture) addSlack(tenant string) {
 func TestIntegrationHeartbeatEvaluation(t *testing.T) {
 	f := newHBFixture(t, "heartbeateval")
 	f.addSlack(tenantA)
+	// Each miss counts its own incident here, so none is reopened.
+	if _, err := f.admin.Exec(f.ctx, `INSERT INTO incident_settings (tenant_id, reopen_window_minutes) VALUES ($1, 0)`, tenantA); err != nil {
+		t.Fatal(err)
+	}
 	m, hash := f.create(true)
 
 	// Never pinged: unknown until the first deadline passes, then down with one incident.

@@ -1051,6 +1051,7 @@ export const incidentKeys = {
   access: (id: string) => ["incidents", id, "access"] as const,
   template: ["postmortem-template"] as const,
   incidentTemplate: ["incident-template"] as const,
+  reopenWindow: ["incident-reopen-window"] as const,
   findingTemplate: ["finding-template"] as const,
   findings: (projectId: string | undefined, status: string) =>
     ["security-findings", projectId ?? "all", status] as const,
@@ -1286,6 +1287,12 @@ export const getIncidentTemplate = () => unwrap(client.GET("/api/v1/incident-tem
 /** Sets the text a new incident's summary starts from; an empty text removes it. */
 export const setIncidentTemplate = (bodyMd: string) =>
   unwrap(client.PUT("/api/v1/incident-template", { body: { bodyMd } }));
+
+export const getIncidentReopenWindow = () => unwrap(client.GET("/api/v1/incident-reopen-window"));
+
+/** Minutes after a recovery during which a new failure reopens the incident; 0 turns it off. */
+export const setIncidentReopenWindow = (minutes: number) =>
+  unwrap(client.PUT("/api/v1/incident-reopen-window", { body: { minutes } }));
 
 export const getFindingTemplate = () => unwrap(client.GET("/api/v1/finding-template"));
 
