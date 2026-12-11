@@ -386,7 +386,7 @@ describe("status page settings", () => {
       },
     });
     renderApp("/status-page");
-    await userEvent.click(await screen.findByLabelText("Only people signed in to Proreta"));
+    await userEvent.click(await screen.findByLabelText(/^Only people of /));
     expect(await screen.findByText(/A members-only page has no badge/)).toBeInTheDocument();
     expect(sent).toEqual({ membersOnly: true });
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
