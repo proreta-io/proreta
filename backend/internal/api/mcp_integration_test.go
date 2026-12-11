@@ -99,6 +99,10 @@ func TestIntegrationMCP(t *testing.T) {
 		t.Errorf("a session cookie alone: %d", r.code)
 	}
 
+	if r := c.do(http.MethodPost, "/mcp", strings.Repeat(" ", 1<<20+1), map[string]string{"Authorization": "Bearer " + write, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}); r.code != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body over 1 MiB: %d, want 413", r.code)
+	}
+
 	// The tool list is the token's: a write token sees the allowlist, a read token only the reads.
 	names := func(cs *mcp.ClientSession) []string {
 		res, err := cs.ListTools(context.Background(), nil)
