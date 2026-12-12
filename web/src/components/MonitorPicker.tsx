@@ -10,6 +10,8 @@ const SHOWN = 20;
 
 export type PickedMonitor = Pick<MonitorListItem, "id" | "name" | "type" | "projectId">;
 
+const pickedText = (m: PickedMonitor) => `${m.name} (${monitorTypeLabel(m.type)})`;
+
 export const monitorTypeLabel = (type: string) =>
   type === "heartbeat" ? "heartbeat" : type === "tcp" ? "TCP" : "HTTPS";
 
@@ -42,6 +44,13 @@ export default function MonitorPicker({
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  // The parent clears the choice after using it (a monitor added to a list): the text must go
+  // with it. Typing also clears the choice, but then the text no longer names the old one.
+  const [seen, setSeen] = useState(picked);
+  if (picked !== seen) {
+    setSeen(picked);
+    if (picked === null && seen && text === pickedText(seen)) setText("");
+  }
   const search = useDebounced(text.trim(), 250);
   // Room for the monitors that are hidden because they are already used.
   const limit = Math.min(200, SHOWN + exclude.size);
@@ -59,7 +68,7 @@ export default function MonitorPicker({
 
   function choose(m: PickedMonitor) {
     onPick({ id: m.id, name: m.name, type: m.type, projectId: m.projectId });
-    setText(`${m.name} (${monitorTypeLabel(m.type)})`);
+    setText(pickedText(m));
     setOpen(false);
   }
 
