@@ -681,7 +681,7 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			return authz.ErrProjectForbidden
 		}
 		started, resolved, ack, mitigated := cur.StartedAt, cur.ResolvedAt, cur.AcknowledgedAt, cur.MitigatedAt
-		if in.StartedAt != nil || in.ResolvedAt != nil {
+		if (in.StartedAt != nil && !in.StartedAt.Equal(cur.StartedAt)) || (in.ResolvedAt != nil && !sameTime(in.ResolvedAt, cur.ResolvedAt)) {
 			now := m.now()
 			switch {
 			case cur.Automatic():

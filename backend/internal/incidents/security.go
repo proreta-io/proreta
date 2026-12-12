@@ -446,7 +446,7 @@ func (m *Manager) checkFindingIncident(ctx context.Context, q *incidentsdb.Queri
 	if id == nil {
 		return nil
 	}
-	in, err := m.load(ctx, q, a, *id, false)
+	in, err := m.load(ctx, q, a, *id, true)
 	if errors.Is(err, ErrNotFound) || (err == nil && !in.Organization() && (project == nil || in.ProjectID == nil || *in.ProjectID != *project)) {
 		verr := &validation.Error{}
 		verr.Add("incidentId", "no such incident in the project")

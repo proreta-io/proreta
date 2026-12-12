@@ -156,3 +156,52 @@ func TestIntegrationArchivedAutomaticIncidentLeavesTheStatusPage(t *testing.T) {
 		t.Fatalf("unarchived incident is back: %d", n)
 	}
 }
+
+// Archived incidents of other monitors, newer than the ones of the monitor being cleared, must
+// not keep the purge from reaching them.
+func TestIntegrationDeleteArchivedByMonitor(t *testing.T) {
+	f := newMgr(t, "incpurgemon")
+	other := uuid.New()
+	f.exec(`INSERT INTO monitors (id, tenant_id, project_id, name, config) VALUES ($1, $2, $3, 'Blog', '{"url":"https://blog.example.com"}')`, other, tenantA, f.project)
+	f.exec(`INSERT INTO monitor_state (tenant_id, monitor_id) VALUES ($1, $2)`, tenantA, other)
+	add := func(monitor uuid.UUID, startedAgo string) uuid.UUID {
+		id := uuid.New()
+		f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, resolved_at, resolve_reason, reason, archived_at)
+			VALUES ($1, $2, $3, now() - interval '`+startedAgo+`', now() - interval '`+startedAgo+`' + interval '1 minute', 'recovered', 'timeout', now())`, id, tenantA, monitor)
+		return id
+	}
+	mine := add(f.monitor, "10 days")
+	for i := 0; i < 150; i++ {
+		add(other, fmt.Sprintf("%d minutes", i+1))
+	}
+	n, err := f.m.DeleteArchived(f.ctx, f.actor(f.owner), nil, &f.monitor)
+	if err != nil || n != 1 {
+		t.Fatalf("deleted %d: %v", n, err)
+	}
+	if c := f.count(`SELECT count(*) FROM incidents WHERE id = $1`, mine); c != 0 {
+		t.Fatal("the incident of the monitor survived")
+	}
+	if c := f.count(`SELECT count(*) FROM incidents WHERE monitor_id = $1`, other); c != 150 {
+		t.Fatalf("incidents of the other monitor: %d", c)
+	}
+}
+
+// A merged automatic incident that is still open is an outage still running: it stays on the page.
+func TestIntegrationMergedOpenIncidentStaysOnTheStatusPage(t *testing.T) {
+	f := newMgr(t, "incmergedopen")
+	parent := f.create(f.member, incidents.CreateInput{})
+	id := uuid.New()
+	f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, reason, merged_into_id) VALUES ($1, $2, $3, now() - interval '1 hour', 'timeout', $4)`,
+		id, tenantA, f.monitor, parent.ID)
+	since := time.Now().Add(-24 * time.Hour)
+	var n int
+	err := db.WithTenantTx(f.ctx, f.api, uuid.MustParse(tenantA), func(tx pgx.Tx) error {
+		rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA),
+			MonitorIds: []uuid.UUID{f.monitor}, Since: &since})
+		n = len(rows)
+		return err
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("open merged incident on the page: %d %v", n, err)
+	}
+}
