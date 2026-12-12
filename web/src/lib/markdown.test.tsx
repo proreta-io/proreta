@@ -80,8 +80,37 @@ describe("Markdown", () => {
       "[click](javascript:alert(1)) [data](data:text/html,x) [rel](/admin) <javascript:alert(1)>",
     );
     expect(screen.queryByRole("link")).toBeNull();
-    expect(container).toHaveTextContent("[click](javascript:alert(1))");
-    expect(container).toHaveTextContent("[rel](/admin)");
+    expect(container).toHaveTextContent("click");
+    expect(container).toHaveTextContent("rel");
+    expect(container.querySelector("[href]")).toBeNull();
+  });
+
+  it("renders a table with alignment", () => {
+    show(["| A | B |", "|:--|--:|", "| **1** | 2 |"].join("\n"));
+    expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["A", "B"]);
+    expect(screen.getAllByRole("cell")).toHaveLength(2);
+    expect(screen.getByText("1").tagName).toBe("STRONG");
+    expect(screen.getByRole("columnheader", { name: "B" })).toHaveStyle({ textAlign: "right" });
+  });
+
+  it("renders nested lists, task lists and strikethrough", () => {
+    show(["- a", "  - b", "", "Then:", "", "- [x] done", "- [ ] todo", "", "~~gone~~"].join("\n"));
+    expect(screen.getAllByRole("list")).toHaveLength(3);
+    expect(
+      screen.getAllByRole("checkbox").map((c) => c.getAttribute("aria-checked") === "true"),
+    ).toEqual([true, false]);
+    expect(screen.getByText("gone").tagName).toBe("DEL");
+  });
+
+  it("joins a single newline into one paragraph", () => {
+    const container = show("Line one\nLine two");
+    expect(container.querySelectorAll("p")).toHaveLength(1);
+  });
+
+  it("does not load images", () => {
+    const container = show("![the chart](https://evil.example/x.png)");
+    expect(container.querySelector("img")).toBeNull();
+    expect(container).toHaveTextContent("the chart");
   });
 
   it("escapes markup inside link text and code", () => {
