@@ -3078,7 +3078,17 @@ export interface paths {
     get: operations["getIncident"];
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Delete a resolved incident for good
+     * @description Needs `incident.delete`, held by organization owners and maintainers only (a project role
+     *     never has it). Only a resolved incident can be deleted (409
+     *     `urn:proreta:problem:invalid-transition` otherwise). The timeline, follow-ups, postmortem,
+     *     deadlines, approvals, links and queued notifications go with it, and so do the incidents
+     *     merged into it; security findings that pointed at it stay, unlinked. The deletion is
+     *     recorded in the audit log (`incident.deleted`) and cannot be undone; an API token cannot delete. An automatic incident
+     *     also leaves the history and the uptime bars of the monitor's status pages.
+     */
+    delete: operations["deleteIncident"];
     options?: never;
     head?: never;
     /**
@@ -3211,6 +3221,37 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incidents/{incidentId}/move": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move an incident to another project
+     * @description Moves a manual or security incident of a project into another project of the organization
+     *     (`incident.manage` in both; 409 `urn:proreta:problem:incident-conflict` when `version` is
+     *     stale, 409 `urn:proreta:problem:incident-automatic` for an automatic incident). The incident
+     *     gets the next number of the new project. Monitors that are not in the new project are
+     *     unlinked and the status pages of the old project are left (organization pages stay); both
+     *     are named in the timeline entry. 422 on `projectId` when the project is unknown, is the
+     *     current one, the incident is an organization incident or a security finding is still linked
+     *     to it, and on `commanderUserId` or `followupOwnerUserId` when that person may not work in
+     *     the new project (change them first). An API token cannot move incidents.
+     */
+    post: operations["moveIncident"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents/{incidentId}/merge": {
     parameters: {
       query?: never;
@@ -3242,6 +3283,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/incident-archive/purge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Delete the archived incidents of a project or monitor for good
+     * @description Needs `incident.delete` (organization owners and maintainers). Deletes the archived
+     *     incidents the caller may see, of one project (`projectId`; 404 when the caller may not see
+     *     it) and/or one monitor (`monitorId`), or of every project, about 1000 deleted per call: repeat
+     *     while `deleted` is not 0. Incidents merged into a deleted one go with it and count too.
+     *     Like `deleteIncident` it cannot be undone and is recorded in the audit log
+     *     (`incident.deleted_bulk`). Use it after `archiveResolvedIncidents` to clear the history of a
+     *     flapping monitor.
+     */
+    post: operations["deleteArchivedIncidents"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents/{incidentId}/archive": {
     parameters: {
       query?: never;
@@ -3255,9 +3322,11 @@ export interface paths {
     get?: never;
     /**
      * Move a resolved incident to the archive
-     * @description Needs `incident.update`. Only a resolved incident can be archived (409
+     * @description Needs `incident.update`, and `incident.manage` to archive an automatic incident. Only a resolved incident can be archived (409
      *     `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
-     *     nothing. The archive only hides the incident from the default list.
+     *     nothing. The archive hides the incident from the default list and, for an automatic incident,
+     *     from status pages (their incident history, and the bars and percentage of a heartbeat
+     *     component); an HTTP monitor's percentage follows its checks and does not change.
      */
     put: operations["archiveIncident"];
     post?: never;
@@ -3284,7 +3353,9 @@ export interface paths {
      * Archive the resolved incidents of a project or monitor
      * @description Archives every resolved incident the caller may see and update (`incident.update`), of
      *     one project (`projectId`; 404 when the caller may not update incidents there) and/or one
-     *     monitor (`monitorId`), or of every project the caller may update. Use it to clear the
+     *     monitor (`monitorId`), or of every project the caller may update. Automatic incidents
+     *     (opened by checks) are archived only where the caller also holds `incident.manage`,
+     *     because archiving takes them out of the figures of a status page. Use it to clear the
      *     history of a flapping monitor.
      */
     post: operations["archiveResolvedIncidents"];
@@ -3466,8 +3537,8 @@ export interface paths {
     /**
      * Add a follow-up
      * @description Adds a follow-up action (`incident.update`), at most 100 per incident (409
-     *     `urn:proreta:problem:incident-limit`). Follow-ups are never deleted: a dropped one is
-     *     `not_doing`. `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
+     *     `urn:proreta:problem:incident-limit`). A dropped one is `not_doing`, and one added by
+     *     mistake can be deleted (`deleteIncidentFollowup`). `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
      *     incident's project.
      */
     post: operations["createIncidentFollowup"];
@@ -3492,7 +3563,13 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Delete a follow-up
+     * @description Needs `incident.update`, and the caller must have added the follow-up or hold
+     *     `incident.manage` (403 otherwise). The timeline records that it was removed and the audit
+     *     log keeps the entry (`incident.followup_removed`); an API token cannot delete.
+     */
+    delete: operations["deleteIncidentFollowup"];
     options?: never;
     head?: never;
     /**
@@ -3979,7 +4056,12 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Delete a follow-up of a finding
+     * @description Needs `security.manage`. The audit log keeps the entry (`security.finding_followup_removed`);
+     *     an API token cannot delete.
+     */
+    delete: operations["deleteFindingFollowup"];
     options?: never;
     head?: never;
     /**
@@ -6051,6 +6133,15 @@ export interface components {
       /** Format: uuid */
       intoId: string;
     };
+    IncidentMove: {
+      /**
+       * Format: uuid
+       * @description The project the incident moves to
+       */
+      projectId: string;
+      /** @description The `version` of the incident the change is based on */
+      version: number;
+    };
     /**
      * @description An incident: automatic (opened by a monitor or a Specula) or manual and security ones
      *     opened by people. `monitorIds`, `statusPageIds` and `tags` are returned by the operations
@@ -6219,6 +6310,19 @@ export interface components {
       detectedAt?: string;
       /** Format: date-time */
       awareAt?: string;
+      /**
+       * Format: date-time
+       * @description Corrects when a manual or security incident started (`incident.manage`; 422 for an
+       *     automatic incident, in the future, or after a recorded acknowledgement or mitigation).
+       */
+      startedAt?: string;
+      /**
+       * Format: date-time
+       * @description Corrects when a resolved manual or security incident ended (`incident.manage`; 422 when
+       *     the incident is not resolved, in the future or before `startedAt`). Later milestones are
+       *     pulled back to it.
+       */
+      resolvedAt?: string;
       visibility?: components["schemas"]["IncidentVisibility"];
     };
     IncidentEvent: {
@@ -6274,6 +6378,14 @@ export interface components {
       /** @description Text written to the timeline with the change */
       body?: string;
       audience?: components["schemas"]["IncidentAudience"];
+      /**
+       * Format: date-time
+       * @description When the change really happened, for recording it afterwards; now when omitted. It sets
+       *     `acknowledgedAt`, `mitigatedAt` and `resolvedAt`, must not be in the future or before
+       *     `startedAt` (422), and the timeline entry still shows the time it was written, with this
+       *     time as `data.effectiveAt`.
+       */
+      at?: string;
     };
     IncidentCommander: {
       /** Format: uuid */
@@ -11551,6 +11663,35 @@ export interface operations {
       default: components["responses"]["Error"];
     };
   };
+  deleteIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
   updateIncident: {
     parameters: {
       query?: never;
@@ -11767,6 +11908,43 @@ export interface operations {
       default: components["responses"]["Error"];
     };
   };
+  moveIncident: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IncidentMove"];
+      };
+    };
+    responses: {
+      /** @description The incident in its new project */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManagedIncident"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
   mergeIncident: {
     parameters: {
       query?: never;
@@ -11801,6 +11979,45 @@ export interface operations {
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteArchivedIncidents: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          projectId?: string;
+          /** Format: uuid */
+          monitorId?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description How many incidents were deleted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            deleted: number;
+          };
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       default: components["responses"]["Error"];
     };
   };
@@ -12248,6 +12465,36 @@ export interface operations {
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteIncidentFollowup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Incident id; a value that is not a UUID is answered with 400 */
+        incidentId: components["parameters"]["IncidentId"];
+        /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+        followupId: components["parameters"]["IncidentFollowupId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       default: components["responses"]["Error"];
     };
   };
@@ -13093,6 +13340,36 @@ export interface operations {
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteFindingFollowup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+        /** @description Follow-up id; a value that is not a UUID is answered with 400 */
+        followupId: components["parameters"]["IncidentFollowupId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       default: components["responses"]["Error"];
     };
   };

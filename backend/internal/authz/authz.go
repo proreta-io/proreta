@@ -319,6 +319,7 @@ var permissions = []Definition{
 	{"organization.statuspages.read", LevelOrganization, "Read the organization-level status pages"},
 	{"organization.statuspages.manage", LevelOrganization, "Configure, protect and publish organization-level status pages"},
 	{"specula.read", LevelProject, "List the Specula executors the project may use"},
+	{"incident.delete", LevelOrganization, "Delete resolved incidents for good, with their timeline and follow-ups"},
 	{"incident.settings", LevelOrganization, "Set the postmortem template of the organization"},
 	{"specula.manage", LevelOrganization, "Register, rename, share and revoke Specula executors"},
 }
@@ -332,7 +333,7 @@ var grants = map[Role][]Permission{
 		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
 		"incident.read", "incident.create", "incident.update", "incident.manage", "postmortem.read", "postmortem.write", "postmortem.publish", "security.read", "security.manage",
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
-		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings",
+		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings", "incident.delete",
 		"specula.read", "specula.manage",
 	},
 	Maintainer: {
@@ -342,7 +343,7 @@ var grants = map[Role][]Permission{
 		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
 		"incident.read", "incident.create", "incident.update", "incident.manage", "postmortem.read", "postmortem.write", "postmortem.publish", "security.read", "security.manage",
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
-		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings",
+		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings", "incident.delete",
 		"specula.read", "specula.manage",
 	},
 	Member: {
@@ -513,6 +514,9 @@ var operations = map[string]Permission{
 	"archiveincident":            "incident.update",
 	"unarchiveincident":          "incident.update",
 	"archiveresolvedincidents":   "incident.update",
+	"deleteincident":             "incident.delete",
+	"moveincident":               "incident.manage",
+	"deletearchivedincidents":    "incident.delete",
 	"acknowledgeincident":        "incident.update",
 	"setincidentcommander":       "incident.update",
 	"linkincidentmonitor":        "incident.update",
@@ -520,6 +524,7 @@ var operations = map[string]Permission{
 	"setincidenttags":            "incident.update",
 	"createincidentfollowup":     "incident.update",
 	"updateincidentfollowup":     "incident.update",
+	"deleteincidentfollowup":     "incident.update",
 	"addincidentdeadline":        "incident.update",
 	"completeincidentdeadline":   "incident.update",
 	"publishincident":            "incident.manage",
@@ -544,6 +549,7 @@ var operations = map[string]Permission{
 	"listfindingfollowups":    "incident.read",
 	"createfindingfollowup":   "security.manage",
 	"updatefindingfollowup":   "security.manage",
+	"deletefindingfollowup":   "security.manage",
 
 	// The organization itself.
 	"deleteorganization": "organization.delete",

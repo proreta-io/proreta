@@ -16,7 +16,7 @@ incident_approvals kind=r owner=proreta_owner rls=true force=true acl=proreta_ap
 incident_counters kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_deadlines kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_events kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=a/proreta_owner
-incident_followups kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+incident_followups kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
 incident_org_counters kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
@@ -1313,6 +1313,7 @@ fail_deleted_channel_deliveries(uuid) owner=proreta_owner definer=true acl=prore
 finish_delivery(uuid,uuid,text,text,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 finish_mail(uuid,uuid,text,text,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 heartbeat_ping(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+incident_delete(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 incident_event_redact(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 incident_events_append_only() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 incident_events_erase_user() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
@@ -3241,6 +3242,48 @@ BEGIN
         WHERE h.token_hash = p_token_hash;
 END
 $function$
+CREATE OR REPLACE FUNCTION public.incident_delete(p_incident_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+    v_ids uuid[];
+    n integer;
+BEGIN
+    IF v_tenant IS NULL THEN
+        RAISE EXCEPTION 'incident_delete: app.tenant_id is not set' USING ERRCODE = 'PRI02';
+    END IF;
+    SELECT array_agg(i.id) INTO v_ids FROM incidents AS i
+    WHERE i.tenant_id = v_tenant AND (i.id = p_incident_id OR i.merged_into_id = p_incident_id);
+    IF v_ids IS NULL OR NOT (p_incident_id = ANY (v_ids)) THEN
+        RETURN 0;
+    END IF;
+    IF EXISTS (SELECT 1 FROM incidents AS i WHERE i.tenant_id = v_tenant AND i.id = ANY (v_ids) AND i.resolved_at IS NULL) THEN
+        RETURN -1;
+    END IF;
+    DELETE FROM notification_deliveries WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    UPDATE monitor_state SET current_incident_id = NULL WHERE tenant_id = v_tenant AND current_incident_id = ANY (v_ids);
+    UPDATE security_findings SET incident_id = NULL WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_followups WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_access WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_approvals WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_deadlines WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_monitors WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_projects WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_status_pages WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_tags WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM postmortems WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    PERFORM set_config('proreta.incident_events_change', 'purge', true);
+    DELETE FROM incident_events WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    PERFORM set_config('proreta.incident_events_change', '', true);
+    DELETE FROM incidents WHERE tenant_id = v_tenant AND id = ANY (v_ids);
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RETURN n;
+END
+$function$
 CREATE OR REPLACE FUNCTION public.incident_event_redact(p_event_id uuid, p_actor uuid)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -3271,6 +3314,9 @@ AS $function$
 DECLARE
     v_mode text := current_setting('proreta.incident_events_change', true);
 BEGIN
+    IF TG_OP = 'DELETE' AND v_mode = 'purge' THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP = 'UPDATE' THEN
         IF v_mode = 'erase' AND NEW.actor_user_id IS NULL AND NEW.actor_label = ''
            AND ROW(NEW.id, NEW.tenant_id, NEW.incident_id, NEW.at, NEW.kind, NEW.audience, NEW.body, NEW.data, NEW.redacted_at, NEW.redacted_by)

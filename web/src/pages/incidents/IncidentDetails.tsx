@@ -4,10 +4,12 @@ import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { ApiError, errorMeta } from "../../api/client";
 import {
   acknowledgeIncident,
+  deleteIncident,
   getManagedIncident,
   incidentKeys,
   listManagedIncidents,
   mergeIncident,
+  moveIncident,
   POLL_MS,
   setIncidentArchived,
   setIncidentCommander,
@@ -330,6 +332,10 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
   const navigate = useNavigate();
   const [moving, setMoving] = useState<ManualStatus | null>(null);
   const [merging, setMerging] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [relocating, setRelocating] = useState(false);
+  const can = usePermissions();
+  const canDelete = can.org("incident.delete");
   const after = (incident: ManagedIncident) => {
     queryClient.setQueryData(incidentKeys.one(i.id), incident);
     void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
@@ -362,6 +368,19 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
     },
     onError: (err) => fail(err, "Could not change the archive."),
   });
+  const remove = useMutation({
+    mutationFn: () => deleteIncident(i.id),
+    onSuccess: () => {
+      void navigate("/incidents");
+      queryClient.removeQueries({ queryKey: incidentKeys.one(i.id) });
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+      toast("Incident deleted");
+    },
+    onError: (err) => {
+      setDeleting(false);
+      fail(err, "Could not delete the incident.");
+    },
+  });
   const statuses = nextStatuses(i).filter(
     (s) => s !== "resolved" || mayResolve(i, userId, canManage),
   );
@@ -388,7 +407,17 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
             Merge into…
           </Button>
         )}
-        {resolved && (
+        {canManage && relocatable(i) && (
+          <Button variant="ghost" onClick={() => setRelocating(true)}>
+            Move to another project
+          </Button>
+        )}
+        {resolved && canDelete && (
+          <Button variant="ghost-destructive" onClick={() => setDeleting(true)}>
+            Delete incident
+          </Button>
+        )}
+        {resolved && (i.archivedAt || !isAutomatic(i) || canManage) && (
           <Button
             variant="ghost"
             busy={archive.isPending}
@@ -422,6 +451,33 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
           )}
         </Field>
       </div>
+      {relocating && (
+        <MoveDialog
+          incident={i}
+          onClose={() => setRelocating(false)}
+          onDone={(incident) => {
+            setRelocating(false);
+            after(incident);
+            toast("Incident moved");
+          }}
+          fail={fail}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this incident?"
+          confirmLabel="Delete incident"
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setDeleting(false)}
+        >
+          <p>
+            This deletes the incident for good, with its timeline, follow-ups, postmortem and the
+            incidents merged into it. It cannot be undone. Security findings that point at it stay,
+            no longer linked to it.
+          </p>
+        </ConfirmDialog>
+      )}
       {merging && (
         <MergeDialog
           incident={i}
@@ -463,6 +519,87 @@ function mergeable(i: ManagedIncident) {
     i.visibility === "tenant" &&
     (i.source === "manual" || i.source === "monitor") &&
     !i.statusPageIds?.length
+  );
+}
+
+/** A manual or security incident of a project: automatic and organization incidents stay where they are. */
+function relocatable(i: ManagedIncident) {
+  return i.projectId != null && (i.source === "manual" || i.source === "security");
+}
+
+function MoveDialog({
+  incident: i,
+  onClose,
+  onDone,
+  fail,
+}: {
+  incident: ManagedIncident;
+  onClose: () => void;
+  onDone: (incident: ManagedIncident) => void;
+  fail: IncidentContext["fail"];
+}) {
+  const can = usePermissions();
+  const [target, setTarget] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // The server needs incident.manage in the target project as well.
+  const options = can.projects.filter(
+    (p) => p.projectId !== i.projectId && can.inProject(p.projectId, "incident.manage"),
+  );
+  const move = useMutation({
+    mutationFn: () => moveIncident(i.id, target, i.version),
+    onSuccess: onDone,
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
+        setErrors(err.fieldErrorMap());
+        return;
+      }
+      onClose();
+      fail(err, "Could not move the incident.");
+    },
+  });
+  const people = [errors.commanderUserId, errors.followupOwnerUserId].filter(Boolean);
+  return (
+    <ConfirmDialog
+      title="Move to another project?"
+      confirmLabel="Move"
+      confirmVariant="primary"
+      busy={move.isPending}
+      onConfirm={() => {
+        if (!target) setErrors({ projectId: "Choose a project." });
+        else move.mutate();
+      }}
+      onCancel={onClose}
+    >
+      <p>
+        The incident gets the next number of the new project. Its monitors that are not in the new
+        project are unlinked, and the status pages of the old project stop showing it; status pages
+        of the whole organization are not changed. The timeline records both.
+      </p>
+      <Field label="Move to" error={errors.projectId}>
+        {(c) => (
+          <Select
+            {...c}
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value);
+              setErrors({});
+            }}
+          >
+            <option value="">Choose a project</option>
+            {options.map((p) => (
+              <option key={p.projectId} value={p.projectId}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {people.map((m) => (
+        <p key={m} role="alert" className="text-down">
+          {m}
+        </p>
+      ))}
+    </ConfirmDialog>
   );
 }
 
@@ -551,16 +688,24 @@ function StatusDialog({
 }) {
   const [body, setBody] = useState("");
   const [audience, setAudience] = useState<IncidentAudience>("internal");
+  const [at, setAt] = useState("");
+  const [atError, setAtError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
   const move = useMutation({
     mutationFn: () =>
       setIncidentStatus(i.id, {
         status: to,
         version: i.version,
+        ...(fromLocalInput(at) ? { at: fromLocalInput(at) } : {}),
         ...(body.trim() ? { body: body.trim(), audience } : {}),
       }),
     onSuccess: onDone,
     onError: (err) => {
+      const message = err instanceof ApiError && err.status === 422 ? err.fieldErrorMap().at : null;
+      if (message) {
+        setAtError(message);
+        return;
+      }
       onClose();
       fail(err, "Could not change the status.");
     },
@@ -580,6 +725,23 @@ function StatusDialog({
       {to === "resolved" && (
         <p>A resolved incident cannot be reopened; a recurrence is a new incident.</p>
       )}
+      <Field
+        label="When did this happen (optional)"
+        hint="Leave empty for now. Set it when the change took place earlier; the timeline entry still shows when you wrote it."
+        error={atError}
+      >
+        {(c) => (
+          <Input
+            {...c}
+            type="datetime-local"
+            value={at}
+            onChange={(e) => {
+              setAt(e.target.value);
+              setAtError(undefined);
+            }}
+          />
+        )}
+      </Field>
       <Field label="Note for the timeline (optional)">
         {(c) => (
           <Textarea
@@ -625,8 +787,12 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
   const [summary, setSummary] = useState(i.summary);
   const [visibility, setVisibility] = useState(i.visibility);
   const [awareAt, setAwareAt] = useState(toLocalInput(i.awareAt));
+  const [startedAt, setStartedAt] = useState(toLocalInput(i.startedAt));
+  const [resolvedAt, setResolvedAt] = useState(toLocalInput(i.resolvedAt));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const automatic = isAutomatic(i);
+  // The server accepts the times from incident.manage for manual and security incidents only.
+  const editTimes = canManage && !automatic;
   const titleInput = useRef<HTMLInputElement>(null);
   // The form opens below the header: focus goes to its first field.
   useEffect(() => titleInput.current?.focus(), []);
@@ -645,6 +811,12 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
         ...(awareAt &&
         fromLocalInput(awareAt) !== (i.awareAt ? new Date(i.awareAt).toISOString() : undefined)
           ? { awareAt: fromLocalInput(awareAt) }
+          : {}),
+        ...(editTimes && startedAt && startedAt !== toLocalInput(i.startedAt)
+          ? { startedAt: fromLocalInput(startedAt) }
+          : {}),
+        ...(editTimes && i.resolvedAt && resolvedAt && resolvedAt !== toLocalInput(i.resolvedAt)
+          ? { resolvedAt: fromLocalInput(resolvedAt) }
           : {}),
       }),
     onSuccess: (incident) => {
@@ -737,6 +909,30 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
                 type="datetime-local"
                 value={awareAt}
                 onChange={(e) => setAwareAt(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {editTimes && (
+          <Field label="Started" error={errors.startedAt}>
+            {(c) => (
+              <Input
+                {...c}
+                type="datetime-local"
+                value={startedAt}
+                onChange={(e) => setStartedAt(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {editTimes && i.resolvedAt && (
+          <Field label="Resolved" error={errors.resolvedAt}>
+            {(c) => (
+              <Input
+                {...c}
+                type="datetime-local"
+                value={resolvedAt}
+                onChange={(e) => setResolvedAt(e.target.value)}
               />
             )}
           </Field>

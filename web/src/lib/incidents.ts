@@ -376,7 +376,11 @@ const labelOf = (labels: Record<string, string>, v: unknown) =>
   Object.hasOwn(labels, str(v)) ? labels[str(v)]! : str(v);
 
 /** One line saying what a timeline entry records; the body, when there is one, is shown below it. */
-export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => string): string {
+export function eventSummary(
+  e: IncidentEvent,
+  nameOf: (userId: string) => string,
+  projectName: (projectId: string) => string | undefined = () => undefined,
+): string {
   const d = e.data;
   const status = (v: unknown) => labelOf(STATUS_LABELS, v);
   switch (e.kind) {
@@ -386,8 +390,11 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
       return `Status ${status(d.from)} → ${status(d.to)}`;
     case "severity_changed":
       return `Severity ${str(d.from).toUpperCase() || "none"} → ${str(d.to).toUpperCase()}`;
-    case "details_changed":
-      return "Edited the details";
+    case "details_changed": {
+      if (!Array.isArray(d.fields) || !d.fields.includes("projectId")) return "Edited the details";
+      const name = projectName(str(d.toProjectId));
+      return name ? `Moved to project ${name}` : "Moved to another project";
+    }
     case "update_posted":
       return "Posted a public update";
     case "note_added":
@@ -415,7 +422,7 @@ export function eventSummary(e: IncidentEvent, nameOf: (userId: string) => strin
     case "followup_added":
       return "Added a follow-up";
     case "followup_changed":
-      return "Changed a follow-up";
+      return d.removed === true ? `Follow-up removed: ${e.body}` : "Changed a follow-up";
     case "deadline_added":
       return "Recorded a deadline";
     case "deadline_done":

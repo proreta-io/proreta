@@ -1,7 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ManagedIncident } from "../../api/endpoints";
-import { base, event, followup, incident, incidentProblem, sent } from "../../test/incidents";
+import {
+  base,
+  event,
+  followup,
+  incident,
+  incidentProblem,
+  projectOf,
+  sent,
+  stats,
+} from "../../test/incidents";
 import { json, mockApi, problem, renderApp } from "../../test/utils";
 
 const events = [
@@ -541,5 +550,367 @@ describe("incident follow-ups, tags, status pages and access", () => {
       expect(await sent(mock, "DELETE", "/api/v1/incidents/i1/access/u3")).toHaveLength(1),
     );
     expect(await sent(mock, "PUT", "/api/v1/incidents/i1/access/u2")).toHaveLength(1);
+  });
+});
+
+describe("incident times", () => {
+  it("sends the time a status change really happened and shows the server's complaint on that field", async () => {
+    let answer = () =>
+      problem(422, "Invalid", {
+        fieldErrors: [{ field: "at", message: "must not be in the future" }],
+      });
+    const mock = mockApi({ ...detail(), "POST /api/v1/incidents/i1/status": () => answer() });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Mark identified" }));
+    const dialog = screen.getByRole("dialog", { name: "Mark it identified?" });
+    fireEvent.change(within(dialog).getByLabelText("When did this happen (optional)"), {
+      target: { value: "2026-12-04T10:30" },
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change status" }));
+    expect(await within(dialog).findByText("must not be in the future")).toBeInTheDocument();
+
+    answer = () => json(incident({ status: "identified", version: 4 }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change status" }));
+    expect(await screen.findByText("Status Identified")).toBeInTheDocument();
+    const bodies = (await sent(mock, "POST", "/api/v1/incidents/i1/status")).map((r) => r.body);
+    expect(bodies.at(-1)).toEqual({
+      status: "identified",
+      version: 3,
+      at: new Date("2026-12-04T10:30").toISOString(),
+    });
+  });
+
+  it("leaves `at` out when the field is empty", async () => {
+    const mock = mockApi({
+      ...detail(),
+      "POST /api/v1/incidents/i1/status": () => json(incident({ status: "identified" })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Mark identified" }));
+    const dialog = screen.getByRole("dialog", { name: "Mark it identified?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change status" }));
+    await screen.findByText("Status Identified");
+    expect((await sent(mock, "POST", "/api/v1/incidents/i1/status"))[0]!.body).toEqual({
+      status: "identified",
+      version: 3,
+    });
+  });
+
+  it("shows when a status change took effect under the entry that was written later", async () => {
+    mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1/events": () =>
+        json({
+          items: [
+            event({
+              id: "e9",
+              kind: "status_changed",
+              at: "2026-12-04T12:00:00Z",
+              data: {
+                from: "investigating",
+                to: "identified",
+                effectiveAt: "2026-12-04T10:30:00Z",
+              },
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/incidents/i1");
+    const timeline = await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(timeline).findByText(/status effective/)).toBeInTheDocument();
+  });
+
+  it("lets a maintainer edit the start and resolution time and sends only what changed", async () => {
+    const mock = mockApi({
+      ...detail({ status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" }),
+      "PATCH /api/v1/incidents/i1": () => json(incident({ version: 4 })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const form = screen.getByRole("form", { name: "Edit the incident" });
+    fireEvent.change(within(form).getByLabelText("Started"), {
+      target: { value: "2026-12-04T09:00" },
+    });
+    expect(within(form).getByLabelText("Resolved")).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "Save details" }));
+    expect(await screen.findByText("Details saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 3,
+      startedAt: new Date("2026-12-04T09:00").toISOString(),
+    });
+  });
+
+  it("offers the times neither to a member nor for an automatic incident", async () => {
+    mockApi(detail({}, "member"));
+    const first = renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    expect(screen.queryByLabelText("Started")).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(detail({ source: "monitor", number: null, monitorId: "m1" }));
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    expect(screen.queryByLabelText("Started")).not.toBeInTheDocument();
+  });
+});
+
+describe("archiving an automatic incident", () => {
+  const auto = {
+    source: "monitor",
+    number: null,
+    monitorId: "m1",
+    status: "resolved",
+    resolvedAt: "2026-12-04T11:00:00Z",
+  } as const;
+
+  it("is offered to a manager but not to a member", async () => {
+    mockApi(detail(auto, "member"));
+    const first = renderApp("/incidents/i1");
+    await heading();
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(detail(auto));
+    renderApp("/incidents/i1");
+    expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
+  });
+});
+
+describe("deleting an incident", () => {
+  const resolved = { status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" } as const;
+
+  it("deletes a resolved incident after a confirmation and goes back to the list", async () => {
+    const mock = mockApi({
+      ...detail(resolved),
+      "GET /api/v1/incidents": () => json({ items: [], nextCursor: null }),
+      "GET /api/v1/incident-stats": () => json(stats()),
+      "DELETE /api/v1/incidents/i1": () => new Response(null, { status: 204 }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete incident" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this incident?" });
+    expect(dialog).toHaveTextContent("for good");
+    expect(dialog).toHaveTextContent("cannot be undone");
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete incident" }));
+    expect(await screen.findByText("Incident deleted")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Incidents" })).toBeInTheDocument();
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1")).toHaveLength(1);
+  });
+
+  it("offers no delete while the incident is open, or to a member", async () => {
+    mockApi(detail());
+    const first = renderApp("/incidents/i1");
+    await heading();
+    expect(screen.queryByRole("button", { name: "Delete incident" })).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(detail(resolved, "member"));
+    renderApp("/incidents/i1");
+    await screen.findByRole("button", { name: "Archive" });
+    expect(screen.queryByRole("button", { name: "Delete incident" })).not.toBeInTheDocument();
+  });
+});
+
+describe("deleting a follow-up", () => {
+  it("deletes one after a confirmation and refreshes the list", async () => {
+    let items = [followup(), followup({ id: "f2", title: "Load test" })];
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1/followups": () => json({ items }),
+      "DELETE /api/v1/incidents/i1/followups/f2": () => {
+        items = [items[0]!];
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Load test" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this follow-up?" });
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1/followups/f2")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("Load test")).not.toBeInTheDocument());
+    expect(await sent(mock, "DELETE", "/api/v1/incidents/i1/followups/f2")).toHaveLength(1);
+  });
+
+  it("shows the server's refusal", async () => {
+    mockApi({
+      ...detail(),
+      "DELETE /api/v1/incidents/i1/followups/f1": () =>
+        problem(403, "Forbidden", { detail: "Only its author may delete it." }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Alert on the p95" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog", { name: "Delete this follow-up?" })).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    expect(await screen.findByText(/Only its author may delete it/)).toBeInTheDocument();
+  });
+
+  it("offers it to a member only for the follow-ups the member added", async () => {
+    mockApi({
+      ...detail({}, "member"),
+      "GET /api/v1/incidents/i1/followups": () =>
+        json({
+          items: [
+            followup({ createdBy: "u1" }),
+            followup({ id: "f2", title: "Load test", createdBy: "u2" }),
+          ],
+        }),
+    });
+    renderApp("/incidents/i1");
+    expect(
+      await screen.findByRole("button", { name: "Delete Alert on the p95" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Load test" })).not.toBeInTheDocument();
+  });
+
+  it("writes a removal on the timeline as one line with the title", async () => {
+    mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1/events": () =>
+        json({
+          items: [
+            event({
+              id: "e8",
+              kind: "followup_changed",
+              body: "Load test",
+              data: { removed: true },
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/incidents/i1");
+    const timeline = await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(timeline).findByText("Follow-up removed: Load test")).toBeInTheDocument();
+    expect(within(timeline).getAllByText(/Load test/)).toHaveLength(1);
+  });
+});
+
+describe("moving an incident", () => {
+  const twoProjects = (inc: Partial<ManagedIncident> = {}, role = "owner") => ({
+    ...detail(inc, role),
+    "GET /api/v1/projects": () =>
+      json({
+        items: [
+          projectOf(role),
+          { ...projectOf(role), id: "p2", name: "Billing", slug: "billing", isDefault: false },
+        ],
+      }),
+  });
+
+  it("moves the incident to another project and refetches it", async () => {
+    let current = incident();
+    const mock = mockApi({
+      ...twoProjects(),
+      "GET /api/v1/incidents/i1": () => json(current),
+      "POST /api/v1/incidents/i1/move": () => {
+        current = incident({ projectId: "p2", number: 3, version: 4 });
+        return json(current);
+      },
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move to another project" }));
+    const dialog = screen.getByRole("dialog", { name: "Move to another project?" });
+    expect(dialog).toHaveTextContent("next number of the new project");
+    expect(dialog).toHaveTextContent("unlinked");
+    const choose = within(dialog).getByLabelText("Move to");
+    expect(within(choose).queryByRole("option", { name: "Payments" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(choose, "p2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("Incident moved")).toBeInTheDocument();
+    expect(await screen.findByText("INC-3")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/incidents/i1/move"))[0]!.body).toEqual({
+      projectId: "p2",
+      version: 3,
+    });
+  });
+
+  it("keeps the dialog open and shows the server's message on a field error", async () => {
+    mockApi({
+      ...twoProjects(),
+      "POST /api/v1/incidents/i1/move": () =>
+        problem(422, "Invalid", {
+          fieldErrors: [
+            {
+              field: "commanderUserId",
+              message: "Bob may not work in Billing; change the commander first.",
+            },
+          ],
+        }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move to another project" }));
+    const dialog = screen.getByRole("dialog", { name: "Move to another project?" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "p2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(await within(dialog).findByText(/change the commander first/)).toBeInTheDocument();
+  });
+
+  it("asks for a reload on a stale version", async () => {
+    mockApi({
+      ...twoProjects(),
+      "POST /api/v1/incidents/i1/move": () => incidentProblem(409, "incident-conflict"),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move to another project" }));
+    const dialog = screen.getByRole("dialog", { name: "Move to another project?" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "p2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("This incident changed.")).toBeInTheDocument();
+  });
+
+  it("is hidden for automatic and organization incidents and for a member", async () => {
+    mockApi(twoProjects({ source: "monitor", number: null, monitorId: "m1" }));
+    const first = renderApp("/incidents/i1");
+    await screen.findByText("Automatic");
+    expect(
+      screen.queryByRole("button", { name: "Move to another project" }),
+    ).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(twoProjects({ projectId: null }));
+    const second = renderApp("/incidents/i1");
+    await heading();
+    expect(
+      screen.queryByRole("button", { name: "Move to another project" }),
+    ).not.toBeInTheDocument();
+    second.unmount();
+
+    mockApi(twoProjects({}, "member"));
+    renderApp("/incidents/i1");
+    await screen.findByRole("button", { name: "Edit details" });
+    expect(
+      screen.queryByRole("button", { name: "Move to another project" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("writes a move on the timeline with the name of the new project", async () => {
+    mockApi({
+      ...twoProjects(),
+      "GET /api/v1/incidents/i1/events": () =>
+        json({
+          items: [
+            event({
+              id: "e7",
+              kind: "details_changed",
+              data: { fields: ["projectId"], fromProjectId: "p1", toProjectId: "p2" },
+            }),
+            event({
+              id: "e8",
+              kind: "details_changed",
+              data: { fields: ["projectId"], toProjectId: "p9" },
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/incidents/i1");
+    const timeline = await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(timeline).findByText("Moved to project Billing")).toBeInTheDocument();
+    expect(within(timeline).getByText("Moved to another project")).toBeInTheDocument();
   });
 });

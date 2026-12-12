@@ -25,6 +25,7 @@ import {
   Textarea,
 } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
+import { usePermissions } from "../../lib/permissions";
 import { Markdown } from "../../lib/markdown";
 import {
   eventSummary,
@@ -107,6 +108,13 @@ function Entry({
   onRedact?: () => void;
 }) {
   const sha = typeof e.data.sha256 === "string" ? e.data.sha256 : null;
+  const effectiveAt =
+    e.kind === "status_changed" && typeof e.data.effectiveAt === "string"
+      ? e.data.effectiveAt
+      : null;
+  // The body of a removal is the title, which the summary already shows.
+  const removedFollowup = e.kind === "followup_changed" && e.data.removed === true;
+  const projects = usePermissions().projects;
   const who = e.actorLabel || (e.actorUserId ? ctx.nameOf(e.actorUserId) : "Proreta");
   return (
     <li className="relative flex flex-col gap-1 py-2.5 pl-4">
@@ -116,7 +124,9 @@ function Entry({
           {formatDateTime(e.at)}
         </time>
         <span className="font-medium">{who}</span>
-        <span>{eventSummary(e, ctx.nameOf)}</span>
+        <span>
+          {eventSummary(e, ctx.nameOf, (id) => projects.find((p) => p.projectId === id)?.name)}
+        </span>
         {mergedIncident(e) && (
           <Link className="underline" to={`/incidents/${mergedIncident(e)?.id}`}>
             {mergedIncident(e)?.label}
@@ -130,12 +140,18 @@ function Entry({
           </Button>
         )}
       </div>
+      {effectiveAt && (
+        <p className="text-caption text-muted-foreground">
+          status effective <time dateTime={effectiveAt}>{formatDateTime(effectiveAt)}</time>
+        </p>
+      )}
       {e.redactedAt ? (
         <p className="text-caption text-muted-foreground">
           The text of this entry was removed on {formatDateTime(e.redactedAt)}.
         </p>
       ) : (
         e.body &&
+        !removedFollowup &&
         (e.audience === "public" ? (
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.body}</p>
         ) : (

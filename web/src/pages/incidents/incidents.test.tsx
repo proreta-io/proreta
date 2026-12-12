@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   base,
@@ -159,6 +159,39 @@ describe("incidents list", () => {
     expect(screen.queryByRole("button", { name: "Archive resolved" })).not.toBeInTheDocument();
   });
 
+  it("deletes the archived incidents after a confirmation, for owners and maintainers only", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([incident()]),
+      "POST /api/v1/incident-archive/purge": () => json({ deleted: 2 }),
+    });
+    renderApp("/incidents");
+    await screen.findByRole("row", { name: /Card payments/ });
+    expect(
+      screen.queryByRole("button", { name: "Delete archived incidents" }),
+    ).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("View"), "archive");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete archived incidents" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete the archived incidents?" });
+    expect(dialog).toHaveTextContent("cannot be undone");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete incidents" }));
+    expect(await screen.findByText("Deleted 2 incidents")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/incident-archive/purge"))[0]!.body).toEqual({});
+  });
+
+  it("offers a member no bulk delete", async () => {
+    mockApi({
+      ...listRoutes("member"),
+      "GET /api/v1/incidents": () => page([incident()]),
+    });
+    renderApp("/incidents");
+    await screen.findByRole("row", { name: /Card payments/ });
+    await userEvent.selectOptions(screen.getByLabelText("View"), "archive");
+    expect(
+      screen.queryByRole("button", { name: "Delete archived incidents" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("marks a merged incident in the archive", async () => {
     mockApi({
       ...listRoutes(),
@@ -250,6 +283,31 @@ describe("organization incidents", () => {
       title: "Database down",
       severity: "sev3",
       projectIds: ["p1"],
+    });
+  });
+});
+
+describe("backdated incidents", () => {
+  it("sends the start time only when it was filled in", async () => {
+    const mock = mockApi({
+      ...listRoutes(),
+      "GET /api/v1/incidents": () => page([]),
+      "POST /api/v1/projects/p1/incidents": () => json(incident({ id: "i9" }), 201),
+      "GET /api/v1/incidents/i9": () => json(incident({ id: "i9" })),
+      "GET /api/v1/incidents/i9/events": () => page([]),
+      "GET /api/v1/incidents/i9/followups": () => json({ items: [] }),
+    });
+    renderApp("/incidents");
+    await userEvent.click(await screen.findByRole("button", { name: "Open incident" }));
+    const dialog = screen.getByRole("form", { name: "Open an incident" });
+    await userEvent.type(within(dialog).getByLabelText("Title"), "Slow");
+    fireEvent.change(within(dialog).getByLabelText("Started at (optional)"), {
+      target: { value: "2026-12-03T08:15" },
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
+    await screen.findByRole("heading", { level: 1 });
+    expect((await sent(mock, "POST", "/api/v1/projects/p1/incidents"))[0]!.body).toMatchObject({
+      startedAt: new Date("2026-12-03T08:15").toISOString(),
     });
   });
 });

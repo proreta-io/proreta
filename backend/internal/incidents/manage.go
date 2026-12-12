@@ -646,6 +646,10 @@ type UpdateInput struct {
 	DetectedAt  *time.Time
 	AwareAt     *time.Time
 	Visibility  *string
+	// StartedAt and ResolvedAt correct the times of a manual or security incident after the fact
+	// (incident.manage); ResolvedAt only on a resolved one.
+	StartedAt  *time.Time
+	ResolvedAt *time.Time
 }
 
 // Update changes title, public title, severity, summary, detection and awareness times and
@@ -676,6 +680,39 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		if d.Visibility != cur.Visibility && !a.can(cur, "incident.manage") {
 			return authz.ErrProjectForbidden
 		}
+		started, resolved, ack, mitigated := cur.StartedAt, cur.ResolvedAt, cur.AcknowledgedAt, cur.MitigatedAt
+		if (in.StartedAt != nil && !in.StartedAt.Equal(cur.StartedAt)) || (in.ResolvedAt != nil && !sameTime(in.ResolvedAt, cur.ResolvedAt)) {
+			now := m.now()
+			switch {
+			case cur.Automatic():
+				verr.Add("startedAt", "an automatic incident follows its checks")
+			case !a.can(cur, "incident.manage"):
+				return authz.ErrProjectForbidden
+			case in.ResolvedAt != nil && cur.ResolvedAt == nil:
+				verr.Add("resolvedAt", "the incident is not resolved")
+			default:
+				if in.StartedAt != nil {
+					started = in.StartedAt.UTC()
+				}
+				if in.ResolvedAt != nil {
+					r := in.ResolvedAt.UTC()
+					resolved = &r
+				}
+				if started.After(now.Add(clockSkew)) {
+					verr.Add("startedAt", "must not be in the future")
+				}
+				if resolved != nil {
+					validateWhen(verr, "resolvedAt", *resolved, started, now)
+					ack, mitigated = capTime(ack, *resolved), capTime(mitigated, *resolved)
+				}
+				for _, t := range []*time.Time{ack, mitigated} {
+					if t != nil && t.Before(started) {
+						verr.Add("startedAt", "must not be after the first acknowledgement or mitigation")
+						break
+					}
+				}
+			}
+		}
 		if err := verr.Err(); err != nil {
 			return err
 		}
@@ -692,6 +729,13 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		}); err != nil {
 			return fmt.Errorf("incidents: update: %w", err)
 		}
+		timesChanged := !started.Equal(cur.StartedAt) || !sameTime(resolved, cur.ResolvedAt)
+		if timesChanged {
+			if err := q.UpdateIncidentTimes(ctx, incidentsdb.UpdateIncidentTimesParams{StartedAt: started, AcknowledgedAt: ack,
+				MitigatedAt: mitigated, ResolvedAt: resolved, TenantID: a.TenantID, ID: id}); err != nil {
+				return fmt.Errorf("incidents: times: %w", err)
+			}
+		}
 		changed := []string{}
 		for name, diff := range map[string]bool{"title": d.Title != cur.Title, "publicTitle": d.PublicTitle != cur.PublicTitle,
 			"summary": d.Summary != cur.Summary, "visibility": d.Visibility != cur.Visibility,
@@ -699,6 +743,12 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			if diff {
 				changed = append(changed, name)
 			}
+		}
+		if !started.Equal(cur.StartedAt) {
+			changed = append(changed, "startedAt")
+		}
+		if !sameTime(resolved, cur.ResolvedAt) {
+			changed = append(changed, "resolvedAt")
 		}
 		if d.Severity != cur.Severity {
 			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "severity_changed", Audience: AudienceInternal,

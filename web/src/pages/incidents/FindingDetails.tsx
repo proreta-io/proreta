@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { errorMeta } from "../../api/client";
 import {
   createFindingFollowup,
+  deleteFindingFollowup,
   getManagedIncident,
   getSecurityFinding,
   incidentKeys,
@@ -191,6 +192,8 @@ function Details() {
             list: () => listFindingFollowups(f.id),
             create: (body) => createFindingFollowup(f.id, body),
             update: (id, body) => updateFindingFollowup(f.id, id, body),
+            remove: (id) => deleteFindingFollowup(f.id, id),
+            canDelete: () => canManage,
             canUpdate: canManage,
             nameOf: people.nameOf,
             // Only somebody who may change findings can own a follow-up (the server refuses others).

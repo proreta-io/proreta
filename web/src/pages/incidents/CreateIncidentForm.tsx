@@ -30,7 +30,14 @@ const ORG = "__organization";
 
 type Errors = Partial<
   Record<
-    "title" | "publicTitle" | "severity" | "summary" | "monitorIds" | "awareAt" | "project",
+    | "title"
+    | "publicTitle"
+    | "severity"
+    | "summary"
+    | "monitorIds"
+    | "awareAt"
+    | "startedAt"
+    | "project",
     string
   >
 >;
@@ -86,6 +93,7 @@ export default function CreateIncidentForm({
   const [monitorIds, setMonitorIds] = useState<string[]>([]);
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [awareAt, setAwareAt] = useState(() => toLocalInput(new Date().toISOString()));
+  const [startedAt, setStartedAt] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [general, setGeneral] = useState<string>();
   const titleInput = useRef<HTMLInputElement>(null);
@@ -105,6 +113,7 @@ export default function CreateIncidentForm({
         severity,
         ...(publicTitle.trim() ? { publicTitle: publicTitle.trim() } : {}),
         ...(summary.trim() ? { summary: summary.trim() } : {}),
+        ...(fromLocalInput(startedAt) ? { startedAt: fromLocalInput(startedAt) } : {}),
         ...(monitorIds.length ? { monitorIds } : {}),
         ...(wholeOrg && projectIds.length ? { projectIds } : {}),
         ...(kind === "security" && fromLocalInput(awareAt)
@@ -124,7 +133,15 @@ export default function CreateIncidentForm({
           return acc;
         }, {});
         setErrors(map);
-        const known = ["title", "publicTitle", "severity", "summary", "monitorIds", "awareAt"];
+        const known = [
+          "title",
+          "publicTitle",
+          "severity",
+          "summary",
+          "monitorIds",
+          "awareAt",
+          "startedAt",
+        ];
         setGeneral(
           err.fieldErrors.some((f) => !known.includes(f.field.split(".")[0]!))
             ? incidentErrorMessage(err)
@@ -147,6 +164,7 @@ export default function CreateIncidentForm({
     if (summary.length > SUMMARY_MAX) found.summary = `Use ${SUMMARY_MAX} characters or fewer.`;
     if (kind === "security" && awareAt && !fromLocalInput(awareAt))
       found.awareAt = "Enter a date and time.";
+    if (startedAt && !fromLocalInput(startedAt)) found.startedAt = "Enter a date and time.";
     setErrors(found);
     setGeneral(undefined);
     if (Object.keys(found).length === 0) create.mutate();
@@ -264,6 +282,20 @@ export default function CreateIncidentForm({
         rows={10}
         max={SUMMARY_MAX}
       />
+      <Field
+        label="Started at (optional)"
+        hint="Leave empty for now. Set it to record an incident that began earlier."
+        error={errors.startedAt}
+      >
+        {(c) => (
+          <Input
+            {...c}
+            type="datetime-local"
+            value={startedAt}
+            onChange={(e) => setStartedAt(e.target.value)}
+          />
+        )}
+      </Field>
       {kind === "security" && (
         <Field
           label="Aware since"

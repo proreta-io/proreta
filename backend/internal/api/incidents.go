@@ -123,6 +123,18 @@ func (s *server) MergeIncident(ctx context.Context, req gen.MergeIncidentRequest
 	return gen.MergeIncident200JSONResponse(toManagedIncident(out, true)), nil
 }
 
+func (s *server) MoveIncident(ctx context.Context, req gen.MoveIncidentRequestObject) (gen.MoveIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.Move(ctx, a, req.IncidentId, incidents.MoveInput{ProjectID: req.Body.ProjectId, Version: req.Body.Version})
+	if err != nil {
+		return nil, err
+	}
+	return gen.MoveIncident200JSONResponse(toManagedIncident(out, true)), nil
+}
+
 func (s *server) UnarchiveIncident(ctx context.Context, req gen.UnarchiveIncidentRequestObject) (gen.UnarchiveIncidentResponseObject, error) {
 	a, err := s.incidentActor(ctx)
 	if err != nil {
@@ -145,6 +157,51 @@ func (s *server) ArchiveResolvedIncidents(ctx context.Context, req gen.ArchiveRe
 		return nil, err
 	}
 	return gen.ArchiveResolvedIncidents200JSONResponse{Archived: n}, nil
+}
+
+func (s *server) DeleteIncident(ctx context.Context, req gen.DeleteIncidentRequestObject) (gen.DeleteIncidentResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.Delete(ctx, a, req.IncidentId); err != nil {
+		return nil, err
+	}
+	return gen.DeleteIncident204Response{}, nil
+}
+
+func (s *server) DeleteArchivedIncidents(ctx context.Context, req gen.DeleteArchivedIncidentsRequestObject) (gen.DeleteArchivedIncidentsResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n, err := s.incidents.DeleteArchived(ctx, a, req.Body.ProjectId, req.Body.MonitorId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.DeleteArchivedIncidents200JSONResponse{Deleted: n}, nil
+}
+
+func (s *server) DeleteIncidentFollowup(ctx context.Context, req gen.DeleteIncidentFollowupRequestObject) (gen.DeleteIncidentFollowupResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.DeleteFollowup(ctx, a, req.IncidentId, req.FollowupId); err != nil {
+		return nil, err
+	}
+	return gen.DeleteIncidentFollowup204Response{}, nil
+}
+
+func (s *server) DeleteFindingFollowup(ctx context.Context, req gen.DeleteFindingFollowupRequestObject) (gen.DeleteFindingFollowupResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.incidents.DeleteFindingFollowup(ctx, a, req.FindingId, req.FollowupId); err != nil {
+		return nil, err
+	}
+	return gen.DeleteFindingFollowup204Response{}, nil
 }
 
 func (s *server) CreateIncident(ctx context.Context, req gen.CreateIncidentRequestObject) (gen.CreateIncidentResponseObject, error) {
@@ -210,7 +267,8 @@ func (s *server) UpdateIncident(ctx context.Context, req gen.UpdateIncidentReque
 		return nil, err
 	}
 	b := req.Body
-	in := incidents.UpdateInput{Version: b.Version, Title: b.Title, PublicTitle: b.PublicTitle, Summary: b.Summary, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt}
+	in := incidents.UpdateInput{Version: b.Version, Title: b.Title, PublicTitle: b.PublicTitle, Summary: b.Summary, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt,
+		StartedAt: b.StartedAt, ResolvedAt: b.ResolvedAt}
 	if b.Severity != nil {
 		v := string(*b.Severity)
 		in.Severity = &v
@@ -291,7 +349,7 @@ func (s *server) SetIncidentStatus(ctx context.Context, req gen.SetIncidentStatu
 		return nil, err
 	}
 	b := req.Body
-	in := incidents.StatusInput{Status: string(b.Status), Version: b.Version, Body: deref(b.Body), Audience: incidents.AudienceInternal}
+	in := incidents.StatusInput{Status: string(b.Status), Version: b.Version, Body: deref(b.Body), Audience: incidents.AudienceInternal, At: b.At}
 	if b.Audience != nil {
 		in.Audience = string(*b.Audience)
 	}

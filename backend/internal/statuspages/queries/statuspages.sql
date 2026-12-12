@@ -106,8 +106,9 @@ FROM (
 GROUP BY monitor_id, day;
 
 -- name: RecentIncidents :many
--- Automatic incidents of the given monitors: every open one, and per monitor the newest
--- resolved ones that ended after since (at most 2000 each, so one flapping monitor cannot push
+-- Automatic incidents of the given monitors: every open one (a merged one stays until its monitor
+-- recovers, the outage is still running), and per monitor the newest resolved ones, archived and
+-- merged ones left out, that ended after since (at most 2000 each, so one flapping monitor cannot push
 -- out the others), newest first. The heartbeat bars use all of them; the page lists fewer.
 SELECT id, monitor_id, started_at, resolved_at
 FROM (
@@ -116,6 +117,7 @@ FROM (
     FROM incidents AS i
     WHERE i.tenant_id = @tenant_id AND i.monitor_id = ANY(@monitor_ids::uuid[])
       AND i.resolved_at IS NOT NULL AND i.resolved_at >= @since
+      AND i.archived_at IS NULL AND i.merged_into_id IS NULL
 ) AS r
 WHERE r.n <= 2000
 UNION ALL

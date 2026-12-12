@@ -52,7 +52,7 @@ WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ArchiveResolvedIncidents :execrows
 -- Archives the resolved, unarchived incidents the actor may see and update, optionally of one
--- project or one monitor.
+-- project or one monitor. Automatic incidents only where the actor also manages incidents.
 UPDATE incidents AS u SET archived_at = now()
 WHERE u.tenant_id = @tenant_id AND u.status = 'resolved' AND u.archived_at IS NULL
   AND u.id IN (
@@ -64,7 +64,11 @@ WHERE u.tenant_id = @tenant_id AND u.status = 'resolved' AND u.archived_at IS NU
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
       AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid)
       AND (sqlc.narg(monitor_id)::uuid IS NULL OR i.monitor_id = sqlc.narg(monitor_id)::uuid)
+      AND (i.source IN ('manual', 'security') OR @manage_all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@manage_project_ids::uuid[]))
   );
+
+-- name: CountMergedChildren :one
+SELECT count(*) FROM incidents WHERE tenant_id = @tenant_id AND merged_into_id = @id;
 
 -- name: NextNumber :one
 -- Race-free per-project sequence: the counter row is locked until the transaction ends.
@@ -83,6 +87,24 @@ VALUES (@id, @tenant_id, @source, @status, @project_id, @number, @number_kind, @
 UPDATE incidents
 SET title = @title, public_title = @public_title, severity = @severity, summary = @summary,
     detected_at = @detected_at, aware_at = @aware_at, visibility = @visibility
+WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: CountIncidentFindings :one
+SELECT count(*)::int FROM security_findings WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
+
+-- name: MoveIncident :exec
+UPDATE incidents SET project_id = @project_id, number = @number
+WHERE tenant_id = @tenant_id AND id = @id AND project_id IS NOT NULL;
+
+-- name: DeleteIncident :one
+-- Deletes a resolved incident with its dependants (see the function); -1 when not resolved, 0 when gone.
+SELECT incident_delete(@incident_id::uuid)::int AS deleted;
+
+-- name: UpdateIncidentTimes :exec
+-- Corrects the milestones of a manual or security incident; the caller validated their order.
+UPDATE incidents
+SET started_at = @started_at, acknowledged_at = sqlc.narg(acknowledged_at)::timestamptz,
+    mitigated_at = sqlc.narg(mitigated_at)::timestamptz, resolved_at = sqlc.narg(resolved_at)::timestamptz
 WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: UpdateIncidentStatus :exec
@@ -315,6 +337,9 @@ VALUES (@id, @tenant_id, @incident_id, @title, @owner_user_id, @due_on, @externa
 -- name: GetFollowup :one
 SELECT id, incident_id, title, owner_user_id, status, due_on, external_url, notes, created_by, created_at, updated_at, completed_at, finding_id
 FROM incident_followups WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: DeleteFollowup :exec
+DELETE FROM incident_followups WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: UpdateFollowup :exec
 UPDATE incident_followups

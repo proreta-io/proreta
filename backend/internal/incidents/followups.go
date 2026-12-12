@@ -199,6 +199,56 @@ func (m *Manager) UpdateFollowup(ctx context.Context, a Actor, incidentID, id uu
 	return out, err
 }
 
+// DeleteFollowup removes an action item. Whoever added it may, and so may anyone with
+// incident.manage; the timeline keeps a "followup_changed" entry that says it was removed.
+func (m *Manager) DeleteFollowup(ctx context.Context, a Actor, incidentID, id uuid.UUID) error {
+	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		cur, err := m.loadFor(ctx, q, a, incidentID, "incident.update")
+		if err != nil {
+			return err
+		}
+		f, err := getFollowup(ctx, q, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if f.IncidentID == nil || *f.IncidentID != incidentID {
+			return ErrNotFound
+		}
+		if !isUser(f.CreatedBy, a.UserID) && !a.can(cur, "incident.manage") {
+			return authz.ErrProjectForbidden
+		}
+		if err := q.DeleteFollowup(ctx, incidentsdb.DeleteFollowupParams{TenantID: a.TenantID, ID: id}); err != nil {
+			return fmt.Errorf("incidents: delete follow-up: %w", err)
+		}
+		data := map[string]any{"followupId": id.String(), "removed": true, "status": f.Status}
+		if _, err := m.appendEvent(ctx, q, a, incidentID, eventInput{Kind: "followup_changed", Audience: AudienceInternal, Body: f.Title, Data: data}); err != nil {
+			return err
+		}
+		return m.audit(ctx, tx, a, "incident.followup_removed", "incident", incidentID, data)
+	})
+}
+
+// DeleteFindingFollowup removes an action item of a finding (security.manage).
+func (m *Manager) DeleteFindingFollowup(ctx context.Context, a Actor, findingID, id uuid.UUID) error {
+	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		if _, err := m.manageableFinding(ctx, q, a, findingID); err != nil {
+			return err
+		}
+		f, err := getFollowup(ctx, q, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if f.FindingID == nil || *f.FindingID != findingID {
+			return ErrNotFound
+		}
+		if err := q.DeleteFollowup(ctx, incidentsdb.DeleteFollowupParams{TenantID: a.TenantID, ID: id}); err != nil {
+			return fmt.Errorf("incidents: delete follow-up: %w", err)
+		}
+		return m.audit(ctx, tx, a, "security.finding_followup_removed", "security_finding", findingID,
+			map[string]any{"followupId": id.String(), "status": f.Status})
+	})
+}
+
 // ListFollowups returns the action items of an incident, oldest first.
 func (m *Manager) ListFollowups(ctx context.Context, a Actor, incidentID uuid.UUID) ([]Followup, error) {
 	var out []Followup

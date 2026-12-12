@@ -5569,6 +5569,37 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteIncident
+      x-experimental: true
+      summary: Delete a resolved incident for good
+      description: |
+        Needs `incident.delete`, held by organization owners and maintainers only (a project role
+        never has it). Only a resolved incident can be deleted (409
+        `urn:proreta:problem:invalid-transition` otherwise). The timeline, follow-ups, postmortem,
+        deadlines, approvals, links and queued notifications go with it, and so do the incidents
+        merged into it; security findings that pointed at it stay, unlinked. The deletion is
+        recorded in the audit log (`incident.deleted`) and cannot be undone; an API token cannot delete. An automatic incident
+        also leaves the history and the uptime bars of the monitor's status pages.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/events:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -5787,6 +5818,56 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incidents/{incidentId}/move:
+    parameters:
+      - $ref: "#/components/parameters/IncidentId"
+    post:
+      operationId: moveIncident
+      x-experimental: true
+      summary: Move an incident to another project
+      description: |
+        Moves a manual or security incident of a project into another project of the organization
+        (`incident.manage` in both; 409 `urn:proreta:problem:incident-conflict` when `version` is
+        stale, 409 `urn:proreta:problem:incident-automatic` for an automatic incident). The incident
+        gets the next number of the new project. Monitors that are not in the new project are
+        unlinked and the status pages of the old project are left (organization pages stay); both
+        are named in the timeline entry. 422 on `projectId` when the project is unknown, is the
+        current one, the incident is an organization incident or a security finding is still linked
+        to it, and on `commanderUserId` or `followupOwnerUserId` when that person may not work in
+        the new project (change them first). An API token cannot move incidents.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentMove"
+      responses:
+        "200":
+          description: The incident in its new project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedIncident"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/merge:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -5837,6 +5918,61 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/incident-archive/purge:
+    post:
+      operationId: deleteArchivedIncidents
+      x-experimental: true
+      summary: Delete the archived incidents of a project or monitor for good
+      description: |
+        Needs `incident.delete` (organization owners and maintainers). Deletes the archived
+        incidents the caller may see, of one project (`projectId`; 404 when the caller may not see
+        it) and/or one monitor (`monitorId`), or of every project, about 1000 deleted per call: repeat
+        while `deleted` is not 0. Incidents merged into a deleted one go with it and count too.
+        Like `deleteIncident` it cannot be undone and is recorded in the audit log
+        (`incident.deleted_bulk`). Use it after `archiveResolvedIncidents` to clear the history of a
+        flapping monitor.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                monitorId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: How many incidents were deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/archive:
     parameters:
       - $ref: "#/components/parameters/IncidentId"
@@ -5845,9 +5981,11 @@ paths:
       x-experimental: true
       summary: Move a resolved incident to the archive
       description: |
-        Needs `incident.update`. Only a resolved incident can be archived (409
+        Needs `incident.update`, and `incident.manage` to archive an automatic incident. Only a resolved incident can be archived (409
         `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
-        nothing. The archive only hides the incident from the default list.
+        nothing. The archive hides the incident from the default list and, for an automatic incident,
+        from status pages (their incident history, and the bars and percentage of a heartbeat
+        component); an HTTP monitor's percentage follows its checks and does not change.
       tags: [incidents]
       security:
         - cookieAuth: []
@@ -5905,7 +6043,9 @@ paths:
       description: |
         Archives every resolved incident the caller may see and update (`incident.update`), of
         one project (`projectId`; 404 when the caller may not update incidents there) and/or one
-        monitor (`monitorId`), or of every project the caller may update. Use it to clear the
+        monitor (`monitorId`), or of every project the caller may update. Automatic incidents
+        (opened by checks) are archived only where the caller also holds `incident.manage`,
+        because archiving takes them out of the figures of a status page. Use it to clear the
         history of a flapping monitor.
       tags: [incidents]
       security:
@@ -6295,8 +6435,8 @@ paths:
       summary: Add a follow-up
       description: |
         Adds a follow-up action (`incident.update`), at most 100 per incident (409
-        `urn:proreta:problem:incident-limit`). Follow-ups are never deleted: a dropped one is
-        `not_doing`. `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
+        `urn:proreta:problem:incident-limit`). A dropped one is `not_doing`, and one added by
+        mistake can be deleted (`deleteIncidentFollowup`). `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
         incident's project.
       tags: [incidents]
       security:
@@ -6373,6 +6513,31 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteIncidentFollowup
+      x-experimental: true
+      summary: Delete a follow-up
+      description: |
+        Needs `incident.update`, and the caller must have added the follow-up or hold
+        `incident.manage` (403 otherwise). The timeline records that it was removed and the audit
+        log keeps the entry (`incident.followup_removed`); an API token cannot delete.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/postmortem:
@@ -7327,6 +7492,30 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteFindingFollowup
+      x-experimental: true
+      summary: Delete a follow-up of a finding
+      description: |
+        Needs `security.manage`. The audit log keeps the entry (`security.finding_followup_removed`);
+        an API token cannot delete.
+      tags: [incidents]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/security-findings/{findingId}:
@@ -11163,6 +11352,19 @@ components:
         intoId:
           type: string
           format: uuid
+    IncidentMove:
+      type: object
+      additionalProperties: false
+      required: [projectId, version]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+          description: The project the incident moves to
+        version:
+          type: integer
+          minimum: 1
+          description: The `version` of the incident the change is based on
     ManagedIncident:
       type: object
       additionalProperties: false
@@ -11442,6 +11644,19 @@ components:
         awareAt:
           type: string
           format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          description: |
+            Corrects when a manual or security incident started (`incident.manage`; 422 for an
+            automatic incident, in the future, or after a recorded acknowledgement or mitigation).
+        resolvedAt:
+          type: string
+          format: date-time
+          description: |
+            Corrects when a resolved manual or security incident ended (`incident.manage`; 422 when
+            the incident is not resolved, in the future or before `startedAt`). Later milestones are
+            pulled back to it.
         visibility:
           $ref: "#/components/schemas/IncidentVisibility"
     IncidentEvent:
@@ -11542,6 +11757,14 @@ components:
           description: Text written to the timeline with the change
         audience:
           $ref: "#/components/schemas/IncidentAudience"
+        at:
+          type: string
+          format: date-time
+          description: |
+            When the change really happened, for recording it afterwards; now when omitted. It sets
+            `acknowledgedAt`, `mitigatedAt` and `resolvedAt`, must not be in the future or before
+            `startedAt` (422), and the timeline entry still shows the time it was written, with this
+            time as `data.effectiveAt`.
     IncidentCommander:
       type: object
       additionalProperties: false

@@ -50,6 +50,29 @@ func statusTimes(to string, ack, mitigated *time.Time, now time.Time) (*time.Tim
 	return ack, mitigated
 }
 
+// capTime returns t, or at when t is later: a change recorded for a past moment must not leave a
+// later milestone behind it.
+func capTime(t *time.Time, at time.Time) *time.Time {
+	if t != nil && t.After(at) {
+		return &at
+	}
+	return t
+}
+
+// clockSkew is how far ahead of the server clock a given time may be.
+const clockSkew = time.Minute
+
+// validateWhen checks a time a person gives for something that already happened: not in the
+// future and not before the incident started.
+func validateWhen(verr *validation.Error, field string, at, started, now time.Time) {
+	switch {
+	case at.After(now.Add(clockSkew)):
+		verr.Add(field, "must not be in the future")
+	case at.Before(started):
+		verr.Add(field, "must not be before the incident started")
+	}
+}
+
 var severities = []string{"sev1", "sev2", "sev3", "sev4"}
 
 // details are the free fields of an incident.

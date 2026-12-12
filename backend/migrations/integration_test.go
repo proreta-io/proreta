@@ -196,6 +196,7 @@ var definerAllowList = map[string][]string{
 	// Incident timeline: the api redacts an entry of its own tenant; the erasure runs only as the
 	// trigger of a user's deletion.
 	"incident_event_redact":      {"proreta_api"},
+	"incident_delete":            {"proreta_api"},
 	"incident_events_erase_user": {},
 	// Public fields of published manual incidents for the status page snapshot (api and jobs).
 	"status_page_incidents":        {"proreta_api", "proreta_worker"},

@@ -1117,6 +1117,15 @@ export const mergeIncident = (incidentId: string, intoId: string) =>
     }),
   );
 
+/** Moves a manual or security incident to another project of the organization. */
+export const moveIncident = (incidentId: string, projectId: string, version: number) =>
+  unwrap(
+    client.POST("/api/v1/incidents/{incidentId}/move", {
+      ...incidentPath(incidentId),
+      body: { projectId, version },
+    }),
+  );
+
 /** Moves a resolved incident to the archive, or back. */
 export const setIncidentArchived = (incidentId: string, archived: boolean) =>
   unwrap(
@@ -1128,6 +1137,14 @@ export const setIncidentArchived = (incidentId: string, archived: boolean) =>
 /** Archives the resolved incidents of a project or of every project the user may update. */
 export const archiveResolvedIncidents = (body: { projectId?: string; monitorId?: string }) =>
   unwrap(client.POST("/api/v1/incident-archive", { body }));
+
+/** Deletes the archived incidents of a project or monitor for good (at most 1000 per call). */
+export const deleteArchivedIncidents = (body: { projectId?: string; monitorId?: string }) =>
+  unwrap(client.POST("/api/v1/incident-archive/purge", { body }));
+
+/** Deletes a resolved incident for good, with its timeline, follow-ups and postmortem. */
+export const deleteIncident = (incidentId: string) =>
+  unwrap(client.DELETE("/api/v1/incidents/{incidentId}", incidentPath(incidentId)));
 
 export const getManagedIncident = (incidentId: string) =>
   unwrap(client.GET("/api/v1/incidents/{incidentId}", incidentPath(incidentId)));
@@ -1249,6 +1266,13 @@ export const updateIncidentFollowup = (
     }),
   );
 
+export const deleteIncidentFollowup = (incidentId: string, followupId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/incidents/{incidentId}/followups/{followupId}", {
+      params: { path: { incidentId, followupId } },
+    }),
+  );
+
 export const listFindingFollowups = (findingId: string) =>
   unwrap(
     client.GET("/api/v1/security-findings/{findingId}/followups", {
@@ -1273,6 +1297,13 @@ export const updateFindingFollowup = (
     client.PATCH("/api/v1/security-findings/{findingId}/followups/{followupId}", {
       params: { path: { findingId, followupId } },
       body,
+    }),
+  );
+
+export const deleteFindingFollowup = (findingId: string, followupId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/security-findings/{findingId}/followups/{followupId}", {
+      params: { path: { findingId, followupId } },
     }),
   );
 

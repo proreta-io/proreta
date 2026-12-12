@@ -44,6 +44,7 @@ Permissions of the `organization` level are held only through an organization ro
 | `organization.statuspages.read` | organization | Read the organization-level status pages | yes | yes | yes | yes |
 | `organization.statuspages.manage` | organization | Configure, protect and publish organization-level status pages | yes | yes | | |
 | `specula.read` | project | List the Specula executors the project may use | yes | yes | yes | yes |
+| `incident.delete` | organization | Delete resolved incidents for good, with their timeline and follow-ups | yes | yes | | |
 | `incident.settings` | organization | Set the postmortem template of the organization | yes | yes | | |
 | `specula.manage` | organization | Register, rename, share and revoke Specula executors | yes | yes | | |
 
@@ -141,6 +142,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `PingHeartbeat` | `GET /api/v1/heartbeat/{token}` | `public` |
 | `PingHeartbeatPost` | `POST /api/v1/heartbeat/{token}` | `public` |
 | `ArchiveResolvedIncidents` | `POST /api/v1/incident-archive` | `incident.update` |
+| `DeleteArchivedIncidents` | `POST /api/v1/incident-archive/purge` | `incident.delete` |
 | `ListIncidentPeople` | `GET /api/v1/incident-people` | `incident.read` |
 | `GetIncidentReopenWindow` | `GET /api/v1/incident-reopen-window` | `incident.read` |
 | `SetIncidentReopenWindow` | `PUT /api/v1/incident-reopen-window` | `incident.settings` |
@@ -149,6 +151,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `SetIncidentTemplate` | `PUT /api/v1/incident-template` | `incident.settings` |
 | `ListIncidents` | `GET /api/v1/incidents` | `incident.read` |
 | `CreateOrganizationIncident` | `POST /api/v1/incidents` | `incident.create` |
+| `DeleteIncident` | `DELETE /api/v1/incidents/{incidentId}` | `incident.delete` |
 | `GetIncident` | `GET /api/v1/incidents/{incidentId}` | `incident.read` |
 | `UpdateIncident` | `PATCH /api/v1/incidents/{incidentId}` | `incident.update` |
 | `ListIncidentAccess` | `GET /api/v1/incidents/{incidentId}/access` | `incident.manage` |
@@ -168,10 +171,12 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `RedactIncidentEvent` | `POST /api/v1/incidents/{incidentId}/events/{eventId}/redact` | `incident.manage` |
 | `ListIncidentFollowups` | `GET /api/v1/incidents/{incidentId}/followups` | `incident.read` |
 | `CreateIncidentFollowup` | `POST /api/v1/incidents/{incidentId}/followups` | `incident.update` |
+| `DeleteIncidentFollowup` | `DELETE /api/v1/incidents/{incidentId}/followups/{followupId}` | `incident.update` |
 | `UpdateIncidentFollowup` | `PATCH /api/v1/incidents/{incidentId}/followups/{followupId}` | `incident.update` |
 | `MergeIncident` | `POST /api/v1/incidents/{incidentId}/merge` | `incident.manage` |
 | `UnlinkIncidentMonitor` | `DELETE /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
 | `LinkIncidentMonitor` | `PUT /api/v1/incidents/{incidentId}/monitors/{monitorId}` | `incident.update` |
+| `MoveIncident` | `POST /api/v1/incidents/{incidentId}/move` | `incident.manage` |
 | `GetPostmortem` | `GET /api/v1/incidents/{incidentId}/postmortem` | `postmortem.read` |
 | `PutPostmortem` | `PUT /api/v1/incidents/{incidentId}/postmortem` | `postmortem.write` |
 | `SetPostmortemStatus` | `POST /api/v1/incidents/{incidentId}/postmortem/status` | `postmortem.write` |
@@ -229,6 +234,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `UpdateSecurityFinding` | `PATCH /api/v1/security-findings/{findingId}` | `security.manage` |
 | `ListFindingFollowups` | `GET /api/v1/security-findings/{findingId}/followups` | `incident.read` |
 | `CreateFindingFollowup` | `POST /api/v1/security-findings/{findingId}/followups` | `security.manage` |
+| `DeleteFindingFollowup` | `DELETE /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
 | `UpdateFindingFollowup` | `PATCH /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
 | `ListSpecula` | `GET /api/v1/specula` | `specula.read` |
 | `CreateSpecula` | `POST /api/v1/specula` | `specula.manage` |

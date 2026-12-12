@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   createIncidentFollowup,
+  deleteIncidentFollowup,
   incidentKeys,
   listIncidentFollowups,
   updateIncidentFollowup,
@@ -13,7 +14,17 @@ import {
   type IncidentFollowupUpdate,
 } from "../../api/endpoints";
 import { useToast } from "../../components/Toasts";
-import { Button, EmptyNote, ErrorState, Field, Input, Loading, Select } from "../../components/ui";
+import {
+  Button,
+  ConfirmDialog,
+  EmptyNote,
+  ErrorState,
+  Field,
+  Input,
+  Loading,
+  Select,
+} from "../../components/ui";
+import { useAuth } from "../../auth/AuthProvider";
 import {
   FOLLOWUP_STATUS_LABELS,
   incidentErrorMessage,
@@ -60,15 +71,19 @@ export interface FollowupScope {
   list: () => Promise<IncidentFollowupList>;
   create: (body: IncidentFollowupCreate) => Promise<IncidentFollowup>;
   update: (id: string, body: IncidentFollowupUpdate) => Promise<IncidentFollowup>;
+  remove: (id: string) => Promise<void>;
+  /** Whether the person may delete this follow-up (the server decides in the end). */
+  canDelete: (followup: IncidentFollowup) => boolean;
   canUpdate: boolean;
   nameOf: (userId: string | null | undefined) => string;
   people: { userId: string; name: string }[];
   fail: (err: unknown, what: string) => void;
 }
 
-/** Follow-up actions of an incident: never deleted, a dropped one is "not doing". */
+/** Follow-up actions of an incident. */
 export default function IncidentFollowups({ ctx }: { ctx: IncidentContext }) {
   const i = ctx.incident.id;
+  const userId = useAuth().session?.user.id;
   return (
     <FollowupsPanel
       scope={{
@@ -77,6 +92,9 @@ export default function IncidentFollowups({ ctx }: { ctx: IncidentContext }) {
         list: () => listIncidentFollowups(i),
         create: (body) => createIncidentFollowup(i, body),
         update: (id, body) => updateIncidentFollowup(i, id, body),
+        remove: (id) => deleteIncidentFollowup(i, id),
+        // Whoever added it, or a manager of the incident.
+        canDelete: (f) => ctx.canManage || (!!userId && f.createdBy === userId),
         ...ctx,
       }}
     />
@@ -159,6 +177,20 @@ function FollowupRow({
     },
     onError: (err) => scope.fail(err, "Could not change the follow-up."),
   });
+  const [confirming, setConfirming] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => scope.remove(f.id),
+    onSuccess: () => {
+      setConfirming(false);
+      void queryClient.invalidateQueries({ queryKey: scope.key });
+      if (scope.alsoRefresh) void queryClient.invalidateQueries({ queryKey: scope.alsoRefresh });
+      toast(`“${f.title}” deleted`);
+    },
+    onError: (err) => {
+      setConfirming(false);
+      scope.fail(err, "Could not delete the follow-up.");
+    },
+  });
   const href = f.externalUrl ? safeHref(f.externalUrl) : null;
   const done = f.status !== "outstanding";
   return (
@@ -216,7 +248,28 @@ function FollowupRow({
         ) : (
           <span className="text-caption">{FOLLOWUP_STATUS_LABELS[f.status]}</span>
         )}
+        {scope.canDelete(f) && (
+          <Button
+            variant="ghost-destructive"
+            size="small"
+            aria-label={`Delete ${f.title}`}
+            onClick={() => setConfirming(true)}
+          >
+            Delete
+          </Button>
+        )}
       </div>
+      {confirming && (
+        <ConfirmDialog
+          title="Delete this follow-up?"
+          confirmLabel="Delete"
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setConfirming(false)}
+        >
+          <p>“{f.title}” is removed for good. It cannot be undone.</p>
+        </ConfirmDialog>
+      )}
     </li>
   );
 }

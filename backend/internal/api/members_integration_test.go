@@ -170,9 +170,12 @@ var roleCalls = map[string]struct {
 	"archiveIncident":            {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/archive", ``},
 	"unarchiveIncident":          {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/archive", ``},
 	"archiveResolvedIncidents":   {authz.Member, http.MethodPost, "/api/v1/incident-archive", `{}`},
+	"deleteIncident":             {authz.Maintainer, http.MethodDelete, "/api/v1/incidents/{id}", ``},
+	"deleteArchivedIncidents":    {authz.Maintainer, http.MethodPost, "/api/v1/incident-archive/purge", `{}`},
 	"linkIncidentMonitor":        {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/monitors/{domainId}", ""},
 	"unlinkIncidentMonitor":      {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/monitors/{domainId}", ""},
 	"requestIncidentApproval":    {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/approvals", `{"kind":"incident"}`},
+	"moveIncident":               {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/move", `{"projectId":"01920000-0000-7000-8000-0000000000ff","version":1}`},
 	"mergeIncident":              {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/merge", `{"intoId":"01920000-0000-7000-8000-0000000000ff"}`},
 	"decideIncidentApproval":     {authz.Maintainer, http.MethodPost, "/api/v1/incidents/{id}/approvals/{domainId}/decision", `{"decision":"approved"}`},
 	"getIncidentTemplate":        {authz.Viewer, http.MethodGet, "/api/v1/incident-template", ""},
@@ -190,6 +193,7 @@ var roleCalls = map[string]struct {
 	"listIncidentFollowups":      {authz.Viewer, http.MethodGet, "/api/v1/incidents/{id}/followups", ""},
 	"createIncidentFollowup":     {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/followups", `{"title":"x"}`},
 	"updateIncidentFollowup":     {authz.Member, http.MethodPatch, "/api/v1/incidents/{id}/followups/{domainId}", `{"title":"x"}`},
+	"deleteIncidentFollowup":     {authz.Member, http.MethodDelete, "/api/v1/incidents/{id}/followups/{domainId}", ``},
 	"getPostmortem":              {authz.Viewer, http.MethodGet, "/api/v1/incidents/{id}/postmortem", ""},
 	"putPostmortem":              {authz.Member, http.MethodPut, "/api/v1/incidents/{id}/postmortem", `{"bodyMd":"x"}`},
 	"setPostmortemStatus":        {authz.Member, http.MethodPost, "/api/v1/incidents/{id}/postmortem/status", `{"status":"in_review","version":1}`},
@@ -210,6 +214,7 @@ var roleCalls = map[string]struct {
 	"listFindingFollowups":       {authz.Viewer, http.MethodGet, "/api/v1/security-findings/{id}/followups", ""},
 	"createFindingFollowup":      {authz.Maintainer, http.MethodPost, "/api/v1/security-findings/{id}/followups", `{"title":"x"}`},
 	"updateFindingFollowup":      {authz.Maintainer, http.MethodPatch, "/api/v1/security-findings/{id}/followups/{domainId}", `{"title":"x"}`},
+	"deleteFindingFollowup":      {authz.Maintainer, http.MethodDelete, "/api/v1/security-findings/{id}/followups/{domainId}", ``},
 	// Sign-in methods and domains. The owner's domain claim ends in 403
 	// domain-not-verified (no Google identity), which is not a role refusal.
 	"listIdentities":   {authz.Viewer, http.MethodGet, "/api/v1/auth/identities", ""},
@@ -257,7 +262,7 @@ func TestIntegrationRoleMatrix(t *testing.T) {
 	// createInvitation is here because the request of the matrix is an organization invitation; a
 	// project invitation follows the project role (see TestIntegrationProjectInvitationPermissions).
 	orgScoped := map[string]bool{}
-	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "setPostmortemTemplate", "setIncidentTemplate", "setIncidentReopenWindow", "setFindingTemplate", "createOrganizationIncident", "removeMember", "createInvitation",
+	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "setPostmortemTemplate", "setIncidentTemplate", "setIncidentReopenWindow", "setFindingTemplate", "deleteIncident", "deleteArchivedIncidents", "createOrganizationIncident", "removeMember", "createInvitation",
 		"getUsage", "createProject", "deleteOrganization", "createSpecula", "updateSpecula", "revokeSpecula", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
 		// The request of the matrix names no project, which makes the page organization-level.
 		"createStatusPage"} {

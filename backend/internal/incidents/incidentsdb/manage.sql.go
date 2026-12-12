@@ -41,23 +41,26 @@ WHERE u.tenant_id = $1 AND u.status = 'resolved' AND u.archived_at IS NULL
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
       AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid)
       AND ($9::uuid IS NULL OR i.monitor_id = $9::uuid)
+      AND (i.source IN ('manual', 'security') OR $10::boolean OR COALESCE(i.project_id, m.project_id) = ANY($11::uuid[]))
   )
 `
 
 type ArchiveResolvedIncidentsParams struct {
-	TenantID     uuid.UUID
-	AllProjects  bool
-	ProjectIds   []uuid.UUID
-	OrgIncidents bool
-	OrgSecurity  bool
-	OrgOwner     bool
-	UserID       uuid.UUID
-	ProjectID    *uuid.UUID
-	MonitorID    *uuid.UUID
+	TenantID          uuid.UUID
+	AllProjects       bool
+	ProjectIds        []uuid.UUID
+	OrgIncidents      bool
+	OrgSecurity       bool
+	OrgOwner          bool
+	UserID            uuid.UUID
+	ProjectID         *uuid.UUID
+	MonitorID         *uuid.UUID
+	ManageAllProjects bool
+	ManageProjectIds  []uuid.UUID
 }
 
 // Archives the resolved, unarchived incidents the actor may see and update, optionally of one
-// project or one monitor.
+// project or one monitor. Automatic incidents only where the actor also manages incidents.
 func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResolvedIncidentsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, archiveResolvedIncidents,
 		arg.TenantID,
@@ -69,6 +72,8 @@ func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResol
 		arg.UserID,
 		arg.ProjectID,
 		arg.MonitorID,
+		arg.ManageAllProjects,
+		arg.ManageProjectIds,
 	)
 	if err != nil {
 		return 0, err
@@ -180,6 +185,22 @@ func (q *Queries) CountFollowups(ctx context.Context, arg CountFollowupsParams) 
 	return column_1, err
 }
 
+const countIncidentFindings = `-- name: CountIncidentFindings :one
+SELECT count(*)::int FROM security_findings WHERE tenant_id = $1 AND incident_id = $2
+`
+
+type CountIncidentFindingsParams struct {
+	TenantID   uuid.UUID
+	IncidentID *uuid.UUID
+}
+
+func (q *Queries) CountIncidentFindings(ctx context.Context, arg CountIncidentFindingsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countIncidentFindings, arg.TenantID, arg.IncidentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countIncidentPages = `-- name: CountIncidentPages :one
 SELECT count(*)::int FROM incident_status_pages AS s
 JOIN status_pages AS p ON p.tenant_id = s.tenant_id AND p.id = s.status_page_id AND p.deleted_at IS NULL
@@ -196,6 +217,48 @@ func (q *Queries) CountIncidentPages(ctx context.Context, arg CountIncidentPages
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countMergedChildren = `-- name: CountMergedChildren :one
+SELECT count(*) FROM incidents WHERE tenant_id = $1 AND merged_into_id = $2
+`
+
+type CountMergedChildrenParams struct {
+	TenantID uuid.UUID
+	ID       *uuid.UUID
+}
+
+func (q *Queries) CountMergedChildren(ctx context.Context, arg CountMergedChildrenParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countMergedChildren, arg.TenantID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteFollowup = `-- name: DeleteFollowup :exec
+DELETE FROM incident_followups WHERE tenant_id = $1 AND id = $2
+`
+
+type DeleteFollowupParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) DeleteFollowup(ctx context.Context, arg DeleteFollowupParams) error {
+	_, err := q.db.Exec(ctx, deleteFollowup, arg.TenantID, arg.ID)
+	return err
+}
+
+const deleteIncident = `-- name: DeleteIncident :one
+SELECT incident_delete($1::uuid)::int AS deleted
+`
+
+// Deletes a resolved incident with its dependants (see the function); -1 when not resolved, 0 when gone.
+func (q *Queries) DeleteIncident(ctx context.Context, incidentID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, deleteIncident, incidentID)
+	var deleted int32
+	err := row.Scan(&deleted)
+	return deleted, err
 }
 
 const deleteTags = `-- name: DeleteTags :exec
@@ -2053,6 +2116,28 @@ func (q *Queries) MonitorProject(ctx context.Context, arg MonitorProjectParams) 
 	return project_id, err
 }
 
+const moveIncident = `-- name: MoveIncident :exec
+UPDATE incidents SET project_id = $1, number = $2
+WHERE tenant_id = $3 AND id = $4 AND project_id IS NOT NULL
+`
+
+type MoveIncidentParams struct {
+	ProjectID *uuid.UUID
+	Number    *int32
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) MoveIncident(ctx context.Context, arg MoveIncidentParams) error {
+	_, err := q.db.Exec(ctx, moveIncident,
+		arg.ProjectID,
+		arg.Number,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
+}
+
 const nextNumber = `-- name: NextNumber :one
 INSERT INTO incident_counters (tenant_id, project_id, kind, last_number)
 VALUES ($1, $2, $3, 1)
@@ -2415,6 +2500,35 @@ func (q *Queries) UpdateIncidentStatus(ctx context.Context, arg UpdateIncidentSt
 		arg.MitigatedAt,
 		arg.ResolvedAt,
 		arg.ResolveReason,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
+}
+
+const updateIncidentTimes = `-- name: UpdateIncidentTimes :exec
+UPDATE incidents
+SET started_at = $1, acknowledged_at = $2::timestamptz,
+    mitigated_at = $3::timestamptz, resolved_at = $4::timestamptz
+WHERE tenant_id = $5 AND id = $6
+`
+
+type UpdateIncidentTimesParams struct {
+	StartedAt      time.Time
+	AcknowledgedAt *time.Time
+	MitigatedAt    *time.Time
+	ResolvedAt     *time.Time
+	TenantID       uuid.UUID
+	ID             uuid.UUID
+}
+
+// Corrects the milestones of a manual or security incident; the caller validated their order.
+func (q *Queries) UpdateIncidentTimes(ctx context.Context, arg UpdateIncidentTimesParams) error {
+	_, err := q.db.Exec(ctx, updateIncidentTimes,
+		arg.StartedAt,
+		arg.AcknowledgedAt,
+		arg.MitigatedAt,
+		arg.ResolvedAt,
 		arg.TenantID,
 		arg.ID,
 	)
