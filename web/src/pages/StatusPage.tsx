@@ -901,8 +901,8 @@ function Access({ page }: { page: Page }) {
         Access
       </h2>
       <Checkbox
-        label="Only people signed in to Proreta"
-        description={`Visitors who are not signed in are sent to the sign-in and back. Only people of ${scope} can open the page. It has no badge, JSON or RSS feed and cannot use a custom domain. Applies within about a minute.`}
+        label={`Only people of ${scope}`}
+        description={`Visitors who are not signed in are sent to the sign-in and back. Signing in is not enough: only people with a role in ${scope} can open the page. It has no badge, JSON or RSS feed and cannot use a custom domain. Applies within about a minute.`}
         checked={page.membersOnly}
         disabled={change.isPending}
         error={error}
