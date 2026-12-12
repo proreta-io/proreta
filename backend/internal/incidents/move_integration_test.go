@@ -65,3 +65,23 @@ func TestIntegrationMoveIncident(t *testing.T) {
 	_, err = f.m.Move(f.ctx, f.actor(f.owner), auto, incidents.MoveInput{ProjectID: web, Version: 1})
 	mustErr(t, err, incidents.ErrAutomatic)
 }
+
+// A merge cannot be undone and the other half stays where it is, so neither side of one moves.
+func TestIntegrationMoveRefusedAfterMerge(t *testing.T) {
+	f := newMgr(t, "incmovemerged")
+	web := uuid.New()
+	f.exec(`INSERT INTO projects (id, tenant_id, name, slug) VALUES ($1, $2, 'Web', 'web')`, web, tenantA)
+	src := f.create(f.owner, incidents.CreateInput{PublicTitle: "One"})
+	dst := f.create(f.owner, incidents.CreateInput{PublicTitle: "Two"})
+	if _, err := f.m.Merge(f.ctx, f.actor(f.owner), src.ID, dst.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{src.ID, dst.ID} {
+		cur, err := f.m.Get(f.ctx, f.actor(f.owner), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.m.Move(f.ctx, f.actor(f.owner), id, incidents.MoveInput{ProjectID: web, Version: cur.Version})
+		mustField(t, err, "projectId")
+	}
+}

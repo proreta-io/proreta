@@ -417,7 +417,7 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
             Delete incident
           </Button>
         )}
-        {resolved && (
+        {resolved && (i.archivedAt || !isAutomatic(i) || canManage) && (
           <Button
             variant="ghost"
             busy={archive.isPending}

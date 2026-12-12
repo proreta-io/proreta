@@ -52,7 +52,7 @@ WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ArchiveResolvedIncidents :execrows
 -- Archives the resolved, unarchived incidents the actor may see and update, optionally of one
--- project or one monitor.
+-- project or one monitor. Automatic incidents only where the actor also manages incidents.
 UPDATE incidents AS u SET archived_at = now()
 WHERE u.tenant_id = @tenant_id AND u.status = 'resolved' AND u.archived_at IS NULL
   AND u.id IN (
@@ -64,7 +64,11 @@ WHERE u.tenant_id = @tenant_id AND u.status = 'resolved' AND u.archived_at IS NU
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = @user_id::uuid))
       AND (sqlc.narg(project_id)::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = sqlc.narg(project_id)::uuid)
       AND (sqlc.narg(monitor_id)::uuid IS NULL OR i.monitor_id = sqlc.narg(monitor_id)::uuid)
+      AND (i.source IN ('manual', 'security') OR @manage_all_projects::boolean OR COALESCE(i.project_id, m.project_id) = ANY(@manage_project_ids::uuid[]))
   );
+
+-- name: CountMergedChildren :one
+SELECT count(*) FROM incidents WHERE tenant_id = @tenant_id AND merged_into_id = @id;
 
 -- name: NextNumber :one
 -- Race-free per-project sequence: the counter row is locked until the transaction ends.

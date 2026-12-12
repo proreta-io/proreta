@@ -3322,7 +3322,7 @@ export interface paths {
     get?: never;
     /**
      * Move a resolved incident to the archive
-     * @description Needs `incident.update`. Only a resolved incident can be archived (409
+     * @description Needs `incident.update`, and `incident.manage` to archive an automatic incident. Only a resolved incident can be archived (409
      *     `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
      *     nothing. The archive hides the incident from the default list and, for an automatic incident,
      *     from status pages (their incident history, and the bars and percentage of a heartbeat
@@ -3353,7 +3353,9 @@ export interface paths {
      * Archive the resolved incidents of a project or monitor
      * @description Archives every resolved incident the caller may see and update (`incident.update`), of
      *     one project (`projectId`; 404 when the caller may not update incidents there) and/or one
-     *     monitor (`monitorId`), or of every project the caller may update. Use it to clear the
+     *     monitor (`monitorId`), or of every project the caller may update. Automatic incidents
+     *     (opened by checks) are archived only where the caller also holds `incident.manage`,
+     *     because archiving takes them out of the figures of a status page. Use it to clear the
      *     history of a flapping monitor.
      */
     post: operations["archiveResolvedIncidents"];

@@ -655,6 +655,28 @@ describe("incident times", () => {
   });
 });
 
+describe("archiving an automatic incident", () => {
+  const auto = {
+    source: "monitor",
+    number: null,
+    monitorId: "m1",
+    status: "resolved",
+    resolvedAt: "2026-12-04T11:00:00Z",
+  } as const;
+
+  it("is offered to a manager but not to a member", async () => {
+    mockApi(detail(auto, "member"));
+    const first = renderApp("/incidents/i1");
+    await heading();
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    first.unmount();
+
+    mockApi(detail(auto));
+    renderApp("/incidents/i1");
+    expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
+  });
+});
+
 describe("deleting an incident", () => {
   const resolved = { status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" } as const;
 

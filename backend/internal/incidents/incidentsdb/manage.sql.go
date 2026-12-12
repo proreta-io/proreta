@@ -41,23 +41,26 @@ WHERE u.tenant_id = $1 AND u.status = 'resolved' AND u.archived_at IS NULL
            OR EXISTS (SELECT 1 FROM incident_access AS a WHERE a.tenant_id = i.tenant_id AND a.incident_id = i.id AND a.user_id = $7::uuid))
       AND ($8::uuid IS NULL OR COALESCE(i.project_id, m.project_id) = $8::uuid)
       AND ($9::uuid IS NULL OR i.monitor_id = $9::uuid)
+      AND (i.source IN ('manual', 'security') OR $10::boolean OR COALESCE(i.project_id, m.project_id) = ANY($11::uuid[]))
   )
 `
 
 type ArchiveResolvedIncidentsParams struct {
-	TenantID     uuid.UUID
-	AllProjects  bool
-	ProjectIds   []uuid.UUID
-	OrgIncidents bool
-	OrgSecurity  bool
-	OrgOwner     bool
-	UserID       uuid.UUID
-	ProjectID    *uuid.UUID
-	MonitorID    *uuid.UUID
+	TenantID          uuid.UUID
+	AllProjects       bool
+	ProjectIds        []uuid.UUID
+	OrgIncidents      bool
+	OrgSecurity       bool
+	OrgOwner          bool
+	UserID            uuid.UUID
+	ProjectID         *uuid.UUID
+	MonitorID         *uuid.UUID
+	ManageAllProjects bool
+	ManageProjectIds  []uuid.UUID
 }
 
 // Archives the resolved, unarchived incidents the actor may see and update, optionally of one
-// project or one monitor.
+// project or one monitor. Automatic incidents only where the actor also manages incidents.
 func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResolvedIncidentsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, archiveResolvedIncidents,
 		arg.TenantID,
@@ -69,6 +72,8 @@ func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResol
 		arg.UserID,
 		arg.ProjectID,
 		arg.MonitorID,
+		arg.ManageAllProjects,
+		arg.ManageProjectIds,
 	)
 	if err != nil {
 		return 0, err
@@ -212,6 +217,22 @@ func (q *Queries) CountIncidentPages(ctx context.Context, arg CountIncidentPages
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countMergedChildren = `-- name: CountMergedChildren :one
+SELECT count(*) FROM incidents WHERE tenant_id = $1 AND merged_into_id = $2
+`
+
+type CountMergedChildrenParams struct {
+	TenantID uuid.UUID
+	ID       *uuid.UUID
+}
+
+func (q *Queries) CountMergedChildren(ctx context.Context, arg CountMergedChildrenParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countMergedChildren, arg.TenantID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const deleteFollowup = `-- name: DeleteFollowup :exec

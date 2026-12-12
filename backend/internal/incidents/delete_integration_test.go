@@ -143,13 +143,22 @@ func TestIntegrationArchivedAutomaticIncidentLeavesTheStatusPage(t *testing.T) {
 	if n := recent(); n != 1 {
 		t.Fatalf("before archiving: %d", n)
 	}
-	if _, err := f.m.Archive(f.ctx, f.actor(f.member), auto, true); err != nil {
+	// Archiving an automatic incident changes public figures: a project member may not, a manager may.
+	_, err := f.m.Archive(f.ctx, f.actor(f.member), auto, true)
+	mustErr(t, err, authz.ErrProjectForbidden)
+	if n, err := f.m.ArchiveResolved(f.ctx, f.actor(f.member), nil, nil); err != nil || n != 0 {
+		t.Fatalf("a member's bulk archive took %d automatic incidents: %v", n, err)
+	}
+	if n := recent(); n != 1 {
+		t.Fatalf("a refused archive changed the page: %d", n)
+	}
+	if _, err := f.m.Archive(f.ctx, f.actor(f.owner), auto, true); err != nil {
 		t.Fatal(err)
 	}
 	if n := recent(); n != 0 {
 		t.Fatalf("archived incident still on the page: %d", n)
 	}
-	if _, err := f.m.Archive(f.ctx, f.actor(f.member), auto, false); err != nil {
+	if _, err := f.m.Archive(f.ctx, f.actor(f.owner), auto, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := recent(); n != 1 {

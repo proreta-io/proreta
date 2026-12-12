@@ -96,6 +96,16 @@ func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput)
 
 // checkMovable refuses the move while something would be left in an inconsistent state.
 func (m *Manager) checkMovable(ctx context.Context, q *incidentsdb.Queries, a Actor, cur Incident, target uuid.UUID) error {
+	// A merge cannot be undone and its other half stays in its own project, so a merged incident stays put.
+	children, err := q.CountMergedChildren(ctx, incidentsdb.CountMergedChildrenParams{TenantID: a.TenantID, ID: &cur.ID})
+	if err != nil {
+		return fmt.Errorf("incidents: merged: %w", err)
+	}
+	if cur.MergedIntoID != nil || children > 0 {
+		verr := &validation.Error{}
+		verr.Add("projectId", "an incident that was merged, or has merged incidents, cannot be moved")
+		return verr
+	}
 	if cur.CommanderUserID != nil {
 		if err := m.checkPerson(ctx, q, a.TenantID, target, *cur.CommanderUserID, "commanderUserId", true); err != nil {
 			return err
