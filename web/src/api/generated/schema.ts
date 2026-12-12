@@ -3296,7 +3296,7 @@ export interface paths {
      * Delete the archived incidents of a project or monitor for good
      * @description Needs `incident.delete` (organization owners and maintainers). Deletes the archived
      *     incidents the caller may see, of one project (`projectId`; 404 when the caller may not see
-     *     it) and/or one monitor (`monitorId`), or of every project, at most 1000 per call: repeat
+     *     it) and/or one monitor (`monitorId`), or of every project, about 1000 deleted per call: repeat
      *     while `deleted` is not 0. Incidents merged into a deleted one go with it and count too.
      *     Like `deleteIncident` it cannot be undone and is recorded in the audit log
      *     (`incident.deleted_bulk`). Use it after `archiveResolvedIncidents` to clear the history of a
@@ -3324,7 +3324,9 @@ export interface paths {
      * Move a resolved incident to the archive
      * @description Needs `incident.update`. Only a resolved incident can be archived (409
      *     `urn:proreta:problem:invalid-transition` otherwise); archiving an archived one changes
-     *     nothing. The archive only hides the incident from the default list.
+     *     nothing. The archive hides the incident from the default list and, for an automatic incident,
+     *     from status pages (their incident history, and the bars and percentage of a heartbeat
+     *     component); an HTTP monitor's percentage follows its checks and does not change.
      */
     put: operations["archiveIncident"];
     post?: never;
@@ -3533,8 +3535,8 @@ export interface paths {
     /**
      * Add a follow-up
      * @description Adds a follow-up action (`incident.update`), at most 100 per incident (409
-     *     `urn:proreta:problem:incident-limit`). Follow-ups are never deleted: a dropped one is
-     *     `not_doing`. `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
+     *     `urn:proreta:problem:incident-limit`). A dropped one is `not_doing`, and one added by
+     *     mistake can be deleted (`deleteIncidentFollowup`). `externalUrl` (a ticket elsewhere) must be `https`; the owner must see the
      *     incident's project.
      */
     post: operations["createIncidentFollowup"];
