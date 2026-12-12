@@ -118,10 +118,10 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 52 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 92 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
-	if len(rn) != 25 || slices.Contains(rn, "createMonitor") {
+	if len(rn) != 34 || slices.Contains(rn, "createMonitor") {
 		t.Errorf("read tools = %v", rn)
 	}
 	// Deleting is announced as destructive so a client asks before running it.
@@ -153,6 +153,26 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	if out, isErr := callText(t, ws, "pauseMonitor", map[string]any{"monitorId": m.ID}); isErr || !strings.Contains(out, `"paused":true`) {
 		t.Errorf("pauseMonitor: error=%v %s", isErr, out)
+	}
+
+	// Editing merges: the name changes, the type and URL stay; a read token has no such tool.
+	if out, isErr := callText(t, ws, "updateMonitor", map[string]any{"monitorId": m.ID, "body": map[string]any{"name": "renamed by agent"}}); isErr || !strings.Contains(out, "renamed by agent") || !strings.Contains(out, "https://example.com/") {
+		t.Errorf("updateMonitor: error=%v %s", isErr, out)
+	}
+	if slices.Contains(rn, "updateMonitor") || slices.Contains(rn, "deleteMonitor") {
+		t.Error("a read token sees a monitor write tool")
+	}
+	// Deleting is soft: the monitor is gone for the API afterwards.
+	out, _ = callText(t, ws, "createMonitor", map[string]any{"body": map[string]any{"type": "http", "name": "to delete", "http": map[string]any{"url": "https://example.org/"}}})
+	var del struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &del); err != nil || del.ID == "" {
+		t.Fatalf("createMonitor for delete: %v %s", err, out)
+	}
+	if out, isErr := callText(t, ws, "deleteMonitor", map[string]any{"monitorId": del.ID}); isErr {
+		t.Errorf("deleteMonitor: %s", out)
+	}
+	if out, isErr := callText(t, ws, "getMonitor", map[string]any{"monitorId": del.ID}); !isErr || !strings.Contains(out, "404") {
+		t.Errorf("getMonitor after delete: error=%v %s", isErr, out)
 	}
 
 	// Incidents and security findings: opened, worked and read through the tools; the governance
@@ -216,15 +236,28 @@ func TestIntegrationMCP(t *testing.T) {
 	if out, isErr := callText(t, ws, "deleteProject", map[string]any{"projectId": pr.ID}); isErr {
 		t.Errorf("deleteProject: %s", out)
 	}
-	for _, name := range []string{"putProjectMember", "removeProjectMember"} {
+	// What shows or takes a secret, or runs the platform, is no tool at all.
+	for _, name := range []string{
+		"createChannel", "updateChannel", "deleteChannel", "testChannel", "getChannel",
+		"createInvitation", "lookupInvitation", "acceptInvitation", "leaveOrganization", "deleteOrganization",
+		"createAuthDomain", "updateAuthDomain", "deleteAuthDomain", "listAuthDomains",
+		"setStatusPagePassword", "clearStatusPagePassword", "addStatusPageDomain", "verifyStatusPageDomain", "listStatusPageDomains",
+		"createSpecula", "revokeSpecula", "regenerateHeartbeatToken", "pingHeartbeat",
+		"createAPIToken", "revokeAPIToken", "changePassword", "adminGetStats",
+		"setIncidentTemplate", "setPostmortemTemplate", "setFindingTemplate", "setIncidentReopenWindow",
+	} {
 		if slices.Contains(wn, name) {
-			t.Errorf("%s is a tool: who is in a project is a person's decision", name)
+			t.Errorf("%s is a tool: it shows or takes a secret, or changes how the platform works", name)
 		}
 	}
-	for _, name := range []string{"requestIncidentApproval", "decideIncidentApproval", "grantIncidentAccess", "redactIncidentEvent", "publishIncident", "archiveIncident", "setPostmortemStatus", "setMemberIncidentAccess"} {
-		if slices.Contains(wn, name) {
-			t.Errorf("%s is a tool: a person takes that step", name)
+	// The human steps of incidents and the member operations are tools now (the owner asked for them).
+	for _, name := range []string{"requestIncidentApproval", "decideIncidentApproval", "grantIncidentAccess", "redactIncidentEvent", "publishIncident", "archiveIncident", "setPostmortemStatus", "setMemberIncidentAccess", "putProjectMember", "listMembers", "updateStatusPage", "deleteIncident", "moveIncident"} {
+		if !slices.Contains(wn, name) {
+			t.Errorf("%s is not a tool", name)
 		}
+	}
+	if !slices.Contains(rn, "listMembers") || slices.Contains(rn, "removeMember") {
+		t.Error("a read token must list members but not remove one")
 	}
 
 	// Errors of the REST API come back as tool errors; a path argument cannot leave its segment.

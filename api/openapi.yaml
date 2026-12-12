@@ -1154,8 +1154,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -1192,8 +1193,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Deleted
@@ -1951,8 +1953,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -1987,8 +1990,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Removed
@@ -2005,6 +2009,9 @@ paths:
   /api/v1/specula:
     get:
       operationId: listSpecula
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: List Specula executors
       description: |
         Owners and maintainers get every Specula of the organization that is not revoked (revoked
@@ -2081,6 +2088,9 @@ paths:
       - $ref: "#/components/parameters/SpeculaId"
     get:
       operationId: getSpecula
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: One Specula
       description: |
         Owners and maintainers read any Specula of the organization; other roles only one their
@@ -2113,8 +2123,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -2170,6 +2181,9 @@ paths:
       - $ref: "#/components/parameters/SpeculaId"
     get:
       operationId: getSpeculaSlotLosses
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: Checks a Specula missed or lost
       description: |
@@ -2212,6 +2226,9 @@ paths:
   /api/v1/members:
     get:
       operationId: listMembers
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: Members of the organization
       description: |
         Every member with display name, role and when they joined, oldest first. Any role; the
@@ -2256,8 +2273,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -2297,8 +2315,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -2340,8 +2359,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -2379,8 +2399,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Removed
@@ -2399,6 +2420,9 @@ paths:
   /api/v1/invitations:
     get:
       operationId: listInvitations
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: Invitations of the organization
       description: |
         The newest 200 invitations with their state (open, accepted, revoked or expired). The link
@@ -2521,8 +2545,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Revoked
@@ -2865,8 +2890,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -2932,8 +2958,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -2969,8 +2996,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Deleted
@@ -3050,6 +3078,9 @@ paths:
       - $ref: "#/components/parameters/StatusPageId"
     get:
       operationId: listStatusPageComponents
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: Components of the status page
       description: Admin or owner (the list names monitors of every project). In page order.
       tags: [status-page]
@@ -3084,8 +3115,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -3116,6 +3148,9 @@ paths:
       - $ref: "#/components/parameters/StatusPageId"
     get:
       operationId: previewStatusPage
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       summary: Preview the public view
       description: |
         Admin or owner. The public projection exactly as `/status/{slug}.json` would serve it now,
@@ -5585,8 +5620,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Deleted
@@ -5704,8 +5740,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5839,8 +5876,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5889,8 +5927,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5935,8 +5974,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -5990,8 +6030,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident
@@ -6018,8 +6059,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident
@@ -6051,8 +6093,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6298,8 +6341,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: false
         content:
@@ -6336,8 +6380,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "200":
           description: The incident with its status pages
@@ -6527,8 +6572,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Deleted
@@ -6640,8 +6686,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6911,8 +6958,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -6958,8 +7006,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       requestBody:
         required: true
         content:
@@ -7101,6 +7150,9 @@ paths:
       - $ref: "#/components/parameters/IncidentId"
     get:
       operationId: listIncidentAccess
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The access list of an incident
       description: The people who may read the incident while it is restricted (`incident.manage`).
@@ -7137,8 +7189,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: The person is on the access list
@@ -7165,8 +7218,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Removed
@@ -7183,6 +7237,9 @@ paths:
   /api/v1/incident-people:
     get:
       operationId: listIncidentPeople
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       x-experimental: true
       summary: The people who may be named on organization incidents
       description: |
@@ -7505,8 +7562,9 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/CsrfTokenOptional"
       responses:
         "204":
           description: Deleted

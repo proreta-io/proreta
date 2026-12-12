@@ -356,17 +356,17 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 }
 
 // tokenOperations is the allowlist of operations an API token may call (security requirement
-// bearerAuth): reads, creating, pausing and resuming monitors, and day-to-day work on incidents and
+// bearerAuth): reads, creating, editing, pausing, resuming and (soft) deleting monitors, and day-to-day work on incidents and
 // security findings (open, update, post to the timeline, acknowledge, change status, follow-ups,
-// deadlines, postmortem text). Not allowed: deletes, administration, token management, anything that
+// deadlines, postmortem text). Not allowed: other deletes, administration, token management, anything that
 // carries a secret, and the governance steps of incidents that a person must take (approvals,
 // access lists, redacting, archiving, publishing to a status page or a postmortem, templates,
 // project membership).
 // Widening it is a security decision: edit this list in the same change.
 var tokenOperations = []string{
-	"CreateMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
+	"CreateMonitor", "DeleteMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
 	"ListChannels", "ListMonitorChecks", "ListMonitorIncidents", "ListMonitors", "ListProjects", "ListStatusPages",
-	"PauseMonitor", "ResumeMonitor",
+	"PauseMonitor", "ResumeMonitor", "UpdateMonitor",
 	// Incidents and security findings.
 	"AcknowledgeIncident", "AddIncidentDeadline", "CompleteIncidentDeadline", "CreateFindingFollowup",
 	"CreateIncident", "CreateIncidentFollowup", "CreateOrganizationIncident", "CreateSecurityFinding",
@@ -378,6 +378,20 @@ var tokenOperations = []string{
 	// Projects: create, rename, delete an empty one, read the member list, and list a project as
 	// affected by an organization incident. Changing who is in a project stays with people.
 	"CreateProject", "DeleteProject", "LinkIncidentProject", "ListProjectMembers", "UnlinkIncidentProject", "UpdateProject",
+	// Later additions, on the owner's request: the human steps of incidents (approvals, access lists,
+	// publishing, postmortem status, redacting, archiving, merging, moving, deleting), status pages
+	// (not their passwords or custom domains), project and organization members, invitation list and
+	// revoking, Specula without creating or revoking one. Still closed: anything that shows or takes
+	// a secret (channels, invitation links, passwords, heartbeat tokens), the sign-in policy of the
+	// organization, deleting the organization, and everything that runs the platform itself.
+	"ArchiveIncident", "ArchiveResolvedIncidents", "CreateStatusPage", "DecideIncidentApproval", "DeleteArchivedIncidents",
+	"DeleteFindingFollowup", "DeleteIncident", "DeleteIncidentFollowup", "DeleteStatusPage", "GetSpecula",
+	"GetSpeculaSlotLosses", "GrantIncidentAccess", "ListIncidentAccess", "ListIncidentPeople", "ListInvitations",
+	"ListMembers", "ListSpecula", "ListStatusPageComponents", "MergeIncident", "MoveIncident", "PreviewStatusPage",
+	"PublishIncident", "PutProjectMember", "PutStatusPageComponents", "RedactIncidentEvent", "RemoveMember",
+	"RemoveProjectMember", "RequestIncidentApproval", "RevokeIncidentAccess", "RevokeInvitation",
+	"SetMemberIncidentAccess", "SetMemberSecurityAccess", "SetPostmortemStatus", "UnarchiveIncident",
+	"UnpublishIncident", "UpdateMember", "UpdateSpecula", "UpdateStatusPage",
 }
 
 func TestSpecBearerAuthAllowlist(t *testing.T) {
