@@ -378,6 +378,20 @@ var tokenOperations = []string{
 	// Projects: create, rename, delete an empty one, read the member list, and list a project as
 	// affected by an organization incident. Changing who is in a project stays with people.
 	"CreateProject", "DeleteProject", "LinkIncidentProject", "ListProjectMembers", "UnlinkIncidentProject", "UpdateProject",
+	// Later additions, on the owner's request: the human steps of incidents (approvals, access lists,
+	// publishing, postmortem status, redacting, archiving, merging, moving, deleting), status pages
+	// (not their passwords or custom domains), project and organization members, invitation list and
+	// revoking, Specula without creating or revoking one. Still closed: anything that shows or takes
+	// a secret (channels, invitation links, passwords, heartbeat tokens), the sign-in policy of the
+	// organization, deleting the organization, and everything that runs the platform itself.
+	"ArchiveIncident", "ArchiveResolvedIncidents", "CreateStatusPage", "DecideIncidentApproval", "DeleteArchivedIncidents",
+	"DeleteFindingFollowup", "DeleteIncident", "DeleteIncidentFollowup", "DeleteStatusPage", "GetSpecula",
+	"GetSpeculaSlotLosses", "GrantIncidentAccess", "ListIncidentAccess", "ListIncidentPeople", "ListInvitations",
+	"ListMembers", "ListSpecula", "ListStatusPageComponents", "MergeIncident", "MoveIncident", "PreviewStatusPage",
+	"PublishIncident", "PutProjectMember", "PutStatusPageComponents", "RedactIncidentEvent", "RemoveMember",
+	"RemoveProjectMember", "RequestIncidentApproval", "RevokeIncidentAccess", "RevokeInvitation",
+	"SetMemberIncidentAccess", "SetMemberSecurityAccess", "SetPostmortemStatus", "UnarchiveIncident",
+	"UnpublishIncident", "UpdateMember", "UpdateSpecula", "UpdateStatusPage",
 }
 
 func TestSpecBearerAuthAllowlist(t *testing.T) {

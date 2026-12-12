@@ -75,7 +75,7 @@ func TestIntegrationAPITokenOverHTTP(t *testing.T) {
 		{http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"x","scope":"read"}`},
 		{http.MethodDelete, "/api/v1/auth/api-tokens/" + writeID, ""},
 		{http.MethodDelete, "/api/v1/channels/" + randomID, ""},
-		{http.MethodGet, "/api/v1/members", ""},
+		{http.MethodPost, "/api/v1/invitations", `{"role":"member"}`},
 		{http.MethodGet, "/api/v1/admin/stats", ""},
 	} {
 		if r := c.do(call.method, call.path, call.body, bearer(write)); r.code != http.StatusUnauthorized {

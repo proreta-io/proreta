@@ -8487,9 +8487,9 @@ export interface operations {
   putProjectMember: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Project id; a value that is not a UUID is answered with 400 */
@@ -8524,9 +8524,9 @@ export interface operations {
   removeProjectMember: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Project id; a value that is not a UUID is answered with 400 */
@@ -8673,9 +8673,9 @@ export interface operations {
   updateSpecula: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Specula id; a value that is not a UUID is answered with 400 */
@@ -8767,9 +8767,9 @@ export interface operations {
   setMemberIncidentAccess: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description User id of the member; a value that is not a UUID is answered with 400 */
@@ -8802,9 +8802,9 @@ export interface operations {
   setMemberSecurityAccess: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description User id of the member; a value that is not a UUID is answered with 400 */
@@ -8837,9 +8837,9 @@ export interface operations {
   removeMember: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description User id of the member; a value that is not a UUID is answered with 400 */
@@ -8867,9 +8867,9 @@ export interface operations {
   updateMember: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description User id of the member; a value that is not a UUID is answered with 400 */
@@ -8962,9 +8962,9 @@ export interface operations {
   revokeInvitation: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Invitation id; a value that is not a UUID is answered with 400 */
@@ -9256,9 +9256,9 @@ export interface operations {
   createStatusPage: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path?: never;
       cookie?: never;
@@ -9316,9 +9316,9 @@ export interface operations {
   deleteStatusPage: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Status page id; a value that is not a UUID is answered with 400 */
@@ -9345,9 +9345,9 @@ export interface operations {
   updateStatusPage: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Status page id; a value that is not a UUID is answered with 400 */
@@ -9473,9 +9473,9 @@ export interface operations {
   putStatusPageComponents: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Status page id; a value that is not a UUID is answered with 400 */
@@ -11666,9 +11666,9 @@ export interface operations {
   deleteIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -11804,9 +11804,9 @@ export interface operations {
   redactIncidentEvent: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -11911,9 +11911,9 @@ export interface operations {
   moveIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -11948,9 +11948,9 @@ export interface operations {
   mergeIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -11985,9 +11985,9 @@ export interface operations {
   deleteArchivedIncidents: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path?: never;
       cookie?: never;
@@ -12024,9 +12024,9 @@ export interface operations {
   archiveIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12055,9 +12055,9 @@ export interface operations {
   unarchiveIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12085,9 +12085,9 @@ export interface operations {
   archiveResolvedIncidents: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path?: never;
       cookie?: never;
@@ -12297,9 +12297,9 @@ export interface operations {
   publishIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12336,9 +12336,9 @@ export interface operations {
   unpublishIncident: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12471,9 +12471,9 @@ export interface operations {
   deleteIncidentFollowup: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12604,9 +12604,9 @@ export interface operations {
   setPostmortemStatus: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12860,9 +12860,9 @@ export interface operations {
   requestIncidentApproval: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -12897,9 +12897,9 @@ export interface operations {
   decideIncidentApproval: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -13062,9 +13062,9 @@ export interface operations {
   grantIncidentAccess: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -13095,9 +13095,9 @@ export interface operations {
   revokeIncidentAccess: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Incident id; a value that is not a UUID is answered with 400 */
@@ -13346,9 +13346,9 @@ export interface operations {
   deleteFindingFollowup: {
     parameters: {
       query?: never;
-      header: {
-        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
-        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
       };
       path: {
         /** @description Security finding id; a value that is not a UUID is answered with 400 */
