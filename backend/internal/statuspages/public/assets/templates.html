@@ -8,6 +8,7 @@
 {{if .NoIndex}}<meta name="robots" content="noindex, nofollow">{{end}}{{if .Canonical}}<link rel="canonical" href="{{.Canonical}}">{{end}}
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="{{.CSSURL}}">
+{{if .LogoURL}}<link rel="icon" href="{{.LogoURL}}">{{end}}
 {{if .AccentCSS}}<style nonce="{{.Nonce}}">{{.AccentCSS}}</style>{{end}}
 {{end}}
 

@@ -609,7 +609,7 @@ function Branding({
         <Field
           label="Logo URL"
           error={errors.logoUrl}
-          hint="https only. Visitors' browsers load it; Proreta never fetches it."
+          hint="https only. Also the tab icon. Visitors' browsers load it; Proreta never fetches it."
         >
           {(c) => (
             <Input
@@ -1149,18 +1149,18 @@ function Preview({
   const groups = groupComponents(snapshot.components);
   const overall = snapshot.status;
   return (
-    <div
-      className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4"
-      // Like the public page: the top bar only with an accent colour.
-      style={accent ? { borderTop: `3px solid ${accent}` } : undefined}
-    >
+    <div className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4">
       <div className="flex min-w-0 items-center gap-3">
         {logoHost && (
           <span className="flex-none rounded-sm border border-dashed border-input px-1.5 py-1 font-mono text-micro text-muted-foreground">
             logo · {logoHost}
           </span>
         )}
-        <span className="min-w-0 text-title font-semibold break-words">
+        <span
+          className="min-w-0 border-b-2 border-transparent pb-1 text-title font-semibold break-words"
+          // Like the public page: the rule under the title only with an accent colour.
+          style={accent ? { borderBottomColor: accent } : undefined}
+        >
           {branding.title.trim() || snapshot.page.title}
         </span>
       </div>
