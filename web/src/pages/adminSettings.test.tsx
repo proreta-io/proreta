@@ -70,6 +70,7 @@ const page: StatusPage = {
   published: true,
   passwordProtected: true,
   membersOnly: false,
+  barSource: "checks",
   publicUrl: "https://proreta.example/status/alpha-status",
   componentCount: 3,
   createdAt: "2026-10-01T00:00:00Z",

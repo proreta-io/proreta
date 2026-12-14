@@ -152,7 +152,7 @@ func (q *Queries) DetachForeignComponents(ctx context.Context, arg DetachForeign
 }
 
 const getPageForBuild = `-- name: GetPageForBuild :one
-SELECT id, slug, title, description, logo_url, accent_color, published
+SELECT id, slug, title, description, logo_url, accent_color, bar_source, published
 FROM status_pages
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 `
@@ -169,6 +169,7 @@ type GetPageForBuildRow struct {
 	Description string
 	LogoUrl     *string
 	AccentColor *string
+	BarSource   string
 	Published   bool
 }
 
@@ -182,6 +183,7 @@ func (q *Queries) GetPageForBuild(ctx context.Context, arg GetPageForBuildParams
 		&i.Description,
 		&i.LogoUrl,
 		&i.AccentColor,
+		&i.BarSource,
 		&i.Published,
 	)
 	return i, err
@@ -250,7 +252,7 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) error {
 
 const listComponents = `-- name: ListComponents :many
 SELECT c.monitor_id, c.public_name, c.group_name, c.position, m.name AS monitor_name, m.type AS monitor_type,
-       m.project_id, m.paused, m.incidents_on_status_page, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
+       m.project_id, m.paused, m.incidents_on_status_page, m.incidents_enabled, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
        (SELECT count(*) FROM monitor_location_state AS l
         WHERE l.tenant_id = c.tenant_id AND l.monitor_id = c.monitor_id AND l.status <> 'down' AND l.consecutive_failures > 0)::integer AS failing_locations,
        (SELECT count(*) FROM monitor_location_state AS l
@@ -277,6 +279,7 @@ type ListComponentsRow struct {
 	ProjectID             uuid.UUID
 	Paused                bool
 	IncidentsOnStatusPage bool
+	IncidentsEnabled      bool
 	MonitorCreatedAt      time.Time
 	MonitorStatus         string
 	FailingLocations      int32
@@ -303,6 +306,7 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 			&i.ProjectID,
 			&i.Paused,
 			&i.IncidentsOnStatusPage,
+			&i.IncidentsEnabled,
 			&i.MonitorCreatedAt,
 			&i.MonitorStatus,
 			&i.FailingLocations,
@@ -319,7 +323,7 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 }
 
 const listPages = `-- name: ListPages :many
-SELECT p.id, p.project_id, p.slug, p.title, p.description, p.logo_url, p.accent_color, (p.password_hash IS NOT NULL)::boolean AS protected, p.members_only,
+SELECT p.id, p.project_id, p.slug, p.title, p.description, p.logo_url, p.accent_color, (p.password_hash IS NOT NULL)::boolean AS protected, p.members_only, p.bar_source,
        p.published, p.created_at, p.updated_at,
        (SELECT count(*) FROM status_page_components AS c
         JOIN monitors AS m ON m.tenant_id = c.tenant_id AND m.id = c.monitor_id AND m.deleted_at IS NULL
@@ -339,6 +343,7 @@ type ListPagesRow struct {
 	AccentColor    *string
 	Protected      bool
 	MembersOnly    bool
+	BarSource      string
 	Published      bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -364,6 +369,7 @@ func (q *Queries) ListPages(ctx context.Context, tenantID uuid.UUID) ([]ListPage
 			&i.AccentColor,
 			&i.Protected,
 			&i.MembersOnly,
+			&i.BarSource,
 			&i.Published,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -418,7 +424,7 @@ func (q *Queries) LiveMonitorsOf(ctx context.Context, arg LiveMonitorsOfParams) 
 }
 
 const lockPage = `-- name: LockPage :one
-SELECT id, project_id, slug, title, description, logo_url, accent_color, password_hash, members_only, published
+SELECT id, project_id, slug, title, description, logo_url, accent_color, password_hash, members_only, bar_source, published
 FROM status_pages
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR UPDATE
@@ -439,6 +445,7 @@ type LockPageRow struct {
 	AccentColor  *string
 	PasswordHash *string
 	MembersOnly  bool
+	BarSource    string
 	Published    bool
 }
 
@@ -455,6 +462,7 @@ func (q *Queries) LockPage(ctx context.Context, arg LockPageParams) (LockPageRow
 		&i.AccentColor,
 		&i.PasswordHash,
 		&i.MembersOnly,
+		&i.BarSource,
 		&i.Published,
 	)
 	return i, err
@@ -627,8 +635,8 @@ func (q *Queries) SoftDeletePage(ctx context.Context, arg SoftDeletePageParams) 
 const updatePage = `-- name: UpdatePage :exec
 UPDATE status_pages
 SET slug = $1, title = $2, description = $3, logo_url = $4,
-    accent_color = $5, published = $6, members_only = $7, updated_at = now()
-WHERE tenant_id = $8 AND id = $9 AND deleted_at IS NULL
+    accent_color = $5, published = $6, members_only = $7, bar_source = $8, updated_at = now()
+WHERE tenant_id = $9 AND id = $10 AND deleted_at IS NULL
 `
 
 type UpdatePageParams struct {
@@ -639,6 +647,7 @@ type UpdatePageParams struct {
 	AccentColor *string
 	Published   bool
 	MembersOnly bool
+	BarSource   string
 	TenantID    uuid.UUID
 	ID          uuid.UUID
 }
@@ -652,6 +661,7 @@ func (q *Queries) UpdatePage(ctx context.Context, arg UpdatePageParams) error {
 		arg.AccentColor,
 		arg.Published,
 		arg.MembersOnly,
+		arg.BarSource,
 		arg.TenantID,
 		arg.ID,
 	)

@@ -461,6 +461,7 @@ function Editor({ page }: { page: Page }) {
         <Branding page={page} value={branding} onChange={setBranding} />
         <Components page={page} />
         <Access page={page} />
+        <BarSource page={page} />
         <Password page={page} />
         <Embed page={page} />
         <DomainsSection page={page} canManage />
@@ -908,6 +909,49 @@ function Access({ page }: { page: Page }) {
         error={error}
         onChange={(e) => change.mutate(e.target.checked)}
       />
+    </section>
+  );
+}
+
+function BarSource({ page }: { page: Page }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [error, setError] = useState<string>();
+  const change = useMutation({
+    mutationFn: (barSource: Page["barSource"]) => updateStatusPage(page.id, { barSource }),
+    onSuccess: () => {
+      setError(undefined);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.statusPages });
+      toast("Colour source saved");
+    },
+    onError: (err) => setError(fieldErrors(err).barSource ?? errorMessage(err)),
+  });
+  return (
+    <section aria-labelledby="bar-source-h" className="flex flex-col gap-3">
+      <h2 id="bar-source-h" className="text-lead font-semibold">
+        Colour of the bars
+      </h2>
+      <Field
+        label="Colour comes from"
+        error={error}
+        hint={
+          page.barSource === "incidents"
+            ? "Incidents: a component is down while one of its incidents is open, and a day is coloured by the part of it an incident covers. A failing monitor shows only once its incident opens (after the failure threshold). A monitor with Open incidents off, or Show its incidents on status pages off, and an incident unpublished from this page colour nothing, so such a component stays green."
+            : "Checks: every failed check counts, so a day can turn yellow or red before an incident opens. Good for an internal page."
+        }
+      >
+        {(c) => (
+          <Select
+            {...c}
+            value={page.barSource}
+            disabled={change.isPending}
+            onChange={(e) => change.mutate(e.target.value as Page["barSource"])}
+          >
+            <option value="checks">Checks (every failed check)</option>
+            <option value="incidents">Incidents (only what became an incident)</option>
+          </Select>
+        )}
+      </Field>
     </section>
   );
 }

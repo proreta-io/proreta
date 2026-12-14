@@ -556,6 +556,7 @@ status_pages.11 updated_at timestamp with time zone not null default now()
 status_pages.12 deleted_at timestamp with time zone
 status_pages.13 project_id uuid
 status_pages.14 members_only boolean not null default false
+status_pages.15 bar_source text not null default 'checks'::text
 tenants.1 id uuid not null
 tenants.2 slug text not null
 tenants.3 name text not null
@@ -977,6 +978,7 @@ status_page_snapshots status_page_snapshots_payload_check CHECK ((jsonb_typeof(p
 status_page_snapshots status_page_snapshots_pkey PRIMARY KEY (page_id)
 status_page_snapshots status_page_snapshots_tenant_id_page_id_fkey FOREIGN KEY (tenant_id, page_id) REFERENCES status_pages(tenant_id, id) ON DELETE CASCADE
 status_pages status_pages_accent_color_check CHECK (((accent_color IS NULL) OR (accent_color ~ '^#[0-9a-f]{6}$'::text)))
+status_pages status_pages_bar_source_check CHECK ((bar_source = ANY (ARRAY['checks'::text, 'incidents'::text])))
 status_pages status_pages_deleted_unpublished CHECK (((deleted_at IS NULL) OR (NOT published)))
 status_pages status_pages_description_check CHECK ((char_length(description) <= 500))
 status_pages status_pages_logo_url_check CHECK (((logo_url IS NULL) OR ((char_length(logo_url) <= 500) AND (logo_url ~ '^https://[^\s/?#@]+'::text))))

@@ -24,6 +24,7 @@ const page = (over: Partial<StatusPage> = {}): StatusPage => ({
   published: false,
   passwordProtected: false,
   membersOnly: false,
+  barSource: "checks",
   publicUrl: "https://proreta.example.com/status/acme",
   componentCount: 0,
   createdAt: "2026-11-01T00:00:00Z",
@@ -427,6 +428,30 @@ describe("status page settings", () => {
       "GET /api/v1/status-pages/sp/components": () => json({ items: [] }),
       "GET /api/v1/monitors": () => json({ items: [] }),
     };
+
+    it("changes what colours the bars and explains the incidents mode", async () => {
+      let current = page({ published: true });
+      let sent: unknown;
+      mockApi({
+        ...as("maintainer"),
+        "GET /api/v1/status-pages": () => json({ items: [current] }),
+        "GET /api/v1/status-pages/sp/preview": () => json(snapshot()),
+        "GET /api/v1/status-pages/sp/components": () => json({ items: [] }),
+        "GET /api/v1/status-pages/sp/domains": () => json({ items: [] }),
+        "GET /api/v1/monitors": () => json({ items: [] }),
+        "PATCH /api/v1/status-pages/sp": async (r) => {
+          sent = await r.json();
+          current = page({ published: true, barSource: "incidents" });
+          return json(current);
+        },
+      });
+      renderApp("/status-page");
+      const select = await screen.findByLabelText("Colour comes from");
+      expect(select).toHaveValue("checks");
+      await userEvent.selectOptions(select, "incidents");
+      expect(await screen.findByText(/stays green/)).toBeInTheDocument();
+      expect(sent).toEqual({ barSource: "incidents" });
+    });
 
     it("offers a project its own page while the project is under the limit", async () => {
       mockApi({

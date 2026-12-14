@@ -32,11 +32,13 @@ import (
 
 // Audit actions. Metadata holds field names only, never values or passwords.
 const (
-	ActionCreated     = "status_page.created"
-	ActionUpdated     = "status_page.updated"
-	ActionPublished   = "status_page.published"
-	ActionUnpublished = "status_page.unpublished"
-	ActionDeleted     = "status_page.deleted"
+	ActionCreated      = "status_page.created"
+	ActionUpdated      = "status_page.updated"
+	BarSourceChecks    = "checks"
+	BarSourceIncidents = "incidents"
+	ActionPublished    = "status_page.published"
+	ActionUnpublished  = "status_page.unpublished"
+	ActionDeleted      = "status_page.deleted"
 )
 
 var (
@@ -68,7 +70,9 @@ type Page struct {
 	Published         bool
 	PasswordProtected bool
 	// MembersOnly limits the page to signed-in people of its project (or organization).
-	MembersOnly    bool
+	MembersOnly bool
+	// BarSource is what colours the bars and the component states: BarSourceChecks or BarSourceIncidents.
+	BarSource      string
 	ComponentCount int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -199,7 +203,7 @@ func listPages(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Page, erro
 	out := make([]Page, len(rows))
 	for i, r := range rows {
 		out[i] = Page{ID: r.ID, ProjectID: r.ProjectID, Slug: r.Slug, Title: r.Title, Description: r.Description, LogoURL: r.LogoUrl, AccentColor: r.AccentColor,
-			Published: r.Published, PasswordProtected: r.Protected, MembersOnly: r.MembersOnly, ComponentCount: int(r.ComponentCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+			Published: r.Published, PasswordProtected: r.Protected, MembersOnly: r.MembersOnly, BarSource: r.BarSource, ComponentCount: int(r.ComponentCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	return out, nil
 }
@@ -331,6 +335,7 @@ type UpdateInput struct {
 	AccentColor *string
 	Published   *bool
 	MembersOnly *bool
+	BarSource   *string
 }
 
 // Update changes a page and rebuilds (or removes) its snapshot in the same transaction, so a
@@ -351,7 +356,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			return err
 		}
 		next := statuspagesdb.UpdatePageParams{TenantID: a.TenantID, ID: id, Slug: cur.Slug, Title: cur.Title, Description: cur.Description,
-			LogoUrl: cur.LogoUrl, AccentColor: cur.AccentColor, Published: cur.Published, MembersOnly: cur.MembersOnly}
+			LogoUrl: cur.LogoUrl, AccentColor: cur.AccentColor, Published: cur.Published, MembersOnly: cur.MembersOnly, BarSource: cur.BarSource}
 		var changed []string
 		if in.Slug != nil && f.slug != cur.Slug {
 			next.Slug, changed = f.slug, append(changed, "slug")
@@ -389,6 +394,14 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 				}
 			}
 			next.MembersOnly, changed = *in.MembersOnly, append(changed, "membersOnly")
+		}
+		if in.BarSource != nil && *in.BarSource != cur.BarSource {
+			if *in.BarSource != BarSourceChecks && *in.BarSource != BarSourceIncidents {
+				var verr validation.Error
+				verr.Add("barSource", "must be checks or incidents")
+				return verr.Err()
+			}
+			next.BarSource, changed = *in.BarSource, append(changed, "barSource")
 		}
 		if len(changed) == 0 && next.Published == cur.Published {
 			out, err = getPage(ctx, tx, a.TenantID, id)

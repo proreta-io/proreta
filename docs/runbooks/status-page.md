@@ -37,6 +37,13 @@ SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AN
 - jobs logs "status page snapshot rebuild failed" with the organization and page id when one page fails; the others continue.
 - A suspended or deleted organization's page answers 404 (by design).
 
+## What colours the bars
+Each page has a **Colour comes from** setting (`barSource` on `PATCH /api/v1/status-pages/{id}`, `checks` by default; the form is on the page's edit view).
+- **Checks.** The bars and the percentage of an HTTP or TCP monitor follow its raw check results, and the state of a component follows the monitor's current state, so one failed check can colour a day or a component before an incident opens. A heartbeat follows its incidents in both modes. This suits an internal page, where a problem should show at once.
+- **Incidents.** Every monitor type follows its incidents: a component is down while one of its incidents is open and operational otherwise (paused and no-data states as before), and a day is coloured by the share of it an incident covers (a short incident can leave a day green: 99.9% and more is operational, 99% and more degraded). A monitor with **Open incidents** off or **Show its incidents on status pages** off, and an incident unpublished from this page, colour nothing, so that component stays green. The page is as sensitive as the monitor's failure threshold: a failing monitor shows once its incident opens, after that many failed checks in a row. This suits a public page.
+- A manual incident published on the page with an impact colours it in both modes. An incident that was merged stays off the page; to keep its outage on the bars, publish the incident it was merged into with an impact.
+- Changing the setting rebuilds the page at once (see [Timing of changes](#timing-of-changes)).
+
 ## Timing of changes
 The api rebuilds a page's snapshot with every change (and when a monitor on it is paused, resumed or deleted); the renderer caches each page 15 s per replica and answers with `max-age=30`. So publishing, unpublishing, deleting and setting or removing a password apply within about a minute, not at once: a visitor or a cache may still see the previous state until then. To take a page down urgently, unpublish it and expect up to a minute.
 

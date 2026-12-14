@@ -6,7 +6,7 @@ INSERT INTO status_pages (id, tenant_id, project_id, slug, title, description, l
 VALUES (@id, @tenant_id, sqlc.narg(project_id), @slug, @title, @description, sqlc.narg(logo_url), sqlc.narg(accent_color));
 
 -- name: ListPages :many
-SELECT p.id, p.project_id, p.slug, p.title, p.description, p.logo_url, p.accent_color, (p.password_hash IS NOT NULL)::boolean AS protected, p.members_only,
+SELECT p.id, p.project_id, p.slug, p.title, p.description, p.logo_url, p.accent_color, (p.password_hash IS NOT NULL)::boolean AS protected, p.members_only, p.bar_source,
        p.published, p.created_at, p.updated_at,
        (SELECT count(*) FROM status_page_components AS c
         JOIN monitors AS m ON m.tenant_id = c.tenant_id AND m.id = c.monitor_id AND m.deleted_at IS NULL
@@ -16,20 +16,20 @@ WHERE p.tenant_id = @tenant_id AND p.deleted_at IS NULL
 ORDER BY p.created_at, p.id;
 
 -- name: LockPage :one
-SELECT id, project_id, slug, title, description, logo_url, accent_color, password_hash, members_only, published
+SELECT id, project_id, slug, title, description, logo_url, accent_color, password_hash, members_only, bar_source, published
 FROM status_pages
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL
 FOR UPDATE;
 
 -- name: GetPageForBuild :one
-SELECT id, slug, title, description, logo_url, accent_color, published
+SELECT id, slug, title, description, logo_url, accent_color, bar_source, published
 FROM status_pages
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 
 -- name: UpdatePage :exec
 UPDATE status_pages
 SET slug = @slug, title = @title, description = @description, logo_url = sqlc.narg(logo_url),
-    accent_color = sqlc.narg(accent_color), published = @published, members_only = @members_only, updated_at = now()
+    accent_color = sqlc.narg(accent_color), published = @published, members_only = @members_only, bar_source = @bar_source, updated_at = now()
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 
 -- name: SetPagePassword :exec
@@ -45,7 +45,7 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 -- name: ListComponents :many
 -- Components whose monitor is live (a deleted monitor's component is gone), in order.
 SELECT c.monitor_id, c.public_name, c.group_name, c.position, m.name AS monitor_name, m.type AS monitor_type,
-       m.project_id, m.paused, m.incidents_on_status_page, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
+       m.project_id, m.paused, m.incidents_on_status_page, m.incidents_enabled, m.created_at AS monitor_created_at, coalesce(ms.status, 'unknown')::text AS monitor_status,
        (SELECT count(*) FROM monitor_location_state AS l
         WHERE l.tenant_id = c.tenant_id AND l.monitor_id = c.monitor_id AND l.status <> 'down' AND l.consecutive_failures > 0)::integer AS failing_locations,
        (SELECT count(*) FROM monitor_location_state AS l
