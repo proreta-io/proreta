@@ -74,3 +74,63 @@ func TestIntegrationBackdatedStatus(t *testing.T) {
 	_, err = f.m.Update(f.ctx, f.actor(f.owner), open.ID, incidents.UpdateInput{Version: open.Version, ResolvedAt: &end})
 	mustField(t, err, "resolvedAt")
 }
+
+// An incident entered afterwards does not show the moment it was written: with a past start the
+// milestones stay empty, the status moves fill them with the real times, and both can be corrected.
+func TestIntegrationRecordedMilestones(t *testing.T) {
+	f := newMgr(t, "incmilestones")
+	start := time.Now().UTC().Add(-10 * 24 * time.Hour).Truncate(time.Second)
+	in := f.create(f.member, incidents.CreateInput{StartedAt: &start, Status: incidents.StatusMitigated})
+	if in.AcknowledgedAt != nil || in.MitigatedAt != nil {
+		t.Fatalf("a past start must not record now: ack %v mit %v", in.AcknowledgedAt, in.MitigatedAt)
+	}
+	live := f.create(f.member, incidents.CreateInput{Status: incidents.StatusMitigated})
+	if live.AcknowledgedAt == nil || live.MitigatedAt == nil {
+		t.Fatalf("an incident of now is acknowledged and mitigated now: %+v", live)
+	}
+
+	// The real sequence: taken at 05:10, mitigated at 08:45.
+	ack, mit := start.Add(40*time.Minute), start.Add(4*time.Hour+15*time.Minute)
+	st, _, err := f.m.SetStatus(f.ctx, f.actor(f.member), in.ID, incidents.StatusInput{Status: incidents.StatusInvestigating, At: &ack})
+	if err != nil || st.AcknowledgedAt == nil || !st.AcknowledgedAt.Equal(ack) || st.MitigatedAt != nil {
+		t.Fatalf("investigating at: %+v %v", st, err)
+	}
+	st, _, err = f.m.SetStatus(f.ctx, f.actor(f.member), in.ID, incidents.StatusInput{Status: incidents.StatusMitigated, At: &mit})
+	if err != nil || !st.AcknowledgedAt.Equal(ack) || st.MitigatedAt == nil || !st.MitigatedAt.Equal(mit) {
+		t.Fatalf("mitigated at: %+v %v", st, err)
+	}
+
+	// Explicit times at creation, and the rules around them.
+	bad := start.Add(-time.Hour)
+	_, err = f.m.Create(f.ctx, f.actor(f.member), incidents.CreateInput{ProjectID: f.project, Title: "t", Severity: "sev3", StartedAt: &start, AcknowledgedAt: &bad})
+	mustField(t, err, "acknowledgedAt")
+	_, err = f.m.Create(f.ctx, f.actor(f.member), incidents.CreateInput{ProjectID: f.project, Title: "t", Severity: "sev3", StartedAt: &start, MitigatedAt: &mit})
+	mustField(t, err, "mitigatedAt") // status is investigating
+	both, err := f.m.Create(f.ctx, f.actor(f.member), incidents.CreateInput{ProjectID: f.project, Title: "t", Severity: "sev3", StartedAt: &start,
+		Status: incidents.StatusMitigated, AcknowledgedAt: &ack, MitigatedAt: &mit})
+	if err != nil || !both.AcknowledgedAt.Equal(ack) || !both.MitigatedAt.Equal(mit) {
+		t.Fatalf("create with times: %+v %v", both, err)
+	}
+
+	// Correct the times of an incident that already has wrong ones (the first customer's case).
+	wrong := f.create(f.member, incidents.CreateInput{Status: incidents.StatusMitigated})
+	_, err = f.m.Update(f.ctx, f.actor(f.member), wrong.ID, incidents.UpdateInput{Version: wrong.Version, MitigatedAt: &mit})
+	mustErr(t, err, authz.ErrProjectForbidden)
+	up, err := f.m.Update(f.ctx, f.actor(f.owner), wrong.ID, incidents.UpdateInput{Version: wrong.Version, StartedAt: &start, AcknowledgedAt: &ack, MitigatedAt: &mit})
+	if err != nil || !up.AcknowledgedAt.Equal(ack) || !up.MitigatedAt.Equal(mit) {
+		t.Fatalf("correct both: %+v %v", up, err)
+	}
+	before, after := ack.Add(-time.Minute), time.Now().UTC().Add(time.Hour)
+	for field, in := range map[string]incidents.UpdateInput{
+		"mitigatedAt":    {Version: up.Version, MitigatedAt: &before}, // before acknowledgedAt
+		"acknowledgedAt": {Version: up.Version, AcknowledgedAt: &after},
+	} {
+		_, err = f.m.Update(f.ctx, f.actor(f.owner), wrong.ID, in)
+		mustField(t, err, field)
+	}
+
+	// mitigatedAt needs a mitigated or resolved incident.
+	inv := f.create(f.member, incidents.CreateInput{})
+	_, err = f.m.Update(f.ctx, f.actor(f.owner), inv.ID, incidents.UpdateInput{Version: inv.Version, MitigatedAt: &mit})
+	mustField(t, err, "mitigatedAt")
+}

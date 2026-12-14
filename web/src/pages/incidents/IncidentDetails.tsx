@@ -789,10 +789,13 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
   const [awareAt, setAwareAt] = useState(toLocalInput(i.awareAt));
   const [startedAt, setStartedAt] = useState(toLocalInput(i.startedAt));
   const [resolvedAt, setResolvedAt] = useState(toLocalInput(i.resolvedAt));
+  const [acknowledgedAt, setAcknowledgedAt] = useState(toLocalInput(i.acknowledgedAt));
+  const [mitigatedAt, setMitigatedAt] = useState(toLocalInput(i.mitigatedAt));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const automatic = isAutomatic(i);
   // The server accepts the times from incident.manage for manual and security incidents only.
   const editTimes = canManage && !automatic;
+  const mitigated = i.status === "mitigated" || i.status === "resolved";
   const titleInput = useRef<HTMLInputElement>(null);
   // The form opens below the header: focus goes to its first field.
   useEffect(() => titleInput.current?.focus(), []);
@@ -817,6 +820,12 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
           : {}),
         ...(editTimes && i.resolvedAt && resolvedAt && resolvedAt !== toLocalInput(i.resolvedAt)
           ? { resolvedAt: fromLocalInput(resolvedAt) }
+          : {}),
+        ...(editTimes && acknowledgedAt && acknowledgedAt !== toLocalInput(i.acknowledgedAt)
+          ? { acknowledgedAt: fromLocalInput(acknowledgedAt) }
+          : {}),
+        ...(editTimes && mitigated && mitigatedAt && mitigatedAt !== toLocalInput(i.mitigatedAt)
+          ? { mitigatedAt: fromLocalInput(mitigatedAt) }
           : {}),
       }),
     onSuccess: (incident) => {
@@ -921,6 +930,30 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
                 type="datetime-local"
                 value={startedAt}
                 onChange={(e) => setStartedAt(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {editTimes && (
+          <Field label="Acknowledged" error={errors.acknowledgedAt}>
+            {(c) => (
+              <Input
+                {...c}
+                type="datetime-local"
+                value={acknowledgedAt}
+                onChange={(e) => setAcknowledgedAt(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {editTimes && mitigated && (
+          <Field label="Mitigated" error={errors.mitigatedAt}>
+            {(c) => (
+              <Input
+                {...c}
+                type="datetime-local"
+                value={mitigatedAt}
+                onChange={(e) => setMitigatedAt(e.target.value)}
               />
             )}
           </Field>

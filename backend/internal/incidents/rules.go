@@ -73,6 +73,26 @@ func validateWhen(verr *validation.Error, field string, at, started, now time.Ti
 	}
 }
 
+// validateMilestones checks acknowledged_at and mitigated_at against the other times of the
+// incident: inside [started, resolved or now] and not mitigated before acknowledged.
+func validateMilestones(verr *validation.Error, started, now time.Time, resolved, ack, mitigated *time.Time) {
+	for _, m := range []struct {
+		field string
+		t     *time.Time
+	}{{"acknowledgedAt", ack}, {"mitigatedAt", mitigated}} {
+		if m.t == nil {
+			continue
+		}
+		validateWhen(verr, m.field, *m.t, started, now)
+		if resolved != nil && m.t.After(*resolved) {
+			verr.Add(m.field, "must not be after the incident was resolved")
+		}
+	}
+	if ack != nil && mitigated != nil && mitigated.Before(*ack) {
+		verr.Add("mitigatedAt", "must not be before acknowledgedAt")
+	}
+}
+
 var severities = []string{"sev1", "sev2", "sev3", "sev4"}
 
 // details are the free fields of an incident.

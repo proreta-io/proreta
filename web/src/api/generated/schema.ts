@@ -6285,6 +6285,20 @@ export interface components {
       detectedAt?: string;
       /**
        * Format: date-time
+       * @description When a person took the incident, for recording it afterwards (not before `startedAt`, not
+       *     in the future, not after `mitigatedAt`: 422). Now when omitted and `startedAt` is not in
+       *     the past; empty when `startedAt` is in the past, so a record made later does not show
+       *     the moment it was written.
+       */
+      acknowledgedAt?: string;
+      /**
+       * Format: date-time
+       * @description When the impact ended, only with the status `mitigated` (422 otherwise); same rules and
+       *     defaults as `acknowledgedAt`.
+       */
+      mitigatedAt?: string;
+      /**
+       * Format: date-time
        * @description For security incidents, when the organization became aware; now when omitted
        */
       awareAt?: string;
@@ -6310,6 +6324,19 @@ export interface components {
       detectedAt?: string;
       /** Format: date-time */
       awareAt?: string;
+      /**
+       * Format: date-time
+       * @description Corrects when a manual or security incident was taken (`incident.manage`; 422 for an
+       *     automatic incident, before `startedAt`, in the future, after `mitigatedAt` or after
+       *     `resolvedAt`).
+       */
+      acknowledgedAt?: string;
+      /**
+       * Format: date-time
+       * @description Corrects when the impact of a manual or security incident ended (`incident.manage`; 422
+       *     when it is not mitigated or resolved, and under the same rules as `acknowledgedAt`).
+       */
+      mitigatedAt?: string;
       /**
        * Format: date-time
        * @description Corrects when a manual or security incident started (`incident.manage`; 422 for an
