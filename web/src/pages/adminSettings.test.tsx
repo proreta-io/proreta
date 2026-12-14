@@ -128,6 +128,7 @@ describe("admin organization settings", () => {
     ) as HTMLElement;
     expect(await within(usageSection).findByText("Status pages")).toBeInTheDocument();
     expect(within(usageSection).getByText("Specula")).toBeInTheDocument();
+    expect(within(usageSection).getByText("Status page domains")).toBeInTheDocument();
     expect(
       await screen.findByText("alpha.example", { selector: "span.font-mono" }),
     ).toBeInTheDocument();

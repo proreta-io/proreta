@@ -127,6 +127,7 @@ const usageRows = [
   ["projects", "Projects"],
   ["statusPages", "Status pages"],
   ["specula", "Specula"],
+  ["statusPageDomains", "Status page domains"],
 ] as const;
 
 function PlanUsage({ organizationId }: { organizationId: string }) {

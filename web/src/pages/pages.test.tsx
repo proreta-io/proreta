@@ -117,7 +117,7 @@ const usageOf = (
     projects: 50,
     statusPages: 1,
     specula: 1,
-    statusPageDomains: 0,
+    statusPageDomains: 1,
   },
   usage: {
     monitors,
@@ -1390,6 +1390,7 @@ describe("settings", () => {
       ["Projects", "1", "50"],
       ["Status pages in the fullest project", "0", "1"],
       ["Specula", "0", "1"],
+      ["Status page domains", "0", "1"],
     ]);
     expect(screen.getByText("Limit reached")).toBeInTheDocument();
   });

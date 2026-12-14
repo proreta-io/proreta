@@ -173,6 +173,7 @@ const usageRows: { key: keyof Usage["limits"]; label: string }[] = [
   { key: "projects", label: "Projects" },
   { key: "statusPages", label: "Status pages in the fullest project" },
   { key: "specula", label: "Specula" },
+  { key: "statusPageDomains", label: "Status page domains" },
 ];
 
 function PlanUsage() {
