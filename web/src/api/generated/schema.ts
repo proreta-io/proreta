@@ -2149,7 +2149,7 @@ export interface paths {
      *     Refused: the system admin (409 `urn:proreta:problem:system-admin`), any other platform
      *     admin, which includes oneself (409 `urn:proreta:problem:platform-admin`; revoke the flag
      *     first) and an account that is the only active owner of an organization (409
-     *     `urn:proreta:problem:last-owner`). A user who is already deleted answers 204 and changes
+     *     `urn:proreta:problem:last-owner`, whose `detail` names the organizations). A user who is already deleted answers 204 and changes
      *     nothing. Audited as `admin.user.deleted` (`sessionsRevoked`, `membershipsRemoved`,
      *     `identitiesRemoved`), in the user's last used organization. Platform admins only.
      */
