@@ -110,6 +110,13 @@ type Options struct {
 	StatusPages *statuspages.Service
 }
 
+// OnlyOwnerError is auth.ErrLastOwner when deleting a user: Organizations names the organizations
+// (comma separated) that would be left without an active owner.
+type OnlyOwnerError struct{ Organizations string }
+
+func (e *OnlyOwnerError) Error() string { return auth.ErrLastOwner.Error() + ": " + e.Organizations }
+func (e *OnlyOwnerError) Unwrap() error { return auth.ErrLastOwner }
+
 // Service implements the admin operations.
 type Service struct {
 	pool    *db.Pool
@@ -533,6 +540,10 @@ func mapError(op string, err error) error {
 		case "PRA36":
 			return ErrPlatformAdmin
 		case "PRA35":
+			// admin_delete_user names the organizations in DETAIL; admin_set_user_status does not
+			if pgErr.Detail != "" {
+				return &OnlyOwnerError{Organizations: pgErr.Detail}
+			}
 			return auth.ErrLastOwner
 		case "PRA30":
 			return &validation.Error{Fields: []validation.FieldError{{Field: "key", Message: "a plan with this key already exists"}}}

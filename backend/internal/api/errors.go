@@ -208,6 +208,10 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, auth.ErrLastOwner):
 		p.Type, p.Title, p.Status = problemLastOwner, "The organization needs an owner", http.StatusConflict
 		p.Detail = "Make another member an owner first."
+		var only *admin.OnlyOwnerError
+		if errors.As(err, &only) {
+			p.Detail = "The user is the only active owner of " + only.Organizations + ". Make another member an owner first."
+		}
 	case errors.Is(err, auth.ErrSystemAdminMember):
 		p.Type, p.Title, p.Status = problemSystemAdmin, "The platform administrator's membership cannot be changed", http.StatusConflict
 		p.Detail = "It comes from the deployment's configuration (PRORETA_ADMIN_LOGIN)."
