@@ -146,17 +146,23 @@ func b2f(b bool) float64 {
 // slotCounters are the cumulative counters of missed and dropped slots, as sent in a schedule/2
 // hello. They read the same sources as the metrics above; a buffer memory drop counts as a buffer
 // size drop, and results the reporter gave up on (too large alone, unusable answer) as rejected.
+// They continue the counters of the previous process with the same instance id (slotBase).
 func (e *Executor) slotCounters() wire.SlotCounters {
 	var st BufferStats
 	if e.buf != nil {
 		st = e.buf.Stats()
 	}
 	rs := e.rep.Stats()
+	b := e.slotBase
 	return wire.SlotCounters{
-		Missed: wire.MissedCounters{Busy: e.sched.n.missedBusy.Load(), Late: e.sched.n.missedLate.Load(), ScheduleExpired: e.sched.n.missedExpired.Load()},
+		Missed: wire.MissedCounters{
+			Busy: b.Missed.Busy + e.sched.n.missedBusy.Load(), Late: b.Missed.Late + e.sched.n.missedLate.Load(),
+			ScheduleExpired: b.Missed.ScheduleExpired + e.sched.n.missedExpired.Load(),
+		},
 		Dropped: wire.DroppedCounters{
-			BufferSize: st.Drops[dropSize] + st.Drops[dropMemory], BufferAge: st.Drops[dropAge], Unreadable: st.Drops[dropBad],
-			Rejected: rs.Dropped + rs.Outcomes[wire.OutcomeRejected], Superseded: rs.Outcomes[wire.OutcomeSuperseded], TooOld: rs.Outcomes[wire.OutcomeExpired],
+			BufferSize: b.Dropped.BufferSize + st.Drops[dropSize] + st.Drops[dropMemory], BufferAge: b.Dropped.BufferAge + st.Drops[dropAge],
+			Unreadable: b.Dropped.Unreadable + st.Drops[dropBad], Rejected: b.Dropped.Rejected + rs.Dropped + rs.Outcomes[wire.OutcomeRejected],
+			Superseded: b.Dropped.Superseded + rs.Outcomes[wire.OutcomeSuperseded], TooOld: b.Dropped.TooOld + rs.Outcomes[wire.OutcomeExpired],
 		},
 	}
 }

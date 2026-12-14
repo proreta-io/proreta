@@ -145,6 +145,33 @@ func TestCountersStartAtZeroAfterARestart(t *testing.T) {
 	}
 }
 
+// With a state directory the instance id survives a restart, so the counters must too: the gateway
+// diffs the new process's values against the old one's (5 busy, then 7 more after a restart: 12).
+func TestCountersContinueAfterARestartWithState(t *testing.T) {
+	dir := t.TempDir()
+	clk := newFakeClock(t0)
+	gw := newGateway(clk, monitor(t0.Unix(), 60))
+	gw.v2 = true
+	h := newHarness(t, gw, dir)
+	h.waitRunning(1)
+	h.e.sched.n.missedBusy.Add(5)
+	advanceMinutes(h, 4)
+	if c, _ := lastCounters(gw); c == nil || c.Missed.Busy != 5 {
+		t.Fatalf("counters %+v", c)
+	}
+	id := h.e.instanceID
+	h.restart(dir)
+	h.waitRunning(1)
+	if h.e.instanceID != id {
+		t.Fatalf("instance id %q after the restart, want %q", h.e.instanceID, id)
+	}
+	h.e.sched.n.missedBusy.Add(7)
+	advanceMinutes(h, 4)
+	if c, _ := lastCounters(gw); c == nil || c.Missed.Busy != 12 {
+		t.Fatalf("counters %+v after the restart, want busy 12", c)
+	}
+}
+
 // The counters read the reporter's outcomes: rejected includes results the reporter gave up on.
 func TestCountersMapGatewayOutcomes(t *testing.T) {
 	e := New(Config{BaseURL: "http://unused", Token: "x"})

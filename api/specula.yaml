@@ -218,7 +218,7 @@ components:
       type: object
       additionalProperties: false
       required: [missed, dropped]
-      description: "Slots the executor never checked and results it gave up on, cumulative since the process started (a lost or repeated `hello` changes nothing). Send only when the latest answer offered `schedule/2`, and only with `schedule/2` announced in the same `hello`. The gateway turns them into the difference to the previous `hello` of the same `instanceId`; a counter that went down or a new `instanceId` counts from zero."
+      description: "Slots the executor never checked and results it gave up on, cumulative per `instanceId`: since the process started, or, when the executor keeps its `instanceId` across restarts, since that id was first used (a lost or repeated `hello` changes nothing). Send only when the latest answer offered `schedule/2`, and only with `schedule/2` announced in the same `hello`. The gateway turns them into the difference to the previous `hello` of the same `instanceId`; a counter that went down or a new `instanceId` counts from zero."
       properties:
         missed:
           type: object

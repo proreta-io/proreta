@@ -70,8 +70,8 @@ type HelloRequest struct {
 // MaxSlotCounter bounds every counter; a hello beyond it is a 400.
 const MaxSlotCounter = 1_000_000_000_000_000
 
-// SlotCounters are cumulative since the executor process started. Missed slots were never
-// checked; dropped results were checked and then given up on.
+// SlotCounters are cumulative per instance id: an executor that keeps its id across a restart
+// continues them. Missed slots were never checked; dropped results were checked and then given up on.
 type SlotCounters struct {
 	Missed  MissedCounters  `json:"missed"`
 	Dropped DroppedCounters `json:"dropped"`

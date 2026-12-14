@@ -78,6 +78,9 @@ type Executor struct {
 	sched *scheduler
 	// instanceID is random per process; two ids from one token mean two executors share it.
 	instanceID string
+	// slotBase is the slot counters saved by the previous process with the same instanceID; the
+	// gateway diffs against them, so this process continues them instead of starting at zero.
+	slotBase wire.SlotCounters
 
 	// plainHello is set when the gateway rejected a hello with capabilities (an older gateway,
 	// which hands out tcp jobs without them). Only the goroutine that says hello touches it.
@@ -129,8 +132,11 @@ func New(cfg Config) *Executor {
 // loadInstanceID takes the id saved in the state directory, or saves a new one. Without a
 // state directory (or one that cannot be written) the id lasts one process.
 func (e *Executor) loadInstanceID() {
-	if id := e.store.snapshot().InstanceID; id != "" {
-		e.instanceID = id
+	if st := e.store.snapshot(); st.InstanceID != "" {
+		e.instanceID = st.InstanceID
+		if st.SlotCounters != nil {
+			e.slotBase = *st.SlotCounters
+		}
 		return
 	}
 	if err := e.store.update(func(s *state) { s.InstanceID = e.instanceID }); err != nil {
@@ -374,6 +380,12 @@ func (e *Executor) hello(ctx context.Context) error {
 			if modes := e.modes.Load(); !e.noCounters && modes != nil && hasMode(*modes, wire.ModeSchedule2) {
 				c := e.slotCounters()
 				req.SlotCounters = &c
+				// Saved before it is sent, so the gateway never sees a value a restart falls back below.
+				if saved := e.store.snapshot().SlotCounters; saved == nil || *saved != c {
+					if err := e.store.update(func(s *state) { s.SlotCounters = &c }); err != nil {
+						e.cfg.Log.Warn("cannot save the slot counters; losses after a restart may be under-counted", "error", err)
+					}
+				}
 			}
 		}
 	}
