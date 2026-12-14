@@ -154,6 +154,14 @@ func TestIntegrationAdminLoginRotation(t *testing.T) {
 
 	svcA := newBootstrapped(t, env, "a@example.com", hash)
 	tokenA := mustLogin(t, svcA, "a@example.com", "pw")
+	var tenantID, userA uuid.UUID
+	if err := admin.QueryRow(ctx, `SELECT m.tenant_id, m.user_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = 'a@example.com'`).Scan(&tenantID, &userA); err != nil {
+		t.Fatal(err)
+	}
+	_, linkA, err := svcA.CreateInvitation(ctx, auth.Actor{TenantID: tenantID, UserID: userA, IP: testIP}, auth.RoleViewer, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// The Secret now names b@: a@ is disabled, its session revoked, b@ can log in.
 	svcB := newBootstrapped(t, env, "b@example.com", hash)
@@ -162,6 +170,10 @@ func TestIntegrationAdminLoginRotation(t *testing.T) {
 	}
 	if _, err := login(t, svcB, "a@example.com", "pw"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Fatalf("old admin login: err = %v, want ErrInvalidCredentials", err)
+	}
+	// Links the old admin handed out die with its access.
+	if _, err := svcB.LookupInvitation(ctx, linkA, testIP); !errors.Is(err, auth.ErrInvitationInvalid) {
+		t.Fatalf("old admin's invitation: err = %v, want ErrInvitationInvalid", err)
 	}
 	tokenB := mustLogin(t, svcB, "b@example.com", "pw")
 	if _, err := svcB.Authenticate(ctx, tokenB); err != nil {

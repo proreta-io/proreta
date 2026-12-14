@@ -389,7 +389,8 @@ func (s *Service) syncPlatformAdmin(ctx context.Context, tx pgx.Tx, adminID uuid
 }
 
 // retirePreviousOwners disables every other active owner of the tenant (the admin from an
-// earlier PRORETA_ADMIN_LOGIN), deletes their sessions in every tenant and audits it.
+// earlier PRORETA_ADMIN_LOGIN), deletes their sessions and revokes their open invitation links in
+// every tenant, and audits it.
 func (s *Service) retirePreviousOwners(ctx context.Context, tx pgx.Tx, q *authdb.Queries, tenantID, adminID uuid.UUID) error {
 	others, err := q.ListOtherActiveOwners(ctx, authdb.ListOtherActiveOwnersParams{TenantID: tenantID, UserID: adminID})
 	if err != nil {
@@ -402,6 +403,9 @@ func (s *Service) retirePreviousOwners(ctx context.Context, tx pgx.Tx, q *authdb
 		n, err := revokeUserSessions(ctx, tx, old)
 		if err != nil {
 			return fmt.Errorf("revoke previous owner sessions: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT auth_revoke_user_invitations($1)`, old); err != nil {
+			return fmt.Errorf("revoke previous owner invitations: %w", err)
 		}
 		if err := audit.Record(ctx, tx, audit.Entry{
 			TenantID: tenantID, Action: ActionAdminRotated, EntityType: "user", EntityID: old.String(),

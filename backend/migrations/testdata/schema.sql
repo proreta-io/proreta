@@ -1306,6 +1306,7 @@ auth_invitation_lookup(bytea) owner=proreta_owner definer=true acl=proreta_api=X
 auth_login_tenant(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_lookup_api_token(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_lookup_session(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_revoke_user_invitations(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_revoke_user_sessions(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_sync_platform_admin(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_user_organizations(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -2610,6 +2611,30 @@ AS $function$
       AND u.status = 'active'
       AND t.status = 'active'
       AND t.deleted_at IS NULL
+$function$
+CREATE OR REPLACE FUNCTION public.auth_revoke_user_invitations(p_user_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    caller text := current_setting('app.tenant_id', true);
+    t      uuid;
+    n      integer;
+    total  integer := 0;
+BEGIN
+    FOR t IN SELECT DISTINCT i.tenant_id FROM invitations AS i
+             WHERE i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL LOOP
+        PERFORM set_config('app.tenant_id', t::text, true);
+        UPDATE invitations AS i SET revoked_at = now()
+        WHERE i.tenant_id = t AND i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
+        GET DIAGNOSTICS n = ROW_COUNT;
+        total := total + n;
+    END LOOP;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    RETURN total;
+END
 $function$
 CREATE OR REPLACE FUNCTION public.auth_revoke_user_sessions(p_user_id uuid)
  RETURNS integer
