@@ -231,7 +231,7 @@ func (s *server) createIncident(ctx context.Context, project uuid.UUID, b *gen.M
 		return gen.ManagedIncident{}, err
 	}
 	in := incidents.CreateInput{ProjectID: project, Title: b.Title, PublicTitle: deref(b.PublicTitle), Severity: string(b.Severity),
-		Summary: deref(b.Summary), StartedAt: b.StartedAt, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt, CommanderUserID: b.CommanderUserId,
+		Summary: deref(b.Summary), StartedAt: b.StartedAt, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt, AcknowledgedAt: b.AcknowledgedAt, MitigatedAt: b.MitigatedAt, CommanderUserID: b.CommanderUserId,
 		MonitorIDs: deref(b.MonitorIds), ProjectIDs: deref(b.ProjectIds), Tags: deref(b.Tags)}
 	if b.Source != nil {
 		in.Source = string(*b.Source)
@@ -268,7 +268,7 @@ func (s *server) UpdateIncident(ctx context.Context, req gen.UpdateIncidentReque
 	}
 	b := req.Body
 	in := incidents.UpdateInput{Version: b.Version, Title: b.Title, PublicTitle: b.PublicTitle, Summary: b.Summary, DetectedAt: b.DetectedAt, AwareAt: b.AwareAt,
-		StartedAt: b.StartedAt, ResolvedAt: b.ResolvedAt}
+		StartedAt: b.StartedAt, ResolvedAt: b.ResolvedAt, AcknowledgedAt: b.AcknowledgedAt, MitigatedAt: b.MitigatedAt}
 	if b.Severity != nil {
 		v := string(*b.Severity)
 		in.Severity = &v

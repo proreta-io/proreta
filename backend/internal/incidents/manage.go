@@ -332,10 +332,14 @@ type CreateInput struct {
 	Severity    string
 	Summary     string
 	// Status is the starting status: investigating by default, never resolved.
-	Status          string
-	StartedAt       *time.Time
-	DetectedAt      *time.Time
-	AwareAt         *time.Time
+	Status     string
+	StartedAt  *time.Time
+	DetectedAt *time.Time
+	AwareAt    *time.Time
+	// AcknowledgedAt and MitigatedAt record those moments for an incident entered afterwards; when
+	// StartedAt is in the past and they are empty, they stay empty instead of showing now.
+	AcknowledgedAt  *time.Time
+	MitigatedAt     *time.Time
 	CommanderUserID *uuid.UUID
 	// Visibility defaults to restricted for a security incident and tenant otherwise.
 	Visibility string
@@ -381,6 +385,13 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	}
 	if in.Source == SourceSecurity && in.AwareAt == nil {
 		in.AwareAt = &started
+	}
+	if in.MitigatedAt != nil && in.Status != StatusMitigated {
+		verr.Add("mitigatedAt", "needs the status mitigated")
+	}
+	validateMilestones(verr, started, now, nil, in.AcknowledgedAt, in.MitigatedAt)
+	if err := verr.Err(); err != nil {
+		return Incident{}, err
 	}
 	var out Incident
 	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -436,7 +447,13 @@ func (m *Manager) createIn(ctx context.Context, q *incidentsdb.Queries, tx pgx.T
 		return Incident{}, fmt.Errorf("incidents: number: %w", err)
 	}
 	id := uuidv7.New()
-	ack, mitigated := statusTimes(in.Status, nil, nil, now)
+	ack, mitigated := in.AcknowledgedAt, in.MitigatedAt
+	if !started.Before(now.Add(-clockSkew)) {
+		ack, mitigated = statusTimes(in.Status, ack, mitigated, now)
+		if mitigated != nil {
+			ack = capTime(ack, *mitigated)
+		}
+	}
 	user := a.UserID
 	if err := q.InsertManualIncident(ctx, incidentsdb.InsertManualIncidentParams{
 		ID: id, TenantID: a.TenantID, Source: in.Source, Status: in.Status, ProjectID: project, Number: &n, NumberKind: numberKind,
@@ -666,8 +683,10 @@ type UpdateInput struct {
 	Visibility  *string
 	// StartedAt and ResolvedAt correct the times of a manual or security incident after the fact
 	// (incident.manage); ResolvedAt only on a resolved one.
-	StartedAt  *time.Time
-	ResolvedAt *time.Time
+	StartedAt      *time.Time
+	ResolvedAt     *time.Time
+	AcknowledgedAt *time.Time
+	MitigatedAt    *time.Time
 }
 
 // Update changes title, public title, severity, summary, detection and awareness times and
@@ -699,7 +718,8 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			return authz.ErrProjectForbidden
 		}
 		started, resolved, ack, mitigated := cur.StartedAt, cur.ResolvedAt, cur.AcknowledgedAt, cur.MitigatedAt
-		if (in.StartedAt != nil && !in.StartedAt.Equal(cur.StartedAt)) || (in.ResolvedAt != nil && !sameTime(in.ResolvedAt, cur.ResolvedAt)) {
+		if (in.StartedAt != nil && !in.StartedAt.Equal(cur.StartedAt)) || (in.ResolvedAt != nil && !sameTime(in.ResolvedAt, cur.ResolvedAt)) ||
+			(in.AcknowledgedAt != nil && !sameTime(in.AcknowledgedAt, cur.AcknowledgedAt)) || (in.MitigatedAt != nil && !sameTime(in.MitigatedAt, cur.MitigatedAt)) {
 			now := m.now()
 			switch {
 			case cur.Automatic():
@@ -708,6 +728,8 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 				return authz.ErrProjectForbidden
 			case in.ResolvedAt != nil && cur.ResolvedAt == nil:
 				verr.Add("resolvedAt", "the incident is not resolved")
+			case in.MitigatedAt != nil && cur.Status != StatusMitigated && cur.Status != StatusResolved:
+				verr.Add("mitigatedAt", "the incident is not mitigated")
 			default:
 				if in.StartedAt != nil {
 					started = in.StartedAt.UTC()
@@ -719,14 +741,32 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 				if started.After(now.Add(clockSkew)) {
 					verr.Add("startedAt", "must not be in the future")
 				}
+				if in.AcknowledgedAt != nil {
+					t := in.AcknowledgedAt.UTC()
+					ack = &t
+				}
+				if in.MitigatedAt != nil {
+					t := in.MitigatedAt.UTC()
+					mitigated = &t
+				}
 				if resolved != nil {
 					validateWhen(verr, "resolvedAt", *resolved, started, now)
-					ack, mitigated = capTime(ack, *resolved), capTime(mitigated, *resolved)
+					// a time the caller gave is checked below, not silently pulled back
+					if in.AcknowledgedAt == nil {
+						ack = capTime(ack, *resolved)
+					}
+					if in.MitigatedAt == nil {
+						mitigated = capTime(mitigated, *resolved)
+					}
 				}
-				for _, t := range []*time.Time{ack, mitigated} {
-					if t != nil && t.Before(started) {
-						verr.Add("startedAt", "must not be after the first acknowledgement or mitigation")
-						break
+				if in.AcknowledgedAt != nil || in.MitigatedAt != nil {
+					validateMilestones(verr, started, now, resolved, ack, mitigated)
+				} else {
+					for _, t := range []*time.Time{ack, mitigated} {
+						if t != nil && t.Before(started) {
+							verr.Add("startedAt", "must not be after the first acknowledgement or mitigation")
+							break
+						}
 					}
 				}
 			}
@@ -747,7 +787,8 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		}); err != nil {
 			return fmt.Errorf("incidents: update: %w", err)
 		}
-		timesChanged := !started.Equal(cur.StartedAt) || !sameTime(resolved, cur.ResolvedAt)
+		timesChanged := !started.Equal(cur.StartedAt) || !sameTime(resolved, cur.ResolvedAt) ||
+			!sameTime(ack, cur.AcknowledgedAt) || !sameTime(mitigated, cur.MitigatedAt)
 		if timesChanged {
 			if err := q.UpdateIncidentTimes(ctx, incidentsdb.UpdateIncidentTimesParams{StartedAt: started, AcknowledgedAt: ack,
 				MitigatedAt: mitigated, ResolvedAt: resolved, TenantID: a.TenantID, ID: id}); err != nil {
@@ -767,6 +808,12 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		}
 		if !sameTime(resolved, cur.ResolvedAt) {
 			changed = append(changed, "resolvedAt")
+		}
+		if !sameTime(ack, cur.AcknowledgedAt) {
+			changed = append(changed, "acknowledgedAt")
+		}
+		if !sameTime(mitigated, cur.MitigatedAt) {
+			changed = append(changed, "mitigatedAt")
 		}
 		if d.Severity != cur.Severity {
 			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "severity_changed", Audience: AudienceInternal,

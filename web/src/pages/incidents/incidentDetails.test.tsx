@@ -641,6 +641,33 @@ describe("incident times", () => {
     });
   });
 
+  it("lets a maintainer correct the acknowledgement and mitigation time of a mitigated incident", async () => {
+    const mock = mockApi({
+      ...detail({
+        status: "mitigated",
+        acknowledgedAt: "2026-12-12T01:49:00Z",
+        mitigatedAt: "2026-12-12T01:49:00Z",
+      }),
+      "PATCH /api/v1/incidents/i1": () => json(incident({ version: 4 })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const form = screen.getByRole("form", { name: "Edit the incident" });
+    fireEvent.change(within(form).getByLabelText("Acknowledged"), {
+      target: { value: "2026-12-04T05:10" },
+    });
+    fireEvent.change(within(form).getByLabelText("Mitigated"), {
+      target: { value: "2026-12-04T08:45" },
+    });
+    await userEvent.click(within(form).getByRole("button", { name: "Save details" }));
+    expect(await screen.findByText("Details saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 3,
+      acknowledgedAt: new Date("2026-12-04T05:10").toISOString(),
+      mitigatedAt: new Date("2026-12-04T08:45").toISOString(),
+    });
+  });
+
   it("offers the times neither to a member nor for an automatic incident", async () => {
     mockApi(detail({}, "member"));
     const first = renderApp("/incidents/i1");
