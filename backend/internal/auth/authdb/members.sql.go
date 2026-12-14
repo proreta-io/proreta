@@ -84,6 +84,25 @@ func (q *Queries) InsertInvitation(ctx context.Context, arg InsertInvitationPara
 	return err
 }
 
+const isActiveMemberEmail = `-- name: IsActiveMemberEmail :one
+SELECT EXISTS (SELECT 1 FROM memberships AS m JOIN users AS u ON u.id = m.user_id
+               WHERE m.tenant_id = $1 AND u.email = $2 AND u.status = 'active')::boolean AS member
+`
+
+type IsActiveMemberEmailParams struct {
+	TenantID uuid.UUID
+	Email    string
+}
+
+// Whether the address belongs to an active member of the organization (organization or project
+// role): an invitation for such a person takes no member place.
+func (q *Queries) IsActiveMemberEmail(ctx context.Context, arg IsActiveMemberEmailParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isActiveMemberEmail, arg.TenantID, arg.Email)
+	var member bool
+	err := row.Scan(&member)
+	return member, err
+}
+
 const listInvitations = `-- name: ListInvitations :many
 SELECT i.id, i.role, i.label, i.created_at, i.expires_at, i.accepted_at, i.revoked_at, (i.email_hash IS NOT NULL)::boolean AS email_bound,
        c.email AS created_by_login, a.email AS accepted_by_login,

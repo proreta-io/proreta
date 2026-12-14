@@ -146,6 +146,8 @@ type invitationPlan struct {
 	label string
 	// to is the normalised address to mail the link to, "" when nothing is sent.
 	to string
+	// addr is the valid normalised address typed for the invitation, "" when none.
+	addr string
 	// emailHash is the hash of the address the link is bound to, nil when it is not bound.
 	emailHash []byte
 	ttl       time.Duration
@@ -260,6 +262,9 @@ func (s *Service) validateInvitation(ctx context.Context, in InvitationInput) (i
 	addr, addrMsg := "", ""
 	if haveEmail {
 		addr, addrMsg = normalizeEmail(in.Email)
+		if addrMsg == "" {
+			p.addr = addr
+		}
 	}
 	if sendMail {
 		if !s.mail.Features(ctx).Enabled {
@@ -302,9 +307,18 @@ func (s *Service) insertInvitation(ctx context.Context, tx pgx.Tx, a Actor, in I
 	if err != nil {
 		return err
 	}
-	// Permissions first: a refused request must not report a full quota.
-	if err := plans.CheckCreate(ctx, tx, a.TenantID, plans.ResourceMember); err != nil {
-		return err
+	// Permissions first: a refused request must not report a full quota. A link for an address
+	// of a member takes no new place when used; a stranger using it is still checked at the join.
+	member := false
+	if p.addr != "" {
+		if member, err = q.IsActiveMemberEmail(ctx, authdb.IsActiveMemberEmailParams{TenantID: a.TenantID, Email: p.addr}); err != nil {
+			return fmt.Errorf("check invited member: %w", err)
+		}
+	}
+	if !member {
+		if err := plans.CheckCreate(ctx, tx, a.TenantID, plans.ResourceMember); err != nil {
+			return err
+		}
 	}
 	u, err := q.GetUserByID(ctx, a.UserID)
 	if err != nil {

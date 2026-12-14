@@ -62,6 +62,12 @@ WHERE m.tenant_id = @tenant_id
 ORDER BY m.created_at, m.user_id
 LIMIT sqlc.narg(max_rows)::int;
 
+-- name: IsActiveMemberEmail :one
+-- Whether the address belongs to an active member of the organization (organization or project
+-- role): an invitation for such a person takes no member place.
+SELECT EXISTS (SELECT 1 FROM memberships AS m JOIN users AS u ON u.id = m.user_id
+               WHERE m.tenant_id = @tenant_id AND u.email = @email AND u.status = 'active')::boolean AS member;
+
 -- name: InsertInvitation :exec
 INSERT INTO invitations (id, tenant_id, role, label, token_hash, created_by, created_at, expires_at, project_id, email_hash)
 VALUES (@id, @tenant_id, @role, @label, @token_hash, @created_by, @created_at, @expires_at, @project_id, @email_hash);
