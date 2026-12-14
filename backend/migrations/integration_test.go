@@ -50,6 +50,8 @@ var definerAllowList = map[string][]string{
 	"auth_create_tenant":           {"proreta_api"},
 	"auth_count_other_memberships": {"proreta_api"},
 	"auth_revoke_user_sessions":    {"proreta_api"},
+	// The open links of the admin retired by a changed PRORETA_ADMIN_LOGIN, in every tenant.
+	"auth_revoke_user_invitations": {"proreta_api"},
 	// The platform admin panel: the flag of the configured admin, and the
 	// cross-tenant admin operations, each of which checks the acting user's flag inside.
 	"auth_sync_platform_admin":  {"proreta_api"},
