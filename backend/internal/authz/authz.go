@@ -304,7 +304,7 @@ var permissions = []Definition{
 	{"monitor.delete", LevelProject, "Delete monitors"},
 	{"incident.read", LevelProject, "Read incidents, their timeline and follow-ups (restricted ones only as creator, commander, on the access list or as organization owner)"},
 	{"incident.create", LevelProject, "Open manual and security incidents"},
-	{"incident.update", LevelProject, "Post updates, change status, severity and commander, add follow-ups, tags and deadlines"},
+	{"incident.update", LevelProject, "Post updates, change status, severity and commander, add follow-ups, tags and deadlines, archive resolved incidents (manual and automatic)"},
 	{"incident.manage", LevelProject, "Publish incidents on status pages, manage access lists, redact timeline entries, resolve any incident"},
 	{"postmortem.read", LevelProject, "Read postmortems"},
 	{"postmortem.write", LevelProject, "Write postmortems and send them to review"},

@@ -691,14 +691,14 @@ describe("archiving an automatic incident", () => {
     resolvedAt: "2026-12-04T11:00:00Z",
   } as const;
 
-  it("is offered to a manager but not to a member", async () => {
-    mockApi(detail(auto, "member"));
+  it("is offered to a member but not to a viewer", async () => {
+    mockApi(detail(auto, "viewer"));
     const first = renderApp("/incidents/i1");
     await heading();
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
     first.unmount();
 
-    mockApi(detail(auto));
+    mockApi(detail(auto, "member"));
     renderApp("/incidents/i1");
     expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
   });

@@ -238,3 +238,27 @@ func TestIntegrationMergedOpenIncidentStaysOnTheStatusPage(t *testing.T) {
 		t.Fatalf("open merged incident on the page: %d %v", n, err)
 	}
 }
+
+// Archiving an automatic incident needs incident.update, as for a manual one: a member archives
+// it, alone or in bulk, and a viewer cannot.
+func TestIntegrationArchiveAutomaticWithUpdate(t *testing.T) {
+	f := newMgr(t, "incautoarchive")
+	one, two := uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{one, two} {
+		f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, resolved_at, resolve_reason, reason)
+			VALUES ($1, $2, $3, now() - interval '2 hour', now() - interval '1 hour', 'recovered', 'timeout')`, id, tenantA, f.monitor)
+	}
+	if _, err := f.m.Archive(f.ctx, f.actor(f.viewer), one, true); err == nil {
+		t.Fatal("a viewer archived an automatic incident")
+	}
+	if n, err := f.m.ArchiveResolved(f.ctx, f.actor(f.viewer), nil, nil); err != nil || n != 0 {
+		t.Fatalf("a viewer archived in bulk: %d %v", n, err)
+	}
+	got, err := f.m.Archive(f.ctx, f.actor(f.member), one, true)
+	if err != nil || got.ArchivedAt == nil {
+		t.Fatalf("a member archives an automatic incident: %+v %v", got, err)
+	}
+	if n, err := f.m.ArchiveResolved(f.ctx, f.actor(f.member), nil, &f.monitor); err != nil || n != 1 {
+		t.Fatalf("a member archives automatic incidents in bulk: %d %v", n, err)
+	}
+}

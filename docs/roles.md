@@ -29,7 +29,7 @@ Permissions of the `organization` level are held only through an organization ro
 | `monitor.delete` | project | Delete monitors | yes | yes | yes | |
 | `incident.read` | project | Read incidents, their timeline and follow-ups (restricted ones only as creator, commander, on the access list or as organization owner) | yes | yes | yes | yes |
 | `incident.create` | project | Open manual and security incidents | yes | yes | yes | |
-| `incident.update` | project | Post updates, change status, severity and commander, add follow-ups, tags and deadlines | yes | yes | yes | |
+| `incident.update` | project | Post updates, change status, severity and commander, add follow-ups, tags and deadlines, archive resolved incidents (manual and automatic) | yes | yes | yes | |
 | `incident.manage` | project | Publish incidents on status pages, manage access lists, redact timeline entries, resolve any incident | yes | yes | | |
 | `postmortem.read` | project | Read postmortems | yes | yes | yes | yes |
 | `postmortem.write` | project | Write postmortems and send them to review | yes | yes | yes | |
