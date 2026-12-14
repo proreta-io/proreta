@@ -19,7 +19,7 @@ export const LIMITS: { field: keyof ResourceCounts; label: string; hint: string 
   {
     field: "statusPages",
     label: "Status pages",
-    hint: "Public status pages that are not deleted.",
+    hint: "Public status pages per project, and separately at the organization level; deleted ones do not count.",
   },
   {
     field: "specula",
