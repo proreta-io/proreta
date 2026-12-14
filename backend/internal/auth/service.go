@@ -667,7 +667,7 @@ func (s *Service) checkPassword(ctx context.Context, login, password string) (*U
 	if row == nil {
 		return nil, uuid.Nil, credential{}, false, nil
 	}
-	u := &User{ID: row.ID, Login: row.Email, DisplayName: row.DisplayName, IsPlatformAdmin: row.IsPlatformAdmin, IsSystemAdmin: row.IsSystemAdmin, MustChangePassword: s.mustChange(row.PasswordMustChange, row.Email, true), EmailVerified: row.EmailVerifiedAt != nil}
+	u := &User{ID: row.ID, Login: row.Email, DisplayName: row.DisplayName, IsPlatformAdmin: row.IsPlatformAdmin, IsSystemAdmin: row.IsSystemAdmin, MustChangePassword: row.PasswordMustChange, EmailVerified: row.EmailVerifiedAt != nil}
 	ok := match && hash != s.dummy && row.Status == userStatusActive
 	var cred credential
 	if ok {
@@ -834,7 +834,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 			return fmt.Errorf("get password flag: %w", err)
 		}
 		p.PasswordSession = flag.OpenedWithPassword
-		p.MustChangePassword = s.mustChange(flag.PasswordMustChange, flag.Email, flag.OpenedWithPassword)
+		p.MustChangePassword = flag.PasswordMustChange
 		return nil
 	})
 	if errors.Is(err, ErrUnauthenticated) {
@@ -882,7 +882,7 @@ func (s *Service) Me(ctx context.Context, p Principal) (SessionInfo, error) {
 			return err
 		}
 		info = SessionInfo{
-			User:   User{ID: u.ID, Login: u.Email, DisplayName: u.DisplayName, IsPlatformAdmin: u.IsPlatformAdmin, IsSystemAdmin: u.IsSystemAdmin, MustChangePassword: s.mustChange(u.PasswordMustChange, u.Email, p.PasswordSession), EmailVerified: u.EmailVerifiedAt != nil},
+			User:   User{ID: u.ID, Login: u.Email, DisplayName: u.DisplayName, IsPlatformAdmin: u.IsPlatformAdmin, IsSystemAdmin: u.IsSystemAdmin, MustChangePassword: u.PasswordMustChange, EmailVerified: u.EmailVerifiedAt != nil},
 			Tenant: t, Role: role, CSRFToken: p.CSRFToken, ExpiresAt: p.ExpiresAt,
 		}
 		return nil

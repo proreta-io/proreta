@@ -806,84 +806,82 @@ func TestIntegrationOAuthSameIdentityConcurrent(t *testing.T) {
 	}
 }
 
-// A panel reset flags the user, but with password login off the flag cannot be cleared
-// (changePassword is refused), so it must not lock the user out.
-func TestIntegrationMustChangeIgnoredWhilePasswordLoginIsOff(t *testing.T) {
-	e := newOAuthEnv(t, "auth_oauth_mustchange", auth.Options{PasswordLoginDisabled: true})
-	u, err := e.login(auth.OAuthLoginInput{Identity: google("g-mc", "mc@example.com", ""), RegistrationEnabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pgtest.MustExec(t, e.admin, `UPDATE users SET password_must_change = true WHERE id = '`+u.User.ID.String()+`'`)
+// A required password change (a reset in the admin panel, or the Secret's first password) is asked
+// for in every session, opened with the password or a provider, and also while password login is
+// off: changePassword then accepts the temporary password, and afterwards it no longer works.
+func TestIntegrationMustChangeInEverySession(t *testing.T) {
+	for i, c := range []struct {
+		name          string
+		off, provider bool
+	}{
+		{"password login on, password sign-in", false, false},
+		{"password login on, provider sign-in", false, true},
+		{"password login off, provider sign-in", true, true},
+		{"password login off, admin password sign-in", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newOAuthEnv(t, fmt.Sprintf("auth_oauth_mustchange_%d", i), auth.Options{})
+			const next = "another long password"
+			login, temp := "both@example.com", "temporary password from the panel"
+			if c.off && !c.provider {
+				login, temp = "admin", "admin password" // only the admin login signs in with a password
+			} else {
+				reg, err := e.svc.Register(e.ctx, auth.RegisterInput{Email: login, Password: "a long enough password", IP: oauthIP})
+				if err != nil {
+					t.Fatal(err)
+				}
+				uid := reg.User.ID.String()
+				pgtest.MustExec(t, e.admin, `UPDATE users SET email_verified_at = now() WHERE id = '`+uid+`'`) // verified, so the link keeps the password
+				if _, err := e.login(auth.OAuthLoginInput{Identity: google("g-both", login, "")}); err != nil {
+					t.Fatal(err)
+				}
+				hash, _ := crypto.HashPassword(temp, cheap)
+				pgtest.MustExec(t, e.admin, `SELECT admin_reset_user_password((SELECT id FROM users WHERE email = 'admin'), '`+uid+`', '`+hash+`', gen_random_uuid(), '198.51.100.1')`)
+			}
+			svc := e.svc
+			if c.off {
+				svc = e.service(auth.Options{PasswordLoginDisabled: true})
+			}
+			if !c.provider {
+				pgtest.MustExec(t, e.admin, `UPDATE users SET password_must_change = true WHERE email = '`+login+`'`)
+			}
+			principal := func(res auth.LoginResult) auth.Principal {
+				t.Helper()
+				p, err := svc.Authenticate(e.ctx, res.Token)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
 
-	res, err := e.login(auth.OAuthLoginInput{Identity: google("g-mc", "mc@example.com", "")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.User.MustChangePassword {
-		t.Fatal("sign-in: MustChangePassword = true while password login is off")
-	}
-	if p := e.principal(res); p.MustChangePassword {
-		t.Fatal("request: MustChangePassword = true while password login is off")
-	}
+			var res auth.LoginResult
+			var err error
+			if c.provider {
+				res, err = svc.OAuthLogin(e.ctx, auth.OAuthLoginInput{Identity: google("g-both", login, ""), IP: oauthIP})
+			} else {
+				res, err = svc.Login(e.ctx, auth.LoginInput{Login: login, Password: temp, IP: oauthIP})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.User.MustChangePassword || !principal(res).MustChangePassword {
+				t.Fatal("session not forced to change the temporary password")
+			}
 
-	// With password login on, a password session of the same user is forced.
-	on := e.service(auth.Options{})
-	if p, err := on.Authenticate(e.ctx, res.Token); err != nil || p.MustChangePassword {
-		t.Fatalf("provider session with password login on: %v, flag = %v", err, p.MustChangePassword)
-	}
-}
-
-// A reset password is temporary: only a session opened with it is forced to replace it. A
-// provider sign-in of the same user is not, does not clear the flag, and can still change the
-// password; the password session is forced again, and changing the password clears the flag.
-func TestIntegrationMustChangeOnlyInPasswordSessions(t *testing.T) {
-	e := newOAuthEnv(t, "auth_oauth_mustchange_modes", auth.Options{})
-	const pwd, next = "a long enough password", "another long password"
-	reg, err := e.svc.Register(e.ctx, auth.RegisterInput{Email: "both@example.com", Password: pwd, IP: oauthIP})
-	if err != nil {
-		t.Fatal(err)
-	}
-	uid := reg.User.ID.String()
-	pgtest.MustExec(t, e.admin, `UPDATE users SET password_must_change = true, email_verified_at = now() WHERE id = '`+uid+`'`) // verified, so the link keeps the password
-
-	viaProvider, err := e.login(auth.OAuthLoginInput{Identity: google("g-both", "both@example.com", "")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if viaProvider.User.MustChangePassword || e.principal(viaProvider).MustChangePassword {
-		t.Fatal("provider session forced to change the password")
-	}
-	if info, err := e.svc.Me(e.ctx, e.principal(viaProvider)); err != nil || info.User.MustChangePassword {
-		t.Fatalf("provider session, me: %v, flag = %v", err, info.User.MustChangePassword)
-	}
-	if e.count(`SELECT count(*) FROM users WHERE id = $1 AND password_must_change`, uid) != 1 {
-		t.Fatal("a provider sign-in cleared the flag")
-	}
-
-	viaPassword, err := e.svc.Login(e.ctx, auth.LoginInput{Login: "both@example.com", Password: pwd, IP: oauthIP})
-	if err != nil || !viaPassword.User.MustChangePassword || !e.principal(viaPassword).MustChangePassword {
-		t.Fatalf("password session: %v, flag = %v", err, viaPassword.User.MustChangePassword)
-	}
-	// Both sessions live at once, each with its own rule.
-	if e.principal(viaProvider).MustChangePassword || !e.principal(viaPassword).MustChangePassword {
-		t.Fatal("the rule of one session leaked into the other")
-	}
-	// Switching organization keeps how the session was opened.
-	if sw, err := e.svc.SwitchOrganization(e.ctx, e.principal(viaPassword), viaPassword.Tenant.ID, oauthIP, ""); err != nil || !sw.User.MustChangePassword || !e.principal(sw).MustChangePassword {
-		t.Fatalf("switched password session: %v", err)
-	}
-
-	// A provider session can change the password (the replacement session is a password one
-	// with the flag cleared).
-	changed, err := e.svc.ChangePassword(e.ctx, e.principal(viaProvider), auth.ChangePasswordInput{Current: pwd, New: next, IP: oauthIP})
-	if err != nil || changed.User.MustChangePassword || e.principal(changed).MustChangePassword {
-		t.Fatalf("change password in a provider session: %v", err)
-	}
-	if e.count(`SELECT count(*) FROM users WHERE id = $1 AND password_must_change`, uid) != 0 {
-		t.Fatal("flag not cleared by changePassword")
-	}
-	if res, err := e.svc.Login(e.ctx, auth.LoginInput{Login: "both@example.com", Password: next, IP: oauthIP}); err != nil || res.User.MustChangePassword {
-		t.Fatalf("login after the change: %v", err)
+			changed, err := svc.ChangePassword(e.ctx, principal(res), auth.ChangePasswordInput{Current: temp, New: next, IP: oauthIP})
+			if err != nil || changed.User.MustChangePassword || principal(changed).MustChangePassword {
+				t.Fatalf("change password: %v", err)
+			}
+			if e.count(`SELECT count(*) FROM users WHERE email = $1 AND password_must_change`, login) != 0 {
+				t.Fatal("flag not cleared by changePassword")
+			}
+			// Checked with password login on, where only the password decides.
+			if _, err := e.svc.Login(e.ctx, auth.LoginInput{Login: login, Password: temp, IP: oauthIP}); !errors.Is(err, auth.ErrInvalidCredentials) {
+				t.Fatalf("temporary password after the change: %v", err)
+			}
+			if res, err := e.svc.Login(e.ctx, auth.LoginInput{Login: login, Password: next, IP: oauthIP}); err != nil || res.User.MustChangePassword {
+				t.Fatalf("login after the change: %v", err)
+			}
+		})
 	}
 }

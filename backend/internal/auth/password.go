@@ -57,7 +57,8 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: change password: get user: %w", err)
 	}
-	if !s.passwordAllowed(cred.Email) {
+	// A required change is allowed even while password login is off: every session waits for it.
+	if !s.passwordAllowed(cred.Email) && !p.MustChangePassword {
 		return LoginResult{}, ErrPasswordLoginDisabled
 	}
 	if cred.PasswordHash == nil {

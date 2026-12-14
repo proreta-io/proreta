@@ -537,7 +537,7 @@ func (s *Service) oauthSession(ctx context.Context, tx pgx.Tx, in OAuthLoginInpu
 		return LoginResult{}, err
 	}
 	return LoginResult{Token: sess.token, SessionInfo: SessionInfo{
-		User:   User{ID: u.ID, Login: u.Email, DisplayName: u.DisplayName, IsPlatformAdmin: u.IsPlatformAdmin, IsSystemAdmin: u.IsSystemAdmin, MustChangePassword: s.mustChange(u.PasswordMustChange, u.Email, false), EmailVerified: u.EmailVerifiedAt != nil},
+		User:   User{ID: u.ID, Login: u.Email, DisplayName: u.DisplayName, IsPlatformAdmin: u.IsPlatformAdmin, IsSystemAdmin: u.IsSystemAdmin, MustChangePassword: u.PasswordMustChange, EmailVerified: u.EmailVerifiedAt != nil},
 		Tenant: t, Role: role, CSRFToken: sess.csrf, ExpiresAt: sess.expiresAt,
 	}}, nil
 }
@@ -698,13 +698,6 @@ func (s *Service) ListIdentities(ctx context.Context, p Principal) (SignInMethod
 }
 
 // passwordAllowed reports whether a user with this login may sign in with a password.
-// mustChange: the flag counts only in a session opened with the password (a provider sign-in
-// did not use the temporary one) and only for a user who may sign in with a password; otherwise
-// changePassword is refused and the user would be locked out.
-func (s *Service) mustChange(flag bool, login string, viaPassword bool) bool {
-	return flag && viaPassword && s.passwordAllowed(login)
-}
-
 func (s *Service) passwordAllowed(login string) bool {
 	return !s.passwordLoginDisabled || normalizeLogin(login) == s.adminLogin
 }
