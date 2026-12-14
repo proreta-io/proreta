@@ -67,6 +67,8 @@ A link that is not bound (the default, also when it was mailed) can be used by a
 
 A link works once, and for the time chosen. Open invitations count toward the plan's member limit (`max_members`, unlimited on the `internal` plan) until they are used, revoked or expire, so revoke the ones nobody will use.
 
+A link also stops working when the person who created it is no longer active in the organization: when they leave it or are removed from it, and when the platform admin disables or deletes their account. Their open links are revoked at that moment (the list shows them as revoked, and they no longer count toward the member limit); enabling the account again does not bring them back. Owner links the platform admin creates without being a member stay valid while that admin's account is active.
+
 ### When nobody in the organization can invite
 The platform admin can invite people, add an existing account, change roles and remove members from **Admin → Organizations → (the organization)**, without being a member; see "Add a person to an organization" in [the admin panel runbook](admin-panel.md). Those changes are audited as `admin.invitation.created`, `admin.invitation.revoked`, `admin.member.added`, `admin.member.role_changed` and `admin.member.removed`, in place of the `member.*` names above.
 
@@ -76,7 +78,7 @@ Revoke it at once: **Members → Invitations → Revoke**. If it was already use
 The token travels in the URL fragment, which browsers never send to a server, so it is not in the gateway's or the api's access logs. It can still be in the browser history and in whatever chat it was pasted into.
 
 ## "This invitation link is not valid"
-The answer is the same for an unknown, expired, used or revoked link, and for an organization that is suspended or deleted. Ask a maintainer of the organization for a new link. Too many failed attempts from one address are answered 429 for up to 15 minutes (20 failures per 15 minutes per api replica).
+The answer is the same for an unknown, expired, used or revoked link, for a link whose creator has left the organization or was disabled or deleted, and for an organization that is suspended or deleted. Ask a maintainer of the organization for a new link. Too many failed attempts from one address are answered 429 for up to 15 minutes (20 failures per 15 minutes per api replica).
 
 A user who is already a member gets 409 `already-member`; they switch to the organization from the account menu instead. The system admin (`PRORETA_ADMIN_LOGIN`) cannot join other organizations: use a separate normal account, which can be granted platform admin on the user page.
 

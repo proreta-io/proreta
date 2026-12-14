@@ -429,6 +429,40 @@ func (q *Queries) LockUserCredential(ctx context.Context, id uuid.UUID) (LockUse
 	return i, err
 }
 
+const lockUserForJoin = `-- name: LockUserForJoin :one
+SELECT id, email, display_name, status, is_system_admin, password_must_change, email_verified_at
+FROM users
+WHERE id = $1
+FOR SHARE
+`
+
+type LockUserForJoinRow struct {
+	ID                 uuid.UUID
+	Email              string
+	DisplayName        string
+	Status             string
+	IsSystemAdmin      bool
+	PasswordMustChange bool
+	EmailVerifiedAt    *time.Time
+}
+
+// Accepting an invitation holds the user row until the membership is committed: a deletion or a
+// deactivation in flight (FOR UPDATE) finishes first and is seen, or waits and sees the membership.
+func (q *Queries) LockUserForJoin(ctx context.Context, id uuid.UUID) (LockUserForJoinRow, error) {
+	row := q.db.QueryRow(ctx, lockUserForJoin, id)
+	var i LockUserForJoinRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Status,
+		&i.IsSystemAdmin,
+		&i.PasswordMustChange,
+		&i.EmailVerifiedAt,
+	)
+	return i, err
+}
+
 const lockUserForPasswordChange = `-- name: LockUserForPasswordChange :one
 SELECT email, password_hash, status, updated_at, email_verified_at
 FROM users

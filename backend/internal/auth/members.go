@@ -358,6 +358,10 @@ func (s *Service) deleteMembership(ctx context.Context, tx pgx.Tx, a Actor, user
 	if _, err := q.DeleteMembership(ctx, authdb.DeleteMembershipParams{TenantID: a.TenantID, UserID: userID}); err != nil {
 		return fmt.Errorf("delete membership: %w", err)
 	}
+	now := s.clock.Now()
+	if _, err := q.RevokeInvitationsCreatedBy(ctx, authdb.RevokeInvitationsCreatedByParams{TenantID: a.TenantID, UserID: userID, Now: &now}); err != nil {
+		return fmt.Errorf("revoke invitations: %w", err)
+	}
 	meta := map[string]any{"role": roleLabel(m.Role)}
 	if !a.platform {
 		meta["self"] = self

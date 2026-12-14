@@ -100,6 +100,12 @@ UPDATE invitations
 SET accepted_at = @now, accepted_by = @user_id
 WHERE tenant_id = @tenant_id AND id = @id AND accepted_at IS NULL AND revoked_at IS NULL;
 
+-- name: RevokeInvitationsCreatedBy :execrows
+-- The open links a person handed out stop working when the person leaves the organization.
+UPDATE invitations
+SET revoked_at = @now
+WHERE tenant_id = @tenant_id AND created_by = @user_id AND accepted_at IS NULL AND revoked_at IS NULL;
+
 -- name: RevokeInvitation :execrows
 UPDATE invitations
 SET revoked_at = @now

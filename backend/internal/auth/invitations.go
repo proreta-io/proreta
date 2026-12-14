@@ -737,7 +737,8 @@ func (s *Service) AcceptInvitation(ctx context.Context, p Principal, token strin
 	var res LoginResult
 	err = db.WithTenantTx(ctx, s.pool, t.tenantID, func(tx pgx.Tx) error {
 		q := authdb.New(tx)
-		u, err := q.GetUserByID(ctx, p.UserID)
+		// Locked first: a deletion racing this accept must not end with a membership of the tombstone.
+		u, err := q.LockUserForJoin(ctx, p.UserID)
 		if err != nil || u.Status != userStatusActive {
 			return ErrUnauthenticated
 		}
