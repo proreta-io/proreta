@@ -191,6 +191,9 @@ type Incident struct {
 	// AffectedProjectIDs are the projects an organization incident was linked to by hand.
 	AffectedProjectIDs []uuid.UUID
 	PageIDs            []uuid.UUID
+	// ShownPageIDs and ExcludedPageIDs are, for an automatic incident, the pages that list its monitor and show it
+	// or have it unpublished. PageIDs stays the pages a manual or security incident is published on.
+	ShownPageIDs, ExcludedPageIDs []uuid.UUID
 	// PageImpacts is what the incident does to the components and bars of each page it is on.
 	PageImpacts map[uuid.UUID]string
 	Tags        []string
@@ -556,6 +559,21 @@ func (m *Manager) get(ctx context.Context, q *incidentsdb.Queries, a Actor, id u
 		}
 		in.PageIDs = append(in.PageIDs, p.StatusPageID)
 		in.PageImpacts[p.StatusPageID] = p.Impact
+	}
+	if in.Automatic() {
+		auto, err := q.ListAutomaticIncidentPages(ctx, incidentsdb.ListAutomaticIncidentPagesParams(k))
+		if err != nil {
+			return Incident{}, fmt.Errorf("incidents: automatic pages: %w", err)
+		}
+		for _, p := range auto {
+			switch {
+			case !pageVisible(a, p.ProjectID, p.Restricted):
+			case p.Excluded:
+				in.ExcludedPageIDs = append(in.ExcludedPageIDs, p.StatusPageID)
+			default:
+				in.ShownPageIDs = append(in.ShownPageIDs, p.StatusPageID)
+			}
+		}
 	}
 	if in.Refs, err = m.refs(ctx, q, a, id); err != nil {
 		return Incident{}, err

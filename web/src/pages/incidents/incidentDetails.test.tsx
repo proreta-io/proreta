@@ -704,6 +704,51 @@ describe("archiving an automatic incident", () => {
   });
 });
 
+describe("status pages of an automatic incident", () => {
+  const auto: Partial<ManagedIncident> = {
+    source: "monitor",
+    number: null,
+    monitorId: "m1",
+    status: "resolved",
+    resolvedAt: "2026-12-04T11:00:00Z",
+    shownStatusPageIds: ["sp1"],
+    excludedStatusPageIds: [],
+  };
+
+  it("is left off one page and shown there again, without an effect", async () => {
+    const mock = mockApi({
+      ...detail(auto),
+      "DELETE /api/v1/incidents/i1/status-pages/sp1": () =>
+        json(incident({ ...auto, shownStatusPageIds: [], excludedStatusPageIds: ["sp1"] })),
+      "PUT /api/v1/incidents/i1/status-pages/sp1": () => json(incident(auto)),
+    });
+    renderApp("/incidents/i1");
+    const panel = await screen.findByRole("region", { name: "Status pages" });
+    expect(panel).toHaveTextContent("archiving it does not change what a page shows");
+    await userEvent.click(
+      await within(panel).findByRole("button", { name: "Take it off Acme status" }),
+    );
+    expect(await within(panel).findByText("Unpublished")).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Publish on Acme status" }));
+    await waitFor(async () =>
+      expect(await sent(mock, "PUT", "/api/v1/incidents/i1/status-pages/sp1")).toHaveLength(1),
+    );
+    // No impact is sent: an automatic incident takes none.
+    expect(
+      (await sent(mock, "PUT", "/api/v1/incidents/i1/status-pages/sp1"))[0]!.body,
+    ).toBeUndefined();
+  });
+
+  it("cannot be taken off a page while it is open", async () => {
+    mockApi(detail({ ...auto, status: "open", resolvedAt: null }));
+    renderApp("/incidents/i1");
+    const panel = await screen.findByRole("region", { name: "Status pages" });
+    expect(
+      await within(panel).findByRole("button", { name: "Take it off Acme status" }),
+    ).toBeDisabled();
+  });
+});
+
 describe("deleting an incident", () => {
   const resolved = { status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" } as const;
 

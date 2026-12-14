@@ -55,7 +55,7 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 	}
 	var incidents []statuspagesdb.RecentIncidentsRow
 	if len(ids) > 0 {
-		if incidents, err = q.RecentIncidents(ctx, statuspagesdb.RecentIncidentsParams{TenantID: tenantID, MonitorIds: ids, Since: &since}); err != nil {
+		if incidents, err = q.RecentIncidents(ctx, statuspagesdb.RecentIncidentsParams{TenantID: tenantID, PageID: page.ID, MonitorIds: ids, Since: &since}); err != nil {
 			return Snapshot{}, fmt.Errorf("statuspages: incidents: %w", err)
 		}
 	}

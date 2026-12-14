@@ -417,7 +417,9 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
   });
   const toggle = useMutation({
     mutationFn: ({ page, publish }: { page: StatusPage; publish: boolean }) =>
-      publish ? publishIncident(i.id, page.id, impact) : unpublishIncident(i.id, page.id),
+      publish
+        ? publishIncident(i.id, page.id, isAutomatic(i) ? undefined : impact)
+        : unpublishIncident(i.id, page.id),
     onSuccess: (incident, { page, publish }) => {
       setConfirming(null);
       apply(incident);
@@ -428,8 +430,6 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
       fail(err, "Could not change the status page.");
     },
   });
-  if (isAutomatic(i)) return null;
-
   const published = i.statusPageIds ?? [];
   // Pages of the incident's project and the organization's own pages can show it.
   // The pages of its affected projects and every page it is already on are shown too.
@@ -449,6 +449,57 @@ export function PublishPanel({ ctx }: { ctx: IncidentContext }) {
     (id) => i.references?.statusPages.find((p) => p.id === id)?.name ?? [],
   );
   const manages = (p: StatusPage) => canManage && canManageStatusPageOf(can, p.projectId);
+  if (isAutomatic(i)) {
+    // An automatic incident is on every page that lists its monitor by itself; a page can be left off one by one.
+    const shown = i.shownStatusPageIds ?? [];
+    const leftOff = i.excludedStatusPageIds ?? [];
+    const rows = known.filter((p) => shown.includes(p.id) || leftOff.includes(p.id));
+    if (!canManage || (pages.isSuccess && rows.length === 0)) return null;
+    return (
+      <Panel id="publish-heading" title="Status pages">
+        <p className="text-caption text-muted-foreground">
+          This incident is shown by itself on every status page that lists its monitor. Unpublish it
+          to take it off one page; archiving it does not change what a page shows.
+          {i.status !== "resolved" && " An open incident stays on the pages until it is resolved."}
+        </p>
+        {pages.isLoading ? (
+          <Loading label="Loading status pages…" />
+        ) : pages.isError ? (
+          <ErrorState
+            variant="section"
+            title="Cannot load the status pages"
+            detail={incidentErrorMessage(pages.error)}
+            onRetry={() => void pages.refetch()}
+          />
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {rows.map((p) => {
+              const on = shown.includes(p.id);
+              return (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="[overflow-wrap:anywhere]">{p.title}</span>
+                    {!on && <Badge>Unpublished</Badge>}
+                  </span>
+                  {manages(p) && (
+                    <Button
+                      variant={on ? "ghost" : "secondary"}
+                      size="small"
+                      aria-label={on ? `Take it off ${p.title}` : `Publish on ${p.title}`}
+                      disabled={toggle.isPending || (on && i.status !== "resolved")}
+                      onClick={() => toggle.mutate({ page: p, publish: !on })}
+                    >
+                      {on ? "Unpublish" : "Publish"}
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+    );
+  }
   const blocked = !i.publicTitle
     ? "Add a public title (Edit details) before publishing it."
     : i.visibility === "restricted"

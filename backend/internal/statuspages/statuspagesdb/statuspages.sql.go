@@ -502,7 +502,9 @@ FROM (
     FROM incidents AS i
     WHERE i.tenant_id = $1 AND i.monitor_id = ANY($2::uuid[])
       AND i.resolved_at IS NOT NULL AND i.resolved_at >= $3
-      AND i.archived_at IS NULL AND i.merged_into_id IS NULL
+      AND i.merged_into_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM incident_status_page_exclusions AS x
+                      WHERE x.tenant_id = i.tenant_id AND x.incident_id = i.id AND x.status_page_id = $4)
 ) AS r
 WHERE r.n <= 2000
 UNION ALL
@@ -516,6 +518,7 @@ type RecentIncidentsParams struct {
 	TenantID   uuid.UUID
 	MonitorIds []uuid.UUID
 	Since      *time.Time
+	PageID     uuid.UUID
 }
 
 type RecentIncidentsRow struct {
@@ -526,11 +529,17 @@ type RecentIncidentsRow struct {
 }
 
 // Automatic incidents of the given monitors: every open one (a merged one stays until its monitor
-// recovers, the outage is still running), and per monitor the newest resolved ones, archived and
-// merged ones left out, that ended after since (at most 2000 each, so one flapping monitor cannot push
-// out the others), newest first. The heartbeat bars use all of them; the page lists fewer.
+// recovers, the outage is still running), and per monitor the newest resolved ones that ended after
+// since, merged ones and the ones unpublished from this page left out (at most 2000 each, so one
+// flapping monitor cannot push out the others), newest first. The archive does not matter here. The
+// heartbeat bars use all of them; the page lists fewer.
 func (q *Queries) RecentIncidents(ctx context.Context, arg RecentIncidentsParams) ([]RecentIncidentsRow, error) {
-	rows, err := q.db.Query(ctx, recentIncidents, arg.TenantID, arg.MonitorIds, arg.Since)
+	rows, err := q.db.Query(ctx, recentIncidents,
+		arg.TenantID,
+		arg.MonitorIds,
+		arg.Since,
+		arg.PageID,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -180,6 +180,8 @@ func (m *Manager) linkMonitor(ctx context.Context, q *incidentsdb.Queries, a Act
 
 // PublishOnPage shows a manual or security incident on a status page of its project or of the
 // organization. It needs incident.manage, the right to manage that page, and a public title.
+// For an automatic incident it takes back an unpublication: the incident is shown again on a page
+// that lists its monitor (no impact, no public title).
 // impact is what it does to the components and bars of the page: "none", "degraded" or "outage";
 // empty takes the default of the severity on first publication and keeps the current one when the
 // incident is already there.
@@ -187,7 +189,9 @@ func (m *Manager) PublishOnPage(ctx context.Context, a Actor, id, pageID uuid.UU
 	return m.pageLink(ctx, a, id, pageID, true, impact)
 }
 
-// UnpublishFromPage removes the incident from a status page.
+// UnpublishFromPage removes the incident from a status page. An automatic incident is on every
+// page that lists its monitor by itself, so this leaves it off that one page; only a resolved one
+// can be left off (an open outage is not hidden).
 func (m *Manager) UnpublishFromPage(ctx context.Context, a Actor, id, pageID uuid.UUID) (Incident, error) {
 	return m.pageLink(ctx, a, id, pageID, false, "")
 }
@@ -199,8 +203,11 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 		if err != nil {
 			return err
 		}
-		if cur.Automatic() {
-			return ErrAutomatic
+		auto := cur.Automatic()
+		if auto && impact != "" {
+			verr := &validation.Error{}
+			verr.Add("impact", "applies to manual and security incidents only")
+			return verr
 		}
 		page, err := q.StatusPageForIncident(ctx, incidentsdb.StatusPageForIncidentParams{TenantID: a.TenantID, ID: pageID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -216,7 +223,14 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 			return ErrNotFound
 		}
 		kind, action := "page_published", "incident.page_published"
-		if publish {
+		if auto {
+			if err := m.autoPage(ctx, q, a, cur, pageID, publish); err != nil {
+				return err
+			}
+			if !publish {
+				kind, action = "page_unpublished", "incident.page_unpublished"
+			}
+		} else if publish {
 			if cur.Visibility == VisibilityRestricted {
 				return ErrRestricted
 			}
@@ -247,7 +261,7 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 			kind, action = "page_unpublished", "incident.page_unpublished"
 		}
 		data := map[string]any{"statusPageId": pageID.String()}
-		if publish {
+		if publish && !auto {
 			data["impact"] = impact
 		}
 		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: kind, Audience: AudienceInternal, Data: data}); err != nil {
@@ -263,6 +277,27 @@ func (m *Manager) pageLink(ctx context.Context, a Actor, id, pageID uuid.UUID, p
 		return err
 	})
 	return out, err
+}
+
+// autoPage leaves a resolved automatic incident off a status page that lists its monitor, or
+// shows it there again.
+func (m *Manager) autoPage(ctx context.Context, q *incidentsdb.Queries, a Actor, cur Incident, pageID uuid.UUID, publish bool) error {
+	pages, err := q.ListAutomaticIncidentPages(ctx, incidentsdb.ListAutomaticIncidentPagesParams{TenantID: a.TenantID, IncidentID: cur.ID})
+	if err != nil {
+		return fmt.Errorf("incidents: automatic pages: %w", err)
+	}
+	if !slices.ContainsFunc(pages, func(p incidentsdb.ListAutomaticIncidentPagesRow) bool { return p.StatusPageID == pageID }) {
+		verr := &validation.Error{}
+		verr.Add("statusPageId", "does not list the monitor of this incident")
+		return verr
+	}
+	if publish {
+		return q.IncludeOnPage(ctx, incidentsdb.IncludeOnPageParams{TenantID: a.TenantID, IncidentID: cur.ID, StatusPageID: pageID})
+	}
+	if cur.Status != StatusResolved {
+		return fmt.Errorf("%w: only a resolved incident can be unpublished from a page", ErrInvalidTransition)
+	}
+	return q.ExcludeFromPage(ctx, incidentsdb.ExcludeFromPageParams{TenantID: a.TenantID, IncidentID: cur.ID, StatusPageID: pageID})
 }
 
 // mayUsePage: a page of the incident's project (or of a project an organization incident affects) needs statuspage.manage there; an

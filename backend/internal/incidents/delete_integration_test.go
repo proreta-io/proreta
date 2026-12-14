@@ -118,19 +118,24 @@ func TestIntegrationDeleteArchived(t *testing.T) {
 	}
 }
 
-// An archived or merged automatic incident no longer counts against the heartbeat bars or the
-// list of a status page.
-func TestIntegrationArchivedAutomaticIncidentLeavesTheStatusPage(t *testing.T) {
+// The archive only tidies the lists: an archived automatic incident stays on the status pages.
+// What a page does not show is decided per page by unpublishing the incident from it.
+func TestIntegrationArchiveLeavesTheStatusPageAlone(t *testing.T) {
 	f := newMgr(t, "incpagearchive")
 	auto := uuid.New()
 	f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, resolved_at, resolve_reason, reason)
 		VALUES ($1, $2, $3, now() - interval '2 hour', now() - interval '1 hour', 'recovered', 'timeout')`, auto, tenantA, f.monitor)
 	f.exec(`INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id) VALUES ($1, $2, $3)`, tenantA, auto, f.monitor)
+	other := uuid.New()
+	f.exec(`INSERT INTO status_pages (id, tenant_id, slug, title, project_id, published) VALUES ($1, $2, 'acme-internal', 'Internal', $3, true)`, other, tenantA, f.project)
+	for _, page := range []uuid.UUID{f.page, other} {
+		f.exec(`INSERT INTO status_page_components (id, tenant_id, page_id, monitor_id, public_name, position) VALUES (gen_random_uuid(), $1, $2, $3, 'Shop', 0)`, tenantA, page, f.monitor)
+	}
 	since := time.Now().Add(-24 * time.Hour)
-	recent := func() int {
+	recent := func(page uuid.UUID) int {
 		var n int
 		err := db.WithTenantTx(f.ctx, f.api, uuid.MustParse(tenantA), func(tx pgx.Tx) error {
-			rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA),
+			rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA), PageID: page,
 				MonitorIds: []uuid.UUID{f.monitor}, Since: &since})
 			n = len(rows)
 			return err
@@ -140,30 +145,49 @@ func TestIntegrationArchivedAutomaticIncidentLeavesTheStatusPage(t *testing.T) {
 		}
 		return n
 	}
-	if n := recent(); n != 1 {
-		t.Fatalf("before archiving: %d", n)
-	}
-	// Archiving an automatic incident changes public figures: a project member may not, a manager may.
-	_, err := f.m.Archive(f.ctx, f.actor(f.member), auto, true)
-	mustErr(t, err, authz.ErrProjectForbidden)
-	if n, err := f.m.ArchiveResolved(f.ctx, f.actor(f.member), nil, nil); err != nil || n != 0 {
-		t.Fatalf("a member's bulk archive took %d automatic incidents: %v", n, err)
-	}
-	if n := recent(); n != 1 {
-		t.Fatalf("a refused archive changed the page: %d", n)
+	if recent(f.page) != 1 || recent(other) != 1 {
+		t.Fatal("a resolved automatic incident is on every page that lists its monitor")
 	}
 	if _, err := f.m.Archive(f.ctx, f.actor(f.owner), auto, true); err != nil {
 		t.Fatal(err)
 	}
-	if n := recent(); n != 0 {
-		t.Fatalf("archived incident still on the page: %d", n)
+	if recent(f.page) != 1 || recent(other) != 1 {
+		t.Fatal("archiving changed a status page")
 	}
-	if _, err := f.m.Archive(f.ctx, f.actor(f.owner), auto, false); err != nil {
+
+	// A member may not unpublish; a manager may, and only from the page named.
+	_, err := f.m.UnpublishFromPage(f.ctx, f.actor(f.member), auto, f.page)
+	mustErr(t, err, authz.ErrProjectForbidden)
+	got, err := f.m.UnpublishFromPage(f.ctx, f.actor(f.owner), auto, f.page)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n := recent(); n != 1 {
-		t.Fatalf("unarchived incident is back: %d", n)
+	if recent(f.page) != 0 || recent(other) != 1 {
+		t.Fatalf("unpublished from one page: %d and %d", recent(f.page), recent(other))
 	}
+	if len(got.ExcludedPageIDs) != 1 || got.ExcludedPageIDs[0] != f.page || len(got.ShownPageIDs) != 1 || got.ShownPageIDs[0] != other {
+		t.Fatalf("pages of the incident: shown %v, left off %v", got.ShownPageIDs, got.ExcludedPageIDs)
+	}
+
+	// An impact belongs to manual incidents; a page that does not list the monitor is refused.
+	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.owner), auto, f.page, "outage")
+	mustField(t, err, "impact")
+	f.exec(`DELETE FROM status_page_components WHERE tenant_id = $1 AND page_id = $2`, tenantA, other)
+	_, err = f.m.UnpublishFromPage(f.ctx, f.actor(f.owner), auto, other)
+	mustField(t, err, "statusPageId")
+
+	if _, err := f.m.PublishOnPage(f.ctx, f.actor(f.owner), auto, f.page, ""); err != nil {
+		t.Fatal(err)
+	}
+	if recent(f.page) != 1 {
+		t.Fatal("publishing again did not bring the incident back")
+	}
+
+	// An open outage is not hidden.
+	open := uuid.New()
+	f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, reason) VALUES ($1, $2, $3, now() - interval '5 minute', 'timeout')`, open, tenantA, f.monitor)
+	_, err = f.m.UnpublishFromPage(f.ctx, f.actor(f.owner), open, f.page)
+	mustErr(t, err, incidents.ErrInvalidTransition)
 }
 
 // Archived incidents of other monitors, newer than the ones of the monitor being cleared, must
@@ -205,7 +229,7 @@ func TestIntegrationMergedOpenIncidentStaysOnTheStatusPage(t *testing.T) {
 	since := time.Now().Add(-24 * time.Hour)
 	var n int
 	err := db.WithTenantTx(f.ctx, f.api, uuid.MustParse(tenantA), func(tx pgx.Tx) error {
-		rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA),
+		rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA), PageID: f.page,
 			MonitorIds: []uuid.UUID{f.monitor}, Since: &since})
 		n = len(rows)
 		return err

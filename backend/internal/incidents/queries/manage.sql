@@ -289,6 +289,25 @@ ON CONFLICT (tenant_id, incident_id, status_page_id) DO UPDATE SET impact = EXCL
 -- name: UnpublishFromPage :execrows
 DELETE FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND status_page_id = @status_page_id;
 
+-- name: ListAutomaticIncidentPages :many
+-- The status pages that list the monitor of an automatic incident, and whether the incident was
+-- unpublished from each (an exclusion).
+SELECT sp.id AS status_page_id, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted,
+       EXISTS (SELECT 1 FROM incident_status_page_exclusions AS x
+               WHERE x.tenant_id = i.tenant_id AND x.incident_id = i.id AND x.status_page_id = sp.id)::boolean AS excluded
+FROM incidents AS i
+JOIN status_page_components AS c ON c.tenant_id = i.tenant_id AND c.monitor_id = i.monitor_id
+JOIN status_pages AS sp ON sp.tenant_id = c.tenant_id AND sp.id = c.page_id AND sp.deleted_at IS NULL
+WHERE i.tenant_id = @tenant_id AND i.id = @incident_id
+ORDER BY sp.id;
+
+-- name: ExcludeFromPage :exec
+INSERT INTO incident_status_page_exclusions (tenant_id, incident_id, status_page_id) VALUES (@tenant_id, @incident_id, @status_page_id)
+ON CONFLICT DO NOTHING;
+
+-- name: IncludeOnPage :exec
+DELETE FROM incident_status_page_exclusions WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND status_page_id = @status_page_id;
+
 -- name: ListIncidentPages :many
 SELECT status_page_id FROM incident_status_pages WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY status_page_id;
 

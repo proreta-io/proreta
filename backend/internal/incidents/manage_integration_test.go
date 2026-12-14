@@ -426,7 +426,7 @@ func TestIntegrationRestrictedVisibility(t *testing.T) {
 		t.Fatalf("dashboard incidents of the monitor: %+v %v", list, err)
 	}
 	err = db.WithTenantTx(f.ctx, f.api, uuid.MustParse(tenantA), func(tx pgx.Tx) error {
-		rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA),
+		rows, err := statuspagesdb.New(tx).RecentIncidents(f.ctx, statuspagesdb.RecentIncidentsParams{TenantID: uuid.MustParse(tenantA), PageID: f.page,
 			MonitorIds: []uuid.UUID{f.monitor}, Since: &from})
 		if err != nil {
 			return err
@@ -771,8 +771,9 @@ func TestIntegrationManualAndAutomaticCoexist(t *testing.T) {
 	mustErr(t, err, incidents.ErrAutomatic)
 	_, err = f.m.UnlinkMonitor(f.ctx, f.actor(f.owner), auto, f.monitor)
 	mustErr(t, err, incidents.ErrAutomatic)
+	// Publishing is for manual incidents; an automatic one is on the pages that list its monitor already.
 	_, err = f.m.PublishOnPage(f.ctx, f.actor(f.owner), auto, f.page, "")
-	mustErr(t, err, incidents.ErrAutomatic)
+	mustField(t, err, "statusPageId")
 	// Annotations are allowed.
 	sev, title := "sev2", "Shop down"
 	if up, err := f.m.Update(f.ctx, f.actor(f.member), auto, incidents.UpdateInput{Version: got.Version, Severity: &sev, Title: &title}); err != nil || up.Severity != "sev2" {
