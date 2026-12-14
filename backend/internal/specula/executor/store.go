@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/proreta-io/proreta/backend/internal/specula/wire"
 )
 
 const (
@@ -24,6 +26,9 @@ type state struct {
 	// InstanceID identifies this executor across restarts; the gateway counts distinct ids per
 	// token to notice two executors that share one.
 	InstanceID string `json:"instanceId,omitempty"`
+	// SlotCounters is the latest value sent in a hello; the next process with this InstanceID
+	// continues from it.
+	SlotCounters *wire.SlotCounters `json:"slotCounters,omitempty"`
 	// Cursor is the oldest result of the buffer that was not acknowledged.
 	Cursor *cursor `json:"cursor,omitempty"`
 }
