@@ -38,6 +38,14 @@ func sqlState(err error) string {
 	return ""
 }
 
+func pgDetail(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Detail
+	}
+	return ""
+}
+
 // seedPlatform creates the default tenant with the platform admin (flag set directly), tenant A
 // (owner userOwnerA, two http monitors, one heartbeat, one deleted monitor, one session) and
 // tenant B (owner userOwnerB).

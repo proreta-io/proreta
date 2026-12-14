@@ -444,10 +444,13 @@ function DeleteDialog({ user, onClose }: { user: AdminUserDetail["user"]; onClos
     >
       <p>
         This cannot be undone. The person is signed out, removed from every organization and
-        project, and loses the password and linked Google or GitHub sign-ins. The address becomes
-        free, so the person can register again as a new account with none of the old data. The
-        record stays as a deleted user, so audit history keeps pointing at it. Disable the user
-        instead to keep the account.
+        project, and loses the password and linked Google or GitHub sign-ins. The record stays as a
+        deleted user, so audit history keeps pointing at it.
+      </p>
+      <p>
+        Deleting does not block the person: the address becomes free, and with open registration or
+        a claimed sign-in domain their next Google or GitHub sign-in creates a new account. To keep
+        someone out, disable the user instead.
       </p>
       <Field label={`Type ${user.login} to confirm`}>
         {(control) => (

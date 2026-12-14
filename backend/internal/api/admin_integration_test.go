@@ -750,7 +750,9 @@ func TestIntegrationAdminDeleteUser(t *testing.T) {
 	ah := withCSRF(adminCookie, adminCSRF)
 	problem := func(r response) any { return r.body["type"] }
 
-	if r := c.do(http.MethodDelete, "/api/v1/admin/users/"+user, "", ah); r.code != http.StatusConflict || problem(r) != "urn:proreta:problem:last-owner" {
+	orgName := reg.body["organization"].(map[string]any)["name"].(string)
+	if r := c.do(http.MethodDelete, "/api/v1/admin/users/"+user, "", ah); r.code != http.StatusConflict || problem(r) != "urn:proreta:problem:last-owner" ||
+		r.body["detail"] != "The user is the only active owner of "+orgName+". Make another member an owner first." {
 		t.Fatalf("delete the only owner: %d %s", r.code, r.raw)
 	}
 	adminID := c.do(http.MethodGet, "/api/v1/auth/me", "", adminCookie).body["user"].(map[string]any)["id"].(string)

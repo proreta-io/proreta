@@ -1482,6 +1482,7 @@ DECLARE
     v_sessions   integer;
     v_members    integer := 0;
     v_identities integer;
+    v_orgs       text;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
     SELECT u.status, u.is_platform_admin, u.is_system_admin INTO v_status, v_admin, v_system
@@ -1503,12 +1504,13 @@ BEGIN
     -- serialise the owner check per organization: without it two calls for the two owners both see the other as active
     PERFORM 1 FROM tenants AS tn WHERE tn.id IN (SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id AND m.role = 'owner') ORDER BY tn.id FOR UPDATE;
     -- an organization must keep an active owner (the predicate of admin_set_user_status)
-    IF EXISTS (
-        SELECT 1 FROM memberships AS m JOIN tenants AS tn ON tn.id = m.tenant_id
-        WHERE m.user_id = p_user_id AND m.role = 'owner' AND tn.deleted_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM memberships AS o JOIN users AS ou ON ou.id = o.user_id
-                          WHERE o.tenant_id = m.tenant_id AND o.role = 'owner' AND o.user_id <> p_user_id AND ou.status = 'active')) THEN
-        RAISE EXCEPTION 'admin: the user is the only active owner of an organization' USING ERRCODE = 'PRA35';
+    SELECT string_agg(tn.name, ', ' ORDER BY tn.name) INTO v_orgs
+    FROM memberships AS m JOIN tenants AS tn ON tn.id = m.tenant_id
+    WHERE m.user_id = p_user_id AND m.role = 'owner' AND tn.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM memberships AS o JOIN users AS ou ON ou.id = o.user_id
+                      WHERE o.tenant_id = m.tenant_id AND o.role = 'owner' AND o.user_id <> p_user_id AND ou.status = 'active');
+    IF v_orgs IS NOT NULL THEN
+        RAISE EXCEPTION 'admin: the user is the only active owner of %', v_orgs USING ERRCODE = 'PRA35', DETAIL = v_orgs;
     END IF;
     -- the audit tenant is read while the memberships still exist
     v_tenant := admin_user_audit_tenant(p_user_id);

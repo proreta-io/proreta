@@ -235,6 +235,7 @@ describe("admin user: delete account", () => {
     });
     renderApp("/admin/users/u-1");
     const dialog = await openDialog();
+    expect(within(dialog).getByText(/Deleting does not block the person/)).toBeInTheDocument();
     const confirm = within(dialog).getByRole("button", { name: "Delete account" });
     await userEvent.click(confirm);
     expect(requests(fetchMock, "DELETE", "/api/v1/admin/users/u-1")).toHaveLength(0);
@@ -255,7 +256,8 @@ describe("admin user: delete account", () => {
       "DELETE /api/v1/admin/users/u-1": () =>
         problem(409, "Conflict", {
           type: "urn:proreta:problem:last-owner",
-          detail: "The user is the only owner of an organization.",
+          detail:
+            "The user is the only active owner of Alpha Corp. Make another member an owner first.",
         }),
     });
     renderApp("/admin/users/u-1");
@@ -266,7 +268,9 @@ describe("admin user: delete account", () => {
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete account" }));
     expect(
-      await within(dialog).findByText("The user is the only owner of an organization."),
+      await within(dialog).findByText(
+        "The user is the only active owner of Alpha Corp. Make another member an owner first.",
+      ),
     ).toBeInTheDocument();
   });
 

@@ -83,13 +83,14 @@ func TestIntegrationAdminDeleteUser(t *testing.T) {
 		pgtest.MustExec(t, admin, `DELETE FROM users WHERE id = '`+other+`'`)
 		// The only active owner of an organization: userOwnerB is the second owner of A but its
 		// own organization B has no other owner except the victim (maintainer), so B refuses.
-		if _, _, _, _, err := del(userPlatform, userOwnerB); sqlState(err) != "PRA35" {
-			t.Errorf("only owner of B: err = %v, want PRA35", err)
+		// The refusal names the organization in DETAIL, which the API shows; A has another owner.
+		if _, _, _, _, err := del(userPlatform, userOwnerB); sqlState(err) != "PRA35" || pgDetail(err) != "Beta Ltd" {
+			t.Errorf("only owner of B: err = %v (detail %q), want PRA35 naming Beta Ltd", err, pgDetail(err))
 		}
 		// Owners who are disabled do not count as another owner of A.
 		pgtest.MustExec(t, admin, `UPDATE users SET status = 'disabled' WHERE id IN ('`+userOwnerA+`', '`+userOwnerB+`')`)
-		if _, _, _, _, err := del(userPlatform, userVictim); sqlState(err) != "PRA35" {
-			t.Errorf("owner next to disabled owners: err = %v, want PRA35", err)
+		if _, _, _, _, err := del(userPlatform, userVictim); sqlState(err) != "PRA35" || pgDetail(err) != "Alpha Corp" {
+			t.Errorf("owner next to disabled owners: err = %v (detail %q), want PRA35 naming Alpha Corp", err, pgDetail(err))
 		}
 		pgtest.MustExec(t, admin, `UPDATE users SET status = 'active' WHERE id IN ('`+userOwnerA+`', '`+userOwnerB+`')`)
 		if n := countAudit(t, admin, "admin.user.deleted"); n != 0 {
