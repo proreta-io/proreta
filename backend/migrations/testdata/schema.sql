@@ -2346,6 +2346,8 @@ CREATE OR REPLACE FUNCTION public.admin_set_user_status(p_actor uuid, p_user_id 
 AS $function$
 #variable_conflict use_column
 DECLARE
+    caller   text := current_setting('app.tenant_id', true);
+    v_link_tenant uuid;
     v_status text;
     v_system boolean;
     v_tenant uuid;
@@ -2383,6 +2385,14 @@ BEGIN
     IF p_status = 'disabled' THEN
         SELECT count(*)::integer INTO v_n FROM sessions AS s WHERE s.user_id = p_user_id AND s.expires_at > now();
         PERFORM auth_revoke_user_sessions(p_user_id);
+        -- links the person handed out must not outlive their access; enabling again does not bring them back
+        FOR v_link_tenant IN SELECT DISTINCT i.tenant_id FROM invitations AS i
+                 WHERE i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL LOOP
+            PERFORM set_config('app.tenant_id', v_link_tenant::text, true);
+            UPDATE invitations AS i SET revoked_at = now()
+            WHERE i.tenant_id = v_link_tenant AND i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
+        END LOOP;
+        PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
     END IF;
     v_tenant := admin_user_audit_tenant(p_user_id);
     IF v_tenant IS NOT NULL THEN

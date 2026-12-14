@@ -471,6 +471,27 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 	return result.RowsAffected(), nil
 }
 
+const revokeInvitationsCreatedBy = `-- name: RevokeInvitationsCreatedBy :execrows
+UPDATE invitations
+SET revoked_at = $1
+WHERE tenant_id = $2 AND created_by = $3 AND accepted_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeInvitationsCreatedByParams struct {
+	Now      *time.Time
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+// The open links a person handed out stop working when the person leaves the organization.
+func (q *Queries) RevokeInvitationsCreatedBy(ctx context.Context, arg RevokeInvitationsCreatedByParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeInvitationsCreatedBy, arg.Now, arg.TenantID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateMembershipIncidentAccess = `-- name: UpdateMembershipIncidentAccess :execrows
 UPDATE memberships
 SET incident_access = nullif($1::text, '')

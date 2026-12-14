@@ -17,6 +17,14 @@ SELECT id, email, display_name, status, is_platform_admin, is_system_admin, pass
 FROM users
 WHERE id = @id;
 
+-- name: LockUserForJoin :one
+-- Accepting an invitation holds the user row until the membership is committed: a deletion or a
+-- deactivation in flight (FOR UPDATE) finishes first and is seen, or waits and sees the membership.
+SELECT id, email, display_name, status, is_system_admin, password_must_change, email_verified_at
+FROM users
+WHERE id = @id
+FOR SHARE;
+
 -- name: GetPasswordMustChange :one
 -- Read for every authenticated request: while it is true the api answers only the session and
 -- password-change operations. opened_with_password: only a session opened with the password is
