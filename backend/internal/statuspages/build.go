@@ -88,9 +88,23 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 			FailingLocations: int(c.FailingLocations), DownLocations: int(c.DownLocations)})
 		var bars []Day
 		var uptime *float64
-		if c.MonitorType == "heartbeat" {
+		switch {
+		case page.BarSource == BarSourceIncidents:
+			// A monitor whose incidents are off, or not listed on the page, colours nothing and stays green.
+			var own []Interval
+			if c.IncidentsEnabled && c.IncidentsOnStatusPage {
+				own = byMonitor[c.MonitorID]
+			}
+			bars, uptime = HeartbeatDays(days, c.MonitorCreatedAt, now, own)
+			if st != NoData {
+				st = Operational
+				if slices.ContainsFunc(own, func(iv Interval) bool { return iv.End == nil }) {
+					st = Outage
+				}
+			}
+		case c.MonitorType == "heartbeat":
 			bars, uptime = HeartbeatDays(days, c.MonitorCreatedAt, now, byMonitor[c.MonitorID])
-		} else {
+		default:
 			bars, uptime = CheckDays(days, counts[c.MonitorID])
 		}
 		snap.Components = append(snap.Components, Component{Name: c.PublicName, Group: c.GroupName, Status: st, Uptime: uptime, Days: bars})

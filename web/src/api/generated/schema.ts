@@ -5767,6 +5767,7 @@ export interface components {
       passwordProtected: boolean;
       /** @description Only signed-in people of the page's project (or organization, for an organization-level page) can open it; others are sent to the sign-in. Excludes a password and custom domains. */
       membersOnly: boolean;
+      barSource: components["schemas"]["StatusPageBarSource"];
       /**
        * @description Where visitors open the page (`<public URL>/status/<slug>`); answers 404 while unpublished
        * @example https://proreta.example.com/status/acme
@@ -5907,7 +5908,20 @@ export interface components {
       published?: boolean;
       /** @description true limits the page to signed-in members; 422 while the page has a password or a custom domain */
       membersOnly?: boolean;
+      barSource?: components["schemas"]["StatusPageBarSource"];
     };
+    /**
+     * @description What colours the daily bars, the uptime and the state of the components of the page.
+     *     `checks` (the default) follows the raw check results of HTTP and TCP monitors, so one failed
+     *     check can colour a day before an incident opens. `incidents` follows the incidents of each
+     *     monitor for every monitor type: a component is down while one of its incidents is open, and a
+     *     day is coloured by the share of it an incident covers. In this mode a monitor with incidents
+     *     switched off (**Open incidents**, or **Show its incidents on status pages**) and an incident
+     *     unpublished from the page colour nothing, so the component stays green. A failing monitor
+     *     shows only after `failure_threshold` failed checks in a row, when its incident opens.
+     * @enum {string}
+     */
+    StatusPageBarSource: "checks" | "incidents";
     StatusPagePasswordPut: {
       /** Format: password */
       password: string;

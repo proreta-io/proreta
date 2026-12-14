@@ -637,6 +637,7 @@ const statusPage = {
   published: true,
   passwordProtected: false,
   membersOnly: false,
+  barSource: "checks",
   publicUrl: "http://localhost:5173/status/acme",
   componentCount: 0,
   createdAt: day(20),
