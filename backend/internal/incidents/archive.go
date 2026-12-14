@@ -13,7 +13,8 @@ import (
 
 // Archive moves a resolved incident to the archive, or back (incident.update; archiving an
 // automatic incident needs incident.manage). Only a resolved incident can be archived. The archive
-// hides it from the default list and, if automatic, from status pages; its timeline and number stay.
+// hides it from the default list only; status pages are not affected (an automatic incident is
+// taken off a page with UnpublishFromPage). Its timeline and number stay.
 func (m *Manager) Archive(ctx context.Context, a Actor, id uuid.UUID, archive bool) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -21,7 +22,7 @@ func (m *Manager) Archive(ctx context.Context, a Actor, id uuid.UUID, archive bo
 		if err != nil {
 			return err
 		}
-		// Archiving an automatic incident takes it out of the public figures, so it needs incident.manage.
+		// shortcut: archiving an automatic incident still needs incident.manage, as when it changed the status pages; relax with the owner's word.
 		if archive && cur.Automatic() && !a.can(cur, "incident.manage") {
 			return authz.ErrProjectForbidden
 		}
