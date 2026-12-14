@@ -3480,12 +3480,23 @@ export interface paths {
      *     the page; without it a first publication takes the default of the severity (`sev1` outage,
      *     `sev2` and `sev3` degraded, otherwise none) and a repeated one keeps the current value.
      *     Repeating the call with an `impact` changes it.
+     *
+     *     An automatic incident is shown by itself on every page that lists its monitor, so for it this
+     *     call takes back an earlier `unpublishIncident`: the incident is shown again on that page. It
+     *     takes no `impact` (422) and needs no public title; a page that does not list the monitor is
+     *     422 on `statusPageId`.
      */
     put: operations["publishIncident"];
     post?: never;
     /**
      * Take an incident off a status page
      * @description Removes the incident from the page (the same rights as `publishIncident`; 404 when it is not on it); the page is rebuilt at once.
+     *
+     *     An automatic incident is on every page that lists its monitor, so for it this call leaves it
+     *     off that one page (`shownStatusPageIds` and `excludedStatusPageIds` of the incident name the pages). Only a resolved
+     *     automatic incident can be left off a page (409 `urn:proreta:problem:invalid-transition` while it
+     *     is open), and the page must list its monitor (422 on `statusPageId`). The archive does not
+     *     change what a status page shows.
      */
     delete: operations["unpublishIncident"];
     options?: never;
@@ -6239,6 +6250,10 @@ export interface components {
       /** @description The projects an organization incident was linked to by hand (see `linkIncidentProject`) */
       affectedProjectIds?: string[];
       statusPageIds?: string[];
+      /** @description For an automatic incident, the pages that list its monitor and show it; empty for other incidents (they are published by hand, see `statusPageIds`) */
+      shownStatusPageIds?: string[];
+      /** @description For an automatic incident, the pages that list its monitor but have it unpublished (see `unpublishIncident`); empty for other incidents */
+      excludedStatusPageIds?: string[];
       /** @description For each status page the incident is published on, what it does to the linked components and daily bars */
       statusPageImpacts?: {
         [key: string]: components["schemas"]["StatusPageImpact"];
@@ -12364,6 +12379,7 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

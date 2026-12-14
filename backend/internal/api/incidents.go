@@ -1054,6 +1054,8 @@ func toManagedIncident(in incidents.Incident, detail bool) gen.ManagedIncident {
 	if detail {
 		monitorIDs, pageIDs, tags, projectIDs := orEmpty(in.MonitorIDs), orEmpty(in.PageIDs), orEmpty(in.Tags), orEmpty(in.AffectedProjectIDs)
 		out.MonitorIds, out.StatusPageIds, out.Tags, out.AffectedProjectIds = &monitorIDs, &pageIDs, &tags, &projectIDs
+		shownPageIDs, excludedPageIDs := orEmpty(in.ShownPageIDs), orEmpty(in.ExcludedPageIDs)
+		out.ShownStatusPageIds, out.ExcludedStatusPageIds = &shownPageIDs, &excludedPageIDs
 		refs := gen.IncidentReferences{Monitors: []gen.IncidentMonitorReference{}, Projects: []gen.IncidentReference{}, StatusPages: []gen.IncidentReference{}}
 		for _, m := range in.Refs.Monitors {
 			refs.Monitors = append(refs.Monitors, gen.IncidentMonitorReference{Id: m.ID, Name: m.Name, ProjectId: m.ProjectID, ProjectName: m.ProjectName})

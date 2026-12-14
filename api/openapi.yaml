@@ -6337,6 +6337,11 @@ paths:
         the page; without it a first publication takes the default of the severity (`sev1` outage,
         `sev2` and `sev3` degraded, otherwise none) and a repeated one keeps the current value.
         Repeating the call with an `impact` changes it.
+
+        An automatic incident is shown by itself on every page that lists its monitor, so for it this
+        call takes back an earlier `unpublishIncident`: the incident is shown again on that page. It
+        takes no `impact` (422) and needs no public title; a page that does not list the monitor is
+        422 on `statusPageId`.
       tags: [incidents]
       security:
         - cookieAuth: []
@@ -6375,7 +6380,14 @@ paths:
       operationId: unpublishIncident
       x-experimental: true
       summary: Take an incident off a status page
-      description: Removes the incident from the page (the same rights as `publishIncident`; 404 when it is not on it); the page is rebuilt at once.
+      description: |
+        Removes the incident from the page (the same rights as `publishIncident`; 404 when it is not on it); the page is rebuilt at once.
+
+        An automatic incident is on every page that lists its monitor, so for it this call leaves it
+        off that one page (`shownStatusPageIds` and `excludedStatusPageIds` of the incident name the pages). Only a resolved
+        automatic incident can be left off a page (409 `urn:proreta:problem:invalid-transition` while it
+        is open), and the page must list its monitor (422 on `statusPageId`). The archive does not
+        change what a status page shows.
       tags: [incidents]
       security:
         - cookieAuth: []
@@ -6400,6 +6412,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/incidents/{incidentId}/tags:
@@ -11572,6 +11586,18 @@ components:
             format: uuid
         statusPageIds:
           type: array
+          items:
+            type: string
+            format: uuid
+        shownStatusPageIds:
+          type: array
+          description: For an automatic incident, the pages that list its monitor and show it; empty for other incidents (they are published by hand, see `statusPageIds`)
+          items:
+            type: string
+            format: uuid
+        excludedStatusPageIds:
+          type: array
+          description: For an automatic incident, the pages that list its monitor but have it unpublished (see `unpublishIncident`); empty for other incidents
           items:
             type: string
             format: uuid

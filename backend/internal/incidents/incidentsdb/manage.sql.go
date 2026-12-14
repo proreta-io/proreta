@@ -275,6 +275,22 @@ func (q *Queries) DeleteTags(ctx context.Context, arg DeleteTagsParams) error {
 	return err
 }
 
+const excludeFromPage = `-- name: ExcludeFromPage :exec
+INSERT INTO incident_status_page_exclusions (tenant_id, incident_id, status_page_id) VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type ExcludeFromPageParams struct {
+	TenantID     uuid.UUID
+	IncidentID   uuid.UUID
+	StatusPageID uuid.UUID
+}
+
+func (q *Queries) ExcludeFromPage(ctx context.Context, arg ExcludeFromPageParams) error {
+	_, err := q.db.Exec(ctx, excludeFromPage, arg.TenantID, arg.IncidentID, arg.StatusPageID)
+	return err
+}
+
 const findingStats = `-- name: FindingStats :one
 SELECT count(*)::int AS total,
        count(*) FILTER (WHERE f.status IN ('open','triaged','in_progress'))::int AS open,
@@ -882,6 +898,21 @@ func (q *Queries) IncidentStats(ctx context.Context, arg IncidentStatsParams) (I
 	return i, err
 }
 
+const includeOnPage = `-- name: IncludeOnPage :exec
+DELETE FROM incident_status_page_exclusions WHERE tenant_id = $1 AND incident_id = $2 AND status_page_id = $3
+`
+
+type IncludeOnPageParams struct {
+	TenantID     uuid.UUID
+	IncidentID   uuid.UUID
+	StatusPageID uuid.UUID
+}
+
+func (q *Queries) IncludeOnPage(ctx context.Context, arg IncludeOnPageParams) error {
+	_, err := q.db.Exec(ctx, includeOnPage, arg.TenantID, arg.IncidentID, arg.StatusPageID)
+	return err
+}
+
 const insertDeadline = `-- name: InsertDeadline :exec
 INSERT INTO incident_deadlines (id, tenant_id, incident_id, label, preset, due_at, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -1188,6 +1219,56 @@ func (q *Queries) ListAccess(ctx context.Context, arg ListAccessParams) ([]ListA
 	for rows.Next() {
 		var i ListAccessRow
 		if err := rows.Scan(&i.UserID, &i.GrantedBy, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAutomaticIncidentPages = `-- name: ListAutomaticIncidentPages :many
+SELECT sp.id AS status_page_id, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted,
+       EXISTS (SELECT 1 FROM incident_status_page_exclusions AS x
+               WHERE x.tenant_id = i.tenant_id AND x.incident_id = i.id AND x.status_page_id = sp.id)::boolean AS excluded
+FROM incidents AS i
+JOIN status_page_components AS c ON c.tenant_id = i.tenant_id AND c.monitor_id = i.monitor_id
+JOIN status_pages AS sp ON sp.tenant_id = c.tenant_id AND sp.id = c.page_id AND sp.deleted_at IS NULL
+WHERE i.tenant_id = $1 AND i.id = $2
+ORDER BY sp.id
+`
+
+type ListAutomaticIncidentPagesParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+type ListAutomaticIncidentPagesRow struct {
+	StatusPageID uuid.UUID
+	ProjectID    *uuid.UUID
+	Restricted   bool
+	Excluded     bool
+}
+
+// The status pages that list the monitor of an automatic incident, and whether the incident was
+// unpublished from each (an exclusion).
+func (q *Queries) ListAutomaticIncidentPages(ctx context.Context, arg ListAutomaticIncidentPagesParams) ([]ListAutomaticIncidentPagesRow, error) {
+	rows, err := q.db.Query(ctx, listAutomaticIncidentPages, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAutomaticIncidentPagesRow
+	for rows.Next() {
+		var i ListAutomaticIncidentPagesRow
+		if err := rows.Scan(
+			&i.StatusPageID,
+			&i.ProjectID,
+			&i.Restricted,
+			&i.Excluded,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
