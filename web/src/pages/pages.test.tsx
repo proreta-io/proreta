@@ -845,6 +845,27 @@ describe("monitor form", () => {
     expect(body).toMatchObject({ incidentsOnStatusPage: false });
   });
 
+  it("hides the status page switch while the monitor opens no incidents and keeps its value", async () => {
+    let body: unknown;
+    const created = detail({ id: "new4", name: "Shop", incidentsEnabled: false });
+    mockApi({
+      ...signedIn,
+      "POST /api/v1/monitors": async (req) => {
+        body = await req.json();
+        return json(created, 201);
+      },
+      "GET /api/v1/monitors/new4": () => json(created),
+    });
+    renderApp("/monitors/new");
+    await userEvent.type(await screen.findByLabelText("Name"), "Shop");
+    await userEvent.type(screen.getByLabelText("URL"), "shop.example.com");
+    await userEvent.click(screen.getByLabelText("Open incidents"));
+    expect(screen.queryByLabelText("Show its incidents on status pages")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
+    await screen.findByRole("heading", { name: "Shop", level: 1 });
+    expect(body).toMatchObject({ incidentsEnabled: false, incidentsOnStatusPage: true });
+  });
+
   it("hides the channel picker when Slack is off and links to Settings without channels", async () => {
     mockApi({ ...signedIn, "GET /api/v1/channels": () => json({ items: [] }) });
     renderApp("/monitors/new");
