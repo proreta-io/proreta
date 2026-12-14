@@ -146,13 +146,23 @@ func (s *Service) OAuthLogin(ctx context.Context, in OAuthLoginInput) (LoginResu
 }
 
 func (s *Service) oauthLogin(ctx context.Context, in OAuthLoginInput) (LoginResult, error) {
-	id := in.Identity
-	email, msg := normalizeEmail(id.Email)
-	if msg != "" || id.Subject == "" {
-		return LoginResult{}, refuse(ErrOAuthEmailUnusable, "email_unusable", uuid.Nil, nil)
+	res, err := s.oauthLoginOnce(ctx, in)
+	if errors.Is(err, ErrOAuthAccountExists) {
+		// A parallel callback of the same identity (a double click, a retried redirect) may have
+		// linked it or created its user meanwhile: then this one signs in as that user.
+		linked, lerr := s.linkedIdentity(ctx, in.Identity)
+		if lerr != nil {
+			return LoginResult{}, lerr
+		}
+		if linked != nil {
+			return s.oauthLoginOnce(ctx, in)
+		}
 	}
-	in.Identity.Email = email
+	return res, err
+}
 
+// linkedIdentity returns the identity's user, or nil when the identity is not linked.
+func (s *Service) linkedIdentity(ctx context.Context, id OAuthIdentity) (*authdb.GetIdentityRow, error) {
 	var linked *authdb.GetIdentityRow
 	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		r, err := authdb.New(tx).GetIdentity(ctx, authdb.GetIdentityParams{Provider: id.Provider, Subject: id.Subject})
@@ -165,7 +175,22 @@ func (s *Service) oauthLogin(ctx context.Context, in OAuthLoginInput) (LoginResu
 		return err
 	})
 	if err != nil {
-		return LoginResult{}, fmt.Errorf("get identity: %w", err)
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	return linked, nil
+}
+
+func (s *Service) oauthLoginOnce(ctx context.Context, in OAuthLoginInput) (LoginResult, error) {
+	id := in.Identity
+	email, msg := normalizeEmail(id.Email)
+	if msg != "" || id.Subject == "" {
+		return LoginResult{}, refuse(ErrOAuthEmailUnusable, "email_unusable", uuid.Nil, nil)
+	}
+	in.Identity.Email = email
+
+	linked, err := s.linkedIdentity(ctx, id)
+	if err != nil {
+		return LoginResult{}, err
 	}
 	if linked != nil {
 		if linked.Status != userStatusActive {

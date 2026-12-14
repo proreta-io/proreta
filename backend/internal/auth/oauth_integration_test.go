@@ -754,6 +754,58 @@ func TestIntegrationOAuthLinkConcurrent(t *testing.T) {
 	}
 }
 
+// Parallel callbacks of one identity (a double click, a retried redirect) all sign in as the same
+// user, whether the first one links an existing account or creates a new one.
+func TestIntegrationOAuthSameIdentityConcurrent(t *testing.T) {
+	for _, existing := range []bool{true, false} {
+		t.Run(fmt.Sprintf("existing=%v", existing), func(t *testing.T) {
+			e := newOAuthEnv(t, fmt.Sprintf("auth_oauth_same_race_%v", existing), auth.Options{})
+			if existing {
+				if _, err := e.svc.Register(e.ctx, auth.RegisterInput{Email: "same@corp.example", Password: "a long enough password", IP: oauthIP}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const n = 8
+			type result struct {
+				res auth.LoginResult
+				err error
+			}
+			out := make(chan result, n)
+			start := make(chan struct{})
+			for range n {
+				go func() {
+					<-start
+					res, err := e.login(auth.OAuthLoginInput{Identity: google("g-same", "same@corp.example", ""), RegistrationEnabled: true})
+					out <- result{res, err}
+				}()
+			}
+			close(start)
+			var users []string
+			var results []auth.LoginResult
+			for range n {
+				r := <-out
+				if r.err != nil {
+					t.Fatalf("callback: %v", r.err)
+				}
+				users = append(users, r.res.User.ID.String())
+				results = append(results, r.res)
+			}
+			// No callback ended another one's session (the link revokes only sessions from before it).
+			for _, r := range results {
+				e.principal(r)
+			}
+			for _, u := range users {
+				if u != users[0] {
+					t.Fatalf("callbacks signed in as different users: %v", users)
+				}
+			}
+			if c := e.count(`SELECT count(*) FROM auth_identities WHERE subject = 'g-same'`); c != 1 {
+				t.Fatalf("identities = %d", c)
+			}
+		})
+	}
+}
+
 // A panel reset flags the user, but with password login off the flag cannot be cleared
 // (changePassword is refused), so it must not lock the user out.
 func TestIntegrationMustChangeIgnoredWhilePasswordLoginIsOff(t *testing.T) {
