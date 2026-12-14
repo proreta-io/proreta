@@ -140,8 +140,7 @@ type GetPasswordMustChangeRow struct {
 }
 
 // Read for every authenticated request: while it is true the api answers only the session and
-// password-change operations. opened_with_password: only a session opened with the password is
-// forced (a provider sign-in did not use the temporary one).
+// password-change operations, whichever way the session was opened.
 func (q *Queries) GetPasswordMustChange(ctx context.Context, arg GetPasswordMustChangeParams) (GetPasswordMustChangeRow, error) {
 	row := q.db.QueryRow(ctx, getPasswordMustChange, arg.ID, arg.SessionID)
 	var i GetPasswordMustChangeRow

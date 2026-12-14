@@ -27,7 +27,8 @@ export default function TemporaryPasswordPanel({
       <p className="text-muted-foreground">
         Proreta keeps only a hash of it. Give it to the user over a channel you trust, never in a
         ticket or a shared chat. All of the user&apos;s sessions were ended; they sign in with their
-        email and this password.
+        email and this password. A user who signs in with Google or another provider must also enter
+        this password and choose a new one.
       </p>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </section>
