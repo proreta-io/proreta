@@ -153,6 +153,9 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 			if err := q.ReopenIncident(ctx, incidentsdb.ReopenIncidentParams{TenantID: in.TenantID, ID: prev.ID}); err != nil {
 				return machine.Output{}, fmt.Errorf("incidents: reopen: %w", err)
 			}
+			if err := q.DeleteIncidentExclusions(ctx, incidentsdb.DeleteIncidentExclusionsParams{TenantID: in.TenantID, IncidentID: prev.ID}); err != nil {
+				return machine.Output{}, fmt.Errorf("incidents: reopen: clear page exclusions: %w", err)
+			}
 			if err := systemEvent(ctx, tx, in.TenantID, prev.ID, in.Result.CheckedAt.UTC(), "reopened", map[string]any{"reason": in.Result.ErrorKind}); err != nil {
 				return machine.Output{}, err
 			}

@@ -583,3 +583,37 @@ func TestIntegrationDeliveryPerChannel(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A reopened incident is a new outage: a page it was unpublished from shows it again, also after
+// it recovers.
+func TestIntegrationReopenClearsPageExclusions(t *testing.T) {
+	f := newFixture(t)
+	m := f.createMonitor(1, false)
+	f.apply(m, failed("timeout"))
+	first := *f.state(m).current
+	f.apply(m, machine.Result{OK: true})
+	page := uuid.New()
+	pgtest.MustExec(t, f.admin,
+		`INSERT INTO status_pages (id, tenant_id, slug, title, project_id, published) SELECT '`+page.String()+`', tenant_id, 'shop', 'Shop', project_id, true FROM monitors WHERE id = '`+m.String()+`'`,
+		`INSERT INTO status_page_components (id, tenant_id, page_id, monitor_id, public_name, position) VALUES (gen_random_uuid(), '`+tenantA+`', '`+page.String()+`', '`+m.String()+`', 'Shop', 0)`,
+		`INSERT INTO incident_status_page_exclusions (tenant_id, incident_id, status_page_id) VALUES ('`+tenantA+`', '`+first.String()+`', '`+page.String()+`')`)
+	excluded := func() (n int) {
+		t.Helper()
+		if err := f.admin.QueryRow(f.ctx, `SELECT count(*) FROM incident_status_page_exclusions WHERE incident_id = $1`, first).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	f.apply(m, failed("dns"))
+	if cur := f.state(m).current; cur == nil || *cur != first {
+		t.Fatalf("current incident = %v, want the reopened %s", cur, first)
+	}
+	if n := excluded(); n != 0 {
+		t.Fatalf("reopened incident still left off %d page(s)", n)
+	}
+	f.apply(m, machine.Result{OK: true})
+	if n := excluded(); n != 0 {
+		t.Fatalf("recovered incident left off %d page(s)", n)
+	}
+}

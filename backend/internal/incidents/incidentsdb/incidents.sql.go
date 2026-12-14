@@ -28,6 +28,21 @@ func (q *Queries) ClearCurrentIncident(ctx context.Context, arg ClearCurrentInci
 	return err
 }
 
+const deleteIncidentExclusions = `-- name: DeleteIncidentExclusions :exec
+DELETE FROM incident_status_page_exclusions WHERE tenant_id = $1 AND incident_id = $2
+`
+
+type DeleteIncidentExclusionsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+// A reopened incident is a new outage: it goes back on every page that lists its monitor.
+func (q *Queries) DeleteIncidentExclusions(ctx context.Context, arg DeleteIncidentExclusionsParams) error {
+	_, err := q.db.Exec(ctx, deleteIncidentExclusions, arg.TenantID, arg.IncidentID)
+	return err
+}
+
 const deliveryStillRouted = `-- name: DeliveryStillRouted :one
 SELECT EXISTS (
     SELECT 1

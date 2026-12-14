@@ -48,6 +48,10 @@ UPDATE incidents
 SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open'
 WHERE tenant_id = @tenant_id AND id = @id AND resolved_at IS NOT NULL;
 
+-- name: DeleteIncidentExclusions :exec
+-- A reopened incident is a new outage: it goes back on every page that lists its monitor.
+DELETE FROM incident_status_page_exclusions WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
+
 -- name: IncidentMerged :one
 -- A merged incident is closed without a notification when its monitor recovers.
 SELECT (merged_into_id IS NOT NULL)::boolean FROM incidents WHERE tenant_id = @tenant_id AND id = @id;

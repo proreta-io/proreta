@@ -21,7 +21,7 @@ incident_monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api
 incident_org_counters kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 incident_settings kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-incident_status_page_exclusions kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+incident_status_page_exclusions kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rd/proreta_owner
 incident_status_pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incident_tags kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 incidents kind=r owner=proreta_owner rls=true force=true acl=proreta_api=rw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=arw/proreta_owner
@@ -3322,6 +3322,7 @@ BEGIN
     DELETE FROM incident_monitors WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
     DELETE FROM incident_projects WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
     DELETE FROM incident_status_pages WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
+    DELETE FROM incident_status_page_exclusions WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
     DELETE FROM incident_tags WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
     DELETE FROM postmortems WHERE tenant_id = v_tenant AND incident_id = ANY (v_ids);
     PERFORM set_config('proreta.incident_events_change', 'purge', true);

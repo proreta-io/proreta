@@ -262,3 +262,42 @@ func TestIntegrationArchiveAutomaticWithUpdate(t *testing.T) {
 		t.Fatalf("a member archives automatic incidents in bulk: %d %v", n, err)
 	}
 }
+
+// An automatic incident that was unpublished from a page can be deleted, alone and by the purge of
+// the archive (the upgrade leaves every archived automatic incident unpublished from its pages).
+func TestIntegrationDeleteUnpublishedIncident(t *testing.T) {
+	f := newMgr(t, "incdelexcl")
+	f.exec(`INSERT INTO status_page_components (id, tenant_id, page_id, monitor_id, public_name, position) VALUES (gen_random_uuid(), $1, $2, $3, 'Shop', 0)`, tenantA, f.page, f.monitor)
+	add := func(archived bool) uuid.UUID {
+		id := uuid.New()
+		f.exec(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at, resolved_at, resolve_reason, reason)
+			VALUES ($1, $2, $3, now() - interval '2 hour', now() - interval '1 hour', 'recovered', 'timeout')`, id, tenantA, f.monitor)
+		f.exec(`INSERT INTO incident_monitors (tenant_id, incident_id, monitor_id) VALUES ($1, $2, $3)`, tenantA, id, f.monitor)
+		if _, err := f.m.UnpublishFromPage(f.ctx, f.actor(f.owner), id, f.page); err != nil {
+			t.Fatal(err)
+		}
+		if archived {
+			if _, err := f.m.Archive(f.ctx, f.actor(f.owner), id, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+
+	one := add(false)
+	if err := f.m.Delete(f.ctx, f.actor(f.owner), one); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_status_page_exclusions WHERE incident_id = $1`, one); n != 0 {
+		t.Fatalf("%d exclusions left", n)
+	}
+
+	add(true)
+	add(true)
+	if n, err := f.m.DeleteArchived(f.ctx, f.actor(f.owner), nil, nil); err != nil || n != 2 {
+		t.Fatalf("purge deleted %d: %v", n, err)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_status_page_exclusions WHERE tenant_id = $1`, tenantA); n != 0 {
+		t.Fatalf("%d exclusions left after the purge", n)
+	}
+}
