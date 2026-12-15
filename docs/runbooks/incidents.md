@@ -330,7 +330,7 @@ Incident management is the plan feature `incident_management`. Every plan has it
 **Hosted:** the plan of the organization decides; the feature is part of the default plans.
 
 ## Upgrade note
-This feature ships two new migrations, `20261204120000_incident_management.sql` and `20261204130000_incident_notifications.sql`. They add columns and tables to the incident and channel schema and backfill the status and source of existing incident rows once; the baseline migration is not changed, and the previous application version keeps working on the new schema during a rollout. As the [migrations runbook](migrations.md) says, take a backup or snapshot of the database before the rollout that applies them: the schema is forward-only and the backup is the only way back.
+This feature ships in the 1.1.0 migration, `20261214180000_release_1_1_0.sql`. It adds columns and tables to the incident and channel schema and backfills the status and source of existing incident rows once; the baseline migration is not changed, and the previous application version keeps working on the new schema during a rollout. As the [migrations runbook](migrations.md) says, take a backup or snapshot of the database before the rollout that applies it: the schema is forward-only and the backup is the only way back.
 
 ## Troubleshooting
 | Symptom | Cause and what to do |
