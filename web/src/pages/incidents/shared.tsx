@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMemo, useState, type ReactNode } from "react";
+import { ApiError } from "../../api/client";
 import {
   listIncidentPeople,
   listProjectMembers,
@@ -7,9 +8,18 @@ import {
   type IncidentSeverity,
   type IncidentStatus,
   type ManagedIncident,
+  type ProjectPermissions,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthProvider";
-import { Badge, DiamondShape, DotShape, TriangleShape } from "../../components/ui";
+import {
+  Badge,
+  ConfirmDialog,
+  DiamondShape,
+  DotShape,
+  Field,
+  Select,
+  TriangleShape,
+} from "../../components/ui";
 import { INCIDENT_FEATURE, SEVERITY_LABELS, STATUS_LABELS } from "../../lib/incidents";
 
 /** Whether the organization's plan has incident management (the server checks it again). */
@@ -116,5 +126,97 @@ export function ApprovalBadge({ incident }: { incident: ManagedIncident }) {
         <Badge tone="warning">Postmortem in review</Badge>
       )}
     </>
+  );
+}
+
+const ORGANIZATION = "organization";
+/** What the server names in a refused move, besides the target itself. */
+const MOVE_BLOCKERS: Record<string, string> = {
+  commanderUserId: "Commander",
+  followupOwnerUserId: "Follow-up owner",
+  assigneeUserId: "Responsible",
+  incidentId: "Linked incident",
+};
+
+/**
+ * Moves an incident or a finding to another project or to the whole organization. The caller
+ * offers only the places the person may move to; a refusal on a person or a link stays in the
+ * dialog, anything else closes it and goes to `fail`.
+ */
+export function MoveDialog<T>({
+  title,
+  projects,
+  organization,
+  describe,
+  move,
+  onClose,
+  onDone,
+  fail,
+}: {
+  title: string;
+  projects: ProjectPermissions[];
+  organization: boolean;
+  /** What happens when moving to the project (null: the organization). */
+  describe: (projectId: string | null) => ReactNode;
+  move: (projectId: string | null) => Promise<T>;
+  onClose: () => void;
+  onDone: (moved: T) => void;
+  fail: (err: unknown, what: string) => void;
+}) {
+  const [target, setTarget] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const to = target === ORGANIZATION ? null : target;
+  const mutation = useMutation({
+    mutationFn: () => move(to),
+    onSuccess: onDone,
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
+        setErrors(err.fieldErrorMap());
+        return;
+      }
+      onClose();
+      fail(err, "Could not move it.");
+    },
+  });
+  const blockers = Object.entries(MOVE_BLOCKERS).filter(([field]) => errors[field]);
+  return (
+    <ConfirmDialog
+      title={title}
+      confirmLabel="Move"
+      confirmVariant="primary"
+      busy={mutation.isPending}
+      onConfirm={() => {
+        if (!target) setErrors({ projectId: "Choose where to move it." });
+        else mutation.mutate();
+      }}
+      onCancel={onClose}
+    >
+      <Field label="Move to" error={errors.projectId ?? errors.organization}>
+        {(c) => (
+          <Select
+            {...c}
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value);
+              setErrors({});
+            }}
+          >
+            <option value="">Choose a place</option>
+            {organization && <option value={ORGANIZATION}>Whole organization</option>}
+            {projects.map((p) => (
+              <option key={p.projectId} value={p.projectId}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {target && <p>{describe(to)}</p>}
+      {blockers.map(([field, label]) => (
+        <p key={field} role="alert" className="text-down">
+          {label}: {errors[field]}
+        </p>
+      ))}
+    </ConfirmDialog>
   );
 }

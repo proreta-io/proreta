@@ -392,6 +392,7 @@ export function eventSummary(
       return `Severity ${str(d.from).toUpperCase() || "none"} → ${str(d.to).toUpperCase()}`;
     case "details_changed": {
       if (!Array.isArray(d.fields) || !d.fields.includes("projectId")) return "Edited the details";
+      if (d.toProjectId === null) return "Moved to the whole organization";
       const name = projectName(str(d.toProjectId));
       return name ? `Moved to project ${name}` : "Moved to another project";
     }
