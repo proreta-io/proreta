@@ -2,6 +2,7 @@ package incidents_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -214,5 +215,78 @@ func TestIntegrationFindingLinkingRule(t *testing.T) {
 	sec := f.create(f.owner, incidents.CreateInput{Source: incidents.SourceSecurity, CommanderUserID: &f.member})
 	if _, err := f.m.CreateFinding(f.ctx, member, incidents.FindingInput{Title: "Org", Severity: "low", IncidentID: &sec.ID}); err != nil {
 		t.Fatalf("organization security to a restricted incident: %v", err)
+	}
+}
+
+// A restricted incident of the organization is read by everyone with organization security access,
+// in a project only by its creator, commander, access list and the owner: an organization
+// maintainer who moves it into a project is added to the access list and keeps sight of it.
+func TestIntegrationMoveRestrictedIntoProjectGrantsMover(t *testing.T) {
+	f := newMgr(t, "incmovegrant")
+	sec, err := f.m.Create(f.ctx, f.actor(f.owner), incidents.CreateInput{Title: "Org-wide phishing", Severity: "sev1", Source: incidents.SourceSecurity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := f.m.Move(f.ctx, f.actor(f.maintainer), sec.ID, incidents.MoveInput{ProjectID: f.project, Version: sec.Version})
+	if err != nil {
+		t.Fatalf("maintainer moves into the project: %v", err)
+	}
+	if moved.ProjectID == nil || *moved.ProjectID != f.project {
+		t.Fatalf("project: %v", moved.ProjectID)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_access WHERE incident_id = $1 AND user_id = $2 AND granted_by = $2`, sec.ID, f.maintainer); n != 1 {
+		t.Fatalf("the mover must be on the access list: %d", n)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind = 'details_changed' AND data->>'accessGrantedUserId' = $2`, sec.ID, f.maintainer.String()); n != 1 {
+		t.Fatalf("the timeline entry must name the mover: %d", n)
+	}
+	if _, err := f.m.Get(f.ctx, f.actor(f.maintainer), sec.ID); err != nil {
+		t.Fatalf("the mover must still read it: %v", err)
+	}
+
+	// The owner reads every restricted incident, so is not added.
+	org, err := f.m.Create(f.ctx, f.actor(f.owner), incidents.CreateInput{Title: "Leaked key", Severity: "sev2", Source: incidents.SourceSecurity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.Move(f.ctx, f.actor(f.owner), org.ID, incidents.MoveInput{ProjectID: f.project, Version: org.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_access WHERE incident_id = $1`, org.ID); n != 0 {
+		t.Fatalf("owner added to the access list: %d", n)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND data ? 'accessGrantedUserId'`, org.ID); n != 0 {
+		t.Fatalf("timeline names a grant that did not happen: %d", n)
+	}
+}
+
+// Into the organization the access list of a restricted incident stops granting anything; the
+// timeline entry names the people who lose access through it.
+func TestIntegrationMoveRestrictedToOrganizationNamesLostAccess(t *testing.T) {
+	f := newMgr(t, "incmovelost")
+	sec := f.create(f.owner, incidents.CreateInput{Source: incidents.SourceSecurity})
+	for _, u := range []uuid.UUID{f.member2, f.projectOnly, f.maintainer} {
+		if err := f.m.GrantAccess(f.ctx, f.actor(f.owner), sec.ID, u); err != nil {
+			t.Fatalf("grant: %v", err)
+		}
+	}
+	if _, err := f.m.Get(f.ctx, f.actor(f.member2), sec.ID); err != nil {
+		t.Fatalf("granted member reads it in the project: %v", err)
+	}
+	sec, _ = f.m.Get(f.ctx, f.actor(f.owner), sec.ID)
+	if _, err := f.m.Move(f.ctx, f.actor(f.owner), sec.ID, incidents.MoveInput{ProjectID: toOrg, Version: sec.Version}); err != nil {
+		t.Fatalf("to organization: %v", err)
+	}
+	// The maintainer keeps it through organization security, so is not named.
+	lost := fmt.Sprintf(`["%s", "%s"]`, f.member2, f.projectOnly)
+	if n := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind = 'details_changed'
+		AND jsonb_array_length(data->'accessLostUserIds') = 2 AND data->'accessLostUserIds' @> $2::jsonb`, sec.ID, lost); n != 1 {
+		t.Fatalf("the timeline entry must name who loses access: %d", n)
+	}
+	if _, err := f.m.Get(f.ctx, f.actor(f.member2), sec.ID); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("the access list must no longer grant: %v", err)
+	}
+	if _, err := f.m.Get(f.ctx, f.actor(f.maintainer), sec.ID); err != nil {
+		t.Fatalf("organization security reads it: %v", err)
 	}
 }

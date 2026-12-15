@@ -861,6 +861,11 @@ func TestIntegrationPostmortemFlow(t *testing.T) {
 	mustErr(t, err, authz.ErrProjectForbidden)
 	_, err = f.m.PutPostmortem(f.ctx, f.actor(f.member), in.ID, incidents.PostmortemInput{BodyMD: "[x](javascript:alert(1))"})
 	mustField(t, err, "bodyMd")
+	// Creating with a version: the postmortem does not exist yet, so the current version is 0.
+	_, err = f.m.PutPostmortem(f.ctx, f.actor(f.member), in.ID, incidents.PostmortemInput{Version: 3, BodyMD: "x"})
+	if cerr := (*incidents.ConflictError)(nil); !errors.As(err, &cerr) || cerr.Current != 0 {
+		t.Fatalf("create with a version: %v", err)
+	}
 	pm, err := f.m.PutPostmortem(f.ctx, f.actor(f.member), in.ID, incidents.PostmortemInput{BodyMD: incidents.PostmortemTemplate})
 	if err != nil || pm.Status != incidents.PostmortemDraft || pm.Version != 1 || pm.TemplateVersion != incidents.PostmortemTemplateVersion {
 		t.Fatal(pm, err)

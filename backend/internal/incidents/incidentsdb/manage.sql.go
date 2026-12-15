@@ -1241,6 +1241,41 @@ func (q *Queries) ListAccess(ctx context.Context, arg ListAccessParams) ([]ListA
 	return items, nil
 }
 
+const listAccessWithoutOrgSecurity = `-- name: ListAccessWithoutOrgSecurity :many
+SELECT a.user_id FROM incident_access AS a
+LEFT JOIN memberships AS ms ON ms.tenant_id = a.tenant_id AND ms.user_id = a.user_id
+WHERE a.tenant_id = $1 AND a.incident_id = $2
+  AND NOT COALESCE(ms.role IN ('owner', 'maintainer') OR ms.security_access IS NOT NULL, false)
+ORDER BY a.user_id
+`
+
+type ListAccessWithoutOrgSecurityParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+// The people on an access list who cannot read organization security findings and incidents
+// (owner, maintainer or a security access), so lose a restricted incident when it leaves the project.
+func (q *Queries) ListAccessWithoutOrgSecurity(ctx context.Context, arg ListAccessWithoutOrgSecurityParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAccessWithoutOrgSecurity, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAutomaticIncidentPages = `-- name: ListAutomaticIncidentPages :many
 SELECT sp.id AS status_page_id, sp.project_id, (sp.members_only OR sp.password_hash IS NOT NULL)::boolean AS restricted,
        EXISTS (SELECT 1 FROM incident_status_page_exclusions AS x

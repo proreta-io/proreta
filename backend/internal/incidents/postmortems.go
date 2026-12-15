@@ -110,7 +110,7 @@ func (m *Manager) PutPostmortem(ctx context.Context, a Actor, incidentID uuid.UU
 		switch {
 		case errors.Is(err, ErrNotFound):
 			if in.Version != 0 {
-				return ErrConflict
+				return conflict(0)
 			}
 			if err := q.InsertPostmortem(ctx, incidentsdb.InsertPostmortemParams{ID: uuidv7.New(), TenantID: a.TenantID, IncidentID: incidentID,
 				BodyMd: in.BodyMD, PublicBodyMd: in.PublicBodyMD, TemplateVersion: PostmortemTemplateVersion, CreatedBy: &user}); err != nil {

@@ -96,6 +96,10 @@ function Details() {
     );
   }
   if (!f) return null;
+  const moveProjects = can.projects.filter(
+    (p) => p.projectId !== f.projectId && can.inProject(p.projectId, "security.manage"),
+  );
+  const moveOrganization = f.projectId !== null && can.orgSecurity("security.manage");
 
   const project = f.projectId
     ? scope.projects.data?.items.find((p) => p.id === f.projectId)?.name
@@ -129,9 +133,11 @@ function Details() {
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Edit finding
             </Button>
-            <Button variant="ghost" onClick={() => setMoving(true)}>
-              Move…
-            </Button>
+            {(moveOrganization || moveProjects.length > 0) && (
+              <Button variant="ghost" onClick={() => setMoving(true)}>
+                Move…
+              </Button>
+            )}
           </div>
         )}
       </header>
@@ -139,10 +145,8 @@ function Details() {
       {moving && (
         <MoveDialog
           title="Move this finding?"
-          projects={can.projects.filter(
-            (p) => p.projectId !== f.projectId && can.inProject(p.projectId, "security.manage"),
-          )}
-          organization={f.projectId !== null && can.orgSecurity("security.manage")}
+          projects={moveProjects}
+          organization={moveOrganization}
           describe={(to) =>
             `The finding gets the next number of ${to === null ? "the whole organization" : "the new project"}. Its linked incident, responsible person and follow-up owners must be valid there; if one is not, the move is refused and names it, so you can change it first.`
           }
