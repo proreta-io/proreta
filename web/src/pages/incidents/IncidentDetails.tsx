@@ -59,7 +59,7 @@ import {
   toLocalInput,
   isOrganizationIncident,
 } from "../../lib/incidents";
-import { usePermissions } from "../../lib/permissions";
+import { type Permissions, usePermissions } from "../../lib/permissions";
 import { useNow } from "../../lib/useNow";
 import IncidentFollowups from "./IncidentFollowups";
 import {
@@ -408,7 +408,7 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
             Merge into…
           </Button>
         )}
-        {canManage && relocatable(i) && (
+        {canManage && relocatable(i) && hasMoveTarget(moveTargets(can, i)) && (
           <Button variant="ghost" onClick={() => setRelocating(true)}>
             Move…
           </Button>
@@ -529,6 +529,23 @@ function relocatable(i: ManagedIncident) {
 }
 
 /** Where the person may move the incident: projects where they manage incidents, and the organization when they may open incidents there. */
+function moveTargets(can: Permissions, i: ManagedIncident) {
+  return {
+    projects: can.projects.filter(
+      (p) => p.projectId !== i.projectId && can.inProject(p.projectId, "incident.manage"),
+    ),
+    organization:
+      i.projectId !== null &&
+      (i.source === "security"
+        ? can.orgSecurity("security.manage")
+        : can.orgIncident("incident.create")),
+  };
+}
+
+function hasMoveTarget(t: { projects: unknown[]; organization: boolean }) {
+  return t.organization || t.projects.length > 0;
+}
+
 function IncidentMoveDialog({
   incident: i,
   onClose,
@@ -542,25 +559,24 @@ function IncidentMoveDialog({
 }) {
   const can = usePermissions();
   const security = i.source === "security";
+  const restricted = i.visibility === "restricted";
   return (
     <MoveDialog
       title="Move this incident?"
-      projects={can.projects.filter(
-        (p) => p.projectId !== i.projectId && can.inProject(p.projectId, "incident.manage"),
-      )}
-      organization={
-        i.projectId !== null &&
-        (security ? can.orgSecurity("security.manage") : can.orgIncident("incident.create"))
-      }
+      {...moveTargets(can, i)}
       describe={(to) =>
         to === null
           ? `The incident gets the next number of the whole organization. Its project stays listed as affected, and its monitors and status pages stay linked. The timeline records the move.${
               security
-                ? " From then on people with organization security access read it, and people who could read it only through the project lose access."
+                ? " From then on people with organization security access read it, people who could read it only through the project lose access, and its access list no longer applies; the timeline names who loses access through it."
                 : ""
             }`
           : `The incident gets the next number of the new project. Its monitors that are not in the new project are unlinked, and the status pages of other projects stop showing it; status pages of the whole organization are not changed.${
               i.projectId === null ? " Its list of affected projects is dropped." : ""
+            }${
+              security && restricted && i.projectId === null
+                ? " People who read it through organization security access lose it unless they are the organization's owner, its creator, its commander or on its access list; you are added to the access list if you need it to keep reading it."
+                : ""
             } The timeline records all of it.`
       }
       move={(to) => moveIncident(i.id, to, i.version)}

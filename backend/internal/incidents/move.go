@@ -111,8 +111,31 @@ func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput)
 			return err
 		}
 		moved := map[string]any{"fromProjectId": projectOrNull(cur.ProjectID), "toProjectId": projectOrNull(target),
-			"fromNumber": cur.Number, "fields": []string{"projectId"}, "visibility": cur.Visibility}
+			"fromNumber": cur.Number, "numberKind": cur.NumberKind, "fields": []string{"projectId"}, "visibility": cur.Visibility}
 
+		// A restricted incident is read in a project only by the owner, creator, commander and the
+		// access list, but in the organization by everyone with organization security access: the
+		// mover keeps sight of it through the access list, and the list stops granting anything.
+		if dest.Visibility == VisibilityRestricted {
+			if target != nil && !visible(a, dest, false) {
+				// shortcut: may put the list one over MaxAccess, which only caps manual grants.
+				granter := a.UserID
+				n, err := q.GrantAccess(ctx, incidentsdb.GrantAccessParams{TenantID: a.TenantID, IncidentID: id, UserID: a.UserID, GrantedBy: &granter})
+				if err != nil {
+					return fmt.Errorf("incidents: grant: %w", err)
+				}
+				if n > 0 {
+					moved["accessGrantedUserId"] = a.UserID.String()
+				}
+			}
+			if dest.OrgSecurity() {
+				lost, err := q.ListAccessWithoutOrgSecurity(ctx, incidentsdb.ListAccessWithoutOrgSecurityParams{TenantID: a.TenantID, IncidentID: id})
+				if err != nil {
+					return fmt.Errorf("incidents: access: %w", err)
+				}
+				moved["accessLostUserIds"] = pageStrings(lost)
+			}
+		}
 		var pages []uuid.UUID
 		if target != nil {
 			unlinked, left, err := m.dropOldProjectLinks(ctx, q, a, id, *target)

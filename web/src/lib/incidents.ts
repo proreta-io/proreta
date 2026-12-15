@@ -392,9 +392,18 @@ export function eventSummary(
       return `Severity ${str(d.from).toUpperCase() || "none"} → ${str(d.to).toUpperCase()}`;
     case "details_changed": {
       if (!Array.isArray(d.fields) || !d.fields.includes("projectId")) return "Edited the details";
-      if (d.toProjectId === null) return "Moved to the whole organization";
+      const from =
+        typeof d.fromNumber === "number"
+          ? ` (was ${incidentRef({
+              number: d.fromNumber,
+              numberKind: d.numberKind === "restricted" ? "restricted" : "incident",
+              source: "manual",
+              projectId: d.fromProjectId === null ? null : str(d.fromProjectId),
+            })})`
+          : "";
+      if (d.toProjectId === null) return `Moved to the whole organization${from}`;
       const name = projectName(str(d.toProjectId));
-      return name ? `Moved to project ${name}` : "Moved to another project";
+      return `${name ? `Moved to project ${name}` : "Moved to another project"}${from}`;
     }
     case "update_posted":
       return "Posted a public update";

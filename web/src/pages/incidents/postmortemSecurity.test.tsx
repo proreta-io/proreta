@@ -742,6 +742,18 @@ describe("security findings register", () => {
       });
     });
 
+    it("offers no move when there is nowhere to go", async () => {
+      // A project maintainer of the only project, without organization security rights, may edit it.
+      mockApi({
+        ...register("member"),
+        "GET /api/v1/projects": () => json({ items: [projectOf("maintainer")] }),
+        "GET /api/v1/security-findings/sf1": () => json(finding()),
+      });
+      renderApp("/security-findings/sf1");
+      await screen.findByRole("button", { name: "Edit finding" });
+      expect(screen.queryByRole("button", { name: "Move…" })).not.toBeInTheDocument();
+    });
+
     it("offers no move to a member", async () => {
       mockApi(twoProjects("member"));
       renderApp("/security-findings/sf1");

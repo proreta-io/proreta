@@ -346,6 +346,15 @@ DELETE FROM incident_access WHERE tenant_id = @tenant_id AND incident_id = @inci
 -- name: ListAccess :many
 SELECT user_id, granted_by, created_at FROM incident_access WHERE tenant_id = @tenant_id AND incident_id = @incident_id ORDER BY created_at, user_id;
 
+-- name: ListAccessWithoutOrgSecurity :many
+-- The people on an access list who cannot read organization security findings and incidents
+-- (owner, maintainer or a security access), so lose a restricted incident when it leaves the project.
+SELECT a.user_id FROM incident_access AS a
+LEFT JOIN memberships AS ms ON ms.tenant_id = a.tenant_id AND ms.user_id = a.user_id
+WHERE a.tenant_id = @tenant_id AND a.incident_id = @incident_id
+  AND NOT COALESCE(ms.role IN ('owner', 'maintainer') OR ms.security_access IS NOT NULL, false)
+ORDER BY a.user_id;
+
 -- name: CountAccess :one
 SELECT count(*)::int FROM incident_access WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
 

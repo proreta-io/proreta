@@ -3085,7 +3085,8 @@ export interface paths {
      *     `urn:proreta:problem:invalid-transition` otherwise). The timeline, follow-ups, postmortem,
      *     deadlines, approvals, links and queued notifications go with it, and so do the incidents
      *     merged into it; security findings that pointed at it stay, unlinked. The deletion is
-     *     recorded in the audit log (`incident.deleted`) and cannot be undone; an API token cannot delete. An automatic incident
+     *     recorded in the audit log (`incident.deleted`) and cannot be undone; an API token with write
+     *     scope may delete too. An automatic incident
      *     also leaves the history and the uptime bars of the monitor's status pages.
      */
     delete: operations["deleteIncident"];
@@ -3248,8 +3249,12 @@ export interface paths {
      *     that are not in it are unlinked, status pages of other projects are left (organization pages
      *     stay) and the list of affected projects is dropped; all of it is named in the timeline entry.
      *     Into the organization: the old project becomes the one affected project, monitors stay linked
-     *     and pages stay published. Moving a restricted incident to the organization changes who may
-     *     read it (people with organization security access instead of the project's people).
+     *     and pages stay published. Moving a restricted security incident to the organization changes
+     *     who may read it: people with organization security access instead of the project's people,
+     *     and its access list no longer applies (the timeline entry names who loses access through it,
+     *     `data.accessLostUserIds`). Moving one into a project ends the access of people who read it
+     *     only through organization security access; the person who moves it is added to its access
+     *     list when they could not read it there otherwise (`data.accessGrantedUserId`).
      *
      *     422 on `projectId` (or `organization`) when the project is unknown, the incident is already
      *     there, it was merged or has merged incidents, or a linked security finding of another
@@ -3587,7 +3592,7 @@ export interface paths {
      * Delete a follow-up
      * @description Needs `incident.update`, and the caller must have added the follow-up or hold
      *     `incident.manage` (403 otherwise). The timeline records that it was removed and the audit
-     *     log keeps the entry (`incident.followup_removed`); an API token cannot delete.
+     *     log keeps the entry (`incident.followup_removed`); an API token with write scope may delete too.
      */
     delete: operations["deleteIncidentFollowup"];
     options?: never;
@@ -4079,7 +4084,7 @@ export interface paths {
     /**
      * Delete a follow-up of a finding
      * @description Needs `security.manage`. The audit log keeps the entry (`security.finding_followup_removed`);
-     *     an API token cannot delete.
+     *     an API token with write scope may delete too.
      */
     delete: operations["deleteFindingFollowup"];
     options?: never;

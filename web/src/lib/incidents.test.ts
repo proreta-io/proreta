@@ -230,6 +230,32 @@ describe("timeline entries", () => {
     expect(eventSummary(event({ kind: "reopened" }), nameOf)).toBe(
       "Reopened: the check failed again",
     );
+    const moved = { fields: ["projectId"], fromNumber: 1, numberKind: "restricted" };
+    expect(
+      eventSummary(
+        event({
+          kind: "details_changed",
+          data: { ...moved, fromProjectId: "p1", toProjectId: null },
+        }),
+        nameOf,
+      ),
+    ).toBe("Moved to the whole organization (was SEC-1)");
+    expect(
+      eventSummary(
+        event({
+          kind: "details_changed",
+          data: { ...moved, numberKind: "incident", fromProjectId: null, toProjectId: "p2" },
+        }),
+        nameOf,
+        () => "Billing",
+      ),
+    ).toBe("Moved to project Billing (was ORG-1)");
+    expect(
+      eventSummary(
+        event({ kind: "details_changed", data: { fields: ["projectId"], toProjectId: null } }),
+        nameOf,
+      ),
+    ).toBe("Moved to the whole organization");
     expect(eventSummary(event({ kind: "merged", data: { intoId: "i2" } }), nameOf)).toBe(
       "Merged into",
     );

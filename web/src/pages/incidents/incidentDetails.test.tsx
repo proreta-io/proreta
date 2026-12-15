@@ -991,10 +991,45 @@ describe("moving an incident", () => {
     const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
     await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "Whole organization");
     expect(dialog).toHaveTextContent("organization security access read it");
+    expect(dialog).toHaveTextContent("its access list no longer applies");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     expect(
       await within(dialog).findByText("Follow-up owner: may not work on organization security"),
     ).toBeInTheDocument();
+  });
+
+  it("warns that organization security access ends when a security incident goes into a project", async () => {
+    mockApi(
+      twoProjects({
+        projectId: null,
+        number: 2,
+        source: "security",
+        numberKind: "restricted",
+        visibility: "restricted",
+      }),
+    );
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "p2");
+    expect(dialog).toHaveTextContent(
+      "People who read it through organization security access lose it",
+    );
+    expect(dialog).toHaveTextContent("you are added to the access list");
+  });
+
+  it("is hidden when there is nowhere to move it", async () => {
+    // A project maintainer of the only project, without organization security rights.
+    mockApi({
+      ...detail(
+        { source: "security", numberKind: "restricted", visibility: "restricted" },
+        "member",
+      ),
+      "GET /api/v1/projects": () => json({ items: [projectOf("maintainer")] }),
+    });
+    renderApp("/incidents/i1");
+    await screen.findByRole("button", { name: "Edit details" });
+    expect(screen.queryByRole("button", { name: "Move…" })).not.toBeInTheDocument();
   });
 
   it("is hidden for automatic and merged incidents and for a member", async () => {
