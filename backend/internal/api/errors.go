@@ -302,6 +302,10 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, incidents.ErrConflict):
 		p.Type, p.Title, p.Status = problemIncidentConflict, "Changed since it was read", http.StatusConflict
 		p.Detail = "Somebody changed it in the meantime; read it again and repeat the change."
+		var cerr *incidents.ConflictError
+		if errors.As(err, &cerr) {
+			p.CurrentVersion = &cerr.Current
+		}
 	case errors.Is(err, incidents.ErrAutomatic):
 		p.Type, p.Title, p.Status = problemIncidentAutomatic, "Not possible on an automatic incident", http.StatusConflict
 		p.Detail = "An automatic incident opens and resolves with its checks."

@@ -88,12 +88,18 @@ SET title = @title, public_title = @public_title, severity = @severity, summary 
     detected_at = @detected_at, aware_at = @aware_at, visibility = @visibility
 WHERE tenant_id = @tenant_id AND id = @id;
 
--- name: CountIncidentFindings :one
-SELECT count(*)::int FROM security_findings WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
-
 -- name: MoveIncident :exec
+-- project_id NULL: the incident moves to the whole organization.
 UPDATE incidents SET project_id = @project_id, number = @number
-WHERE tenant_id = @tenant_id AND id = @id AND project_id IS NOT NULL;
+WHERE tenant_id = @tenant_id AND id = @id AND source IN ('manual', 'security');
+
+-- name: ClearIncidentProjects :exec
+DELETE FROM incident_projects WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
+
+-- name: CountIncidentFindingsOutside :one
+-- The linked findings of a project other than the given one.
+SELECT count(*)::int FROM security_findings
+WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND project_id <> @project_id;
 
 -- name: DeleteIncident :one
 -- Deletes a resolved incident with its dependants (see the function); -1 when not resolved, 0 when gone.
@@ -415,6 +421,11 @@ UPDATE security_findings
 SET title = @title, description = @description, severity = @severity, cvss_vector = sqlc.narg(cvss_vector)::text,
     cvss_score = sqlc.narg(cvss_score)::float8, status = @status, component = sqlc.narg(component)::text,
     incident_id = sqlc.narg(incident_id)::uuid, due_on = @due_on, reported_by = @reported_by, assignee_user_id = sqlc.narg(assignee_user_id)::uuid, updated_at = now(), version = version + 1
+WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: MoveFinding :exec
+-- project_id NULL: the finding moves to the whole organization.
+UPDATE security_findings SET project_id = sqlc.narg(project_id)::uuid, number = @number, updated_at = now(), version = version + 1
 WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListFindings :many

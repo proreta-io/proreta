@@ -387,7 +387,7 @@ var tokenOperations = []string{
 	"ArchiveIncident", "ArchiveResolvedIncidents", "CreateStatusPage", "DecideIncidentApproval", "DeleteArchivedIncidents",
 	"DeleteFindingFollowup", "DeleteIncident", "DeleteIncidentFollowup", "DeleteStatusPage", "GetSpecula",
 	"GetSpeculaSlotLosses", "GrantIncidentAccess", "ListIncidentAccess", "ListIncidentPeople", "ListInvitations",
-	"ListMembers", "ListSpecula", "ListStatusPageComponents", "MergeIncident", "MoveIncident", "PreviewStatusPage",
+	"ListMembers", "ListSpecula", "ListStatusPageComponents", "MergeIncident", "MoveIncident", "MoveSecurityFinding", "PreviewStatusPage",
 	"PublishIncident", "PutProjectMember", "PutStatusPageComponents", "RedactIncidentEvent", "RemoveMember",
 	"RemoveProjectMember", "RequestIncidentApproval", "RevokeIncidentAccess", "RevokeInvitation",
 	"SetMemberIncidentAccess", "SetMemberSecurityAccess", "SetPostmortemStatus", "UnarchiveIncident",

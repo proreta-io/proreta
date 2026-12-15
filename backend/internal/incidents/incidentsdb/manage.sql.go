@@ -76,6 +76,20 @@ func (q *Queries) ArchiveResolvedIncidents(ctx context.Context, arg ArchiveResol
 	return result.RowsAffected(), nil
 }
 
+const clearIncidentProjects = `-- name: ClearIncidentProjects :exec
+DELETE FROM incident_projects WHERE tenant_id = $1 AND incident_id = $2
+`
+
+type ClearIncidentProjectsParams struct {
+	TenantID   uuid.UUID
+	IncidentID uuid.UUID
+}
+
+func (q *Queries) ClearIncidentProjects(ctx context.Context, arg ClearIncidentProjectsParams) error {
+	_, err := q.db.Exec(ctx, clearIncidentProjects, arg.TenantID, arg.IncidentID)
+	return err
+}
+
 const completeDeadline = `-- name: CompleteDeadline :execrows
 UPDATE incident_deadlines SET done_at = now(), done_by = $1
 WHERE tenant_id = $2 AND id = $3 AND done_at IS NULL
@@ -180,17 +194,20 @@ func (q *Queries) CountFollowups(ctx context.Context, arg CountFollowupsParams) 
 	return column_1, err
 }
 
-const countIncidentFindings = `-- name: CountIncidentFindings :one
-SELECT count(*)::int FROM security_findings WHERE tenant_id = $1 AND incident_id = $2
+const countIncidentFindingsOutside = `-- name: CountIncidentFindingsOutside :one
+SELECT count(*)::int FROM security_findings
+WHERE tenant_id = $1 AND incident_id = $2 AND project_id <> $3
 `
 
-type CountIncidentFindingsParams struct {
+type CountIncidentFindingsOutsideParams struct {
 	TenantID   uuid.UUID
 	IncidentID *uuid.UUID
+	ProjectID  *uuid.UUID
 }
 
-func (q *Queries) CountIncidentFindings(ctx context.Context, arg CountIncidentFindingsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countIncidentFindings, arg.TenantID, arg.IncidentID)
+// The linked findings of a project other than the given one.
+func (q *Queries) CountIncidentFindingsOutside(ctx context.Context, arg CountIncidentFindingsOutsideParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countIncidentFindingsOutside, arg.TenantID, arg.IncidentID, arg.ProjectID)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -2192,9 +2209,32 @@ func (q *Queries) MonitorProject(ctx context.Context, arg MonitorProjectParams) 
 	return project_id, err
 }
 
+const moveFinding = `-- name: MoveFinding :exec
+UPDATE security_findings SET project_id = $1::uuid, number = $2, updated_at = now(), version = version + 1
+WHERE tenant_id = $3 AND id = $4
+`
+
+type MoveFindingParams struct {
+	ProjectID *uuid.UUID
+	Number    int32
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+}
+
+// project_id NULL: the finding moves to the whole organization.
+func (q *Queries) MoveFinding(ctx context.Context, arg MoveFindingParams) error {
+	_, err := q.db.Exec(ctx, moveFinding,
+		arg.ProjectID,
+		arg.Number,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
+}
+
 const moveIncident = `-- name: MoveIncident :exec
 UPDATE incidents SET project_id = $1, number = $2
-WHERE tenant_id = $3 AND id = $4 AND project_id IS NOT NULL
+WHERE tenant_id = $3 AND id = $4 AND source IN ('manual', 'security')
 `
 
 type MoveIncidentParams struct {
@@ -2204,6 +2244,7 @@ type MoveIncidentParams struct {
 	ID        uuid.UUID
 }
 
+// project_id NULL: the incident moves to the whole organization.
 func (q *Queries) MoveIncident(ctx context.Context, arg MoveIncidentParams) error {
 	_, err := q.db.Exec(ctx, moveIncident,
 		arg.ProjectID,

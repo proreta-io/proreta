@@ -53,7 +53,7 @@ var expectedMinimum = map[Role][]string{
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
 		"createSpecula", "updateSpecula", "revokeSpecula",
 		"publishIncident", "unpublishIncident", "redactIncidentEvent", "listIncidentAccess", "grantIncidentAccess", "revokeIncidentAccess",
-		"createSecurityFinding", "updateSecurityFinding", "createFindingFollowup", "updateFindingFollowup", "deleteFindingFollowup",
+		"createSecurityFinding", "updateSecurityFinding", "moveSecurityFinding", "createFindingFollowup", "updateFindingFollowup", "deleteFindingFollowup",
 	},
 	Owner: {
 		"deleteProject", "deleteOrganization", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
