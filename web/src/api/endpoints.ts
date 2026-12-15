@@ -1117,12 +1117,16 @@ export const mergeIncident = (incidentId: string, intoId: string) =>
     }),
   );
 
-/** Moves a manual or security incident to another project of the organization. */
-export const moveIncident = (incidentId: string, projectId: string, version: number) =>
+/** The body of a move: a project, or the whole organization when projectId is null. */
+const moveBody = (projectId: string | null, version: number) =>
+  projectId ? { projectId, version } : { organization: true, version };
+
+/** Moves a manual or security incident to another project, or to the whole organization when projectId is null, and back. */
+export const moveIncident = (incidentId: string, projectId: string | null, version: number) =>
   unwrap(
     client.POST("/api/v1/incidents/{incidentId}/move", {
       ...incidentPath(incidentId),
-      body: { projectId, version },
+      body: moveBody(projectId, version),
     }),
   );
 
@@ -1442,6 +1446,15 @@ export const getSecurityFindingStats = (projectId: string | undefined) =>
 
 export const createSecurityFinding = (body: SecurityFindingCreate) =>
   unwrap(client.POST("/api/v1/security-findings", { body }));
+
+/** Moves a finding to another project, or to the whole organization when projectId is null, and back. */
+export const moveSecurityFinding = (findingId: string, projectId: string | null, version: number) =>
+  unwrap(
+    client.POST("/api/v1/security-findings/{findingId}/move", {
+      params: { path: { findingId } },
+      body: moveBody(projectId, version),
+    }),
+  );
 
 export const updateSecurityFinding = (findingId: string, body: SecurityFindingUpdate) =>
   unwrap(

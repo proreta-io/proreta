@@ -9,6 +9,7 @@ import {
   incident,
   incidentProblem,
   postmortem,
+  projectOf,
   sent,
 } from "../../test/incidents";
 import { json, mockApi, permissionsBody, problem, renderApp } from "../../test/utils";
@@ -673,6 +674,79 @@ describe("security findings register", () => {
     expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf1")).at(-1)!.body).toEqual({
       version: 2,
       status: "fixed",
+    });
+  });
+
+  describe("moving a finding", () => {
+    const twoProjects = (role = "owner") => ({
+      ...register(role),
+      "GET /api/v1/projects": () =>
+        json({
+          items: [
+            projectOf(role),
+            { ...projectOf(role), id: "p2", name: "Core", slug: "core", isDefault: false },
+          ],
+        }),
+      "GET /api/v1/security-findings/sf1": () => json(finding()),
+    });
+
+    it("moves a finding to another project", async () => {
+      const mock = mockApi({
+        ...twoProjects(),
+        "POST /api/v1/security-findings/sf1/move": () =>
+          json(finding({ projectId: "p2", number: 1, version: 3 })),
+      });
+      renderApp("/security-findings/sf1");
+      await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+      const dialog = screen.getByRole("dialog", { name: "Move this finding?" });
+      const choose = within(dialog).getByLabelText("Move to");
+      expect(within(choose).queryByRole("option", { name: "Payments" })).not.toBeInTheDocument();
+      await userEvent.selectOptions(choose, "p2");
+      expect(dialog).toHaveTextContent("next number of the new project");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+      expect(await screen.findByText("Finding moved, now FND-1")).toBeInTheDocument();
+      expect((await sent(mock, "POST", "/api/v1/security-findings/sf1/move"))[0]!.body).toEqual({
+        projectId: "p2",
+        version: 2,
+      });
+    });
+
+    it("moves a finding to the organization and shows what blocks it", async () => {
+      const mock = mockApi({
+        ...twoProjects(),
+        "POST /api/v1/security-findings/sf1/move": () =>
+          problem(422, "Invalid", {
+            fieldErrors: [
+              { field: "incidentId", message: "may not link this incident" },
+              {
+                field: "assigneeUserId",
+                message: "may not change security findings in the project",
+              },
+            ],
+          }),
+      });
+      renderApp("/security-findings/sf1");
+      await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+      const dialog = screen.getByRole("dialog", { name: "Move this finding?" });
+      await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "Whole organization");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+      expect(
+        await within(dialog).findByText("Linked incident: may not link this incident"),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByText("Responsible: may not change security findings in the project"),
+      ).toBeInTheDocument();
+      expect((await sent(mock, "POST", "/api/v1/security-findings/sf1/move"))[0]!.body).toEqual({
+        organization: true,
+        version: 2,
+      });
+    });
+
+    it("offers no move to a member", async () => {
+      mockApi(twoProjects("member"));
+      renderApp("/security-findings/sf1");
+      await screen.findByRole("heading", { level: 1 });
+      expect(screen.queryByRole("button", { name: "Move…" })).not.toBeInTheDocument();
     });
   });
 

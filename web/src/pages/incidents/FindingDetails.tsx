@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { errorMeta } from "../../api/client";
@@ -9,6 +9,7 @@ import {
   getSecurityFinding,
   incidentKeys,
   listFindingFollowups,
+  moveSecurityFinding,
   updateFindingFollowup,
 } from "../../api/endpoints";
 import { useToast } from "../../components/Toasts";
@@ -30,7 +31,7 @@ import { Markdown } from "../../lib/markdown";
 import { useNow } from "../../lib/useNow";
 import { FollowupsPanel } from "./IncidentFollowups";
 import { FindingForm, FindingSeverity } from "./SecurityFindings";
-import { FeatureUnavailable, useIncidentFeature, usePeople } from "./shared";
+import { FeatureUnavailable, MoveDialog, useIncidentFeature, usePeople } from "./shared";
 
 /** One finding in full: everything the register row only hints at, and the way to edit it. */
 export default function FindingDetails() {
@@ -43,6 +44,8 @@ function Details() {
   const scope = useProjectScope();
   const now = useNow(60_000);
   const [editing, setEditing] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const queryClient = useQueryClient();
   const finding = useQuery({
     queryKey: incidentKeys.finding(findingId),
     queryFn: () => getSecurityFinding(findingId),
@@ -122,13 +125,38 @@ function Details() {
           {overdue && <Badge tone="danger">Overdue</Badge>}
         </div>
         {canManage && !editing && (
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Edit finding
+            </Button>
+            <Button variant="ghost" onClick={() => setMoving(true)}>
+              Move…
             </Button>
           </div>
         )}
       </header>
+
+      {moving && (
+        <MoveDialog
+          title="Move this finding?"
+          projects={can.projects.filter(
+            (p) => p.projectId !== f.projectId && can.inProject(p.projectId, "security.manage"),
+          )}
+          organization={f.projectId !== null && can.orgSecurity("security.manage")}
+          describe={(to) =>
+            `The finding gets the next number of ${to === null ? "the whole organization" : "the new project"}. Its linked incident, responsible person and follow-up owners must be valid there; if one is not, the move is refused and names it, so you can change it first.`
+          }
+          move={(to) => moveSecurityFinding(f.id, to, f.version)}
+          onClose={() => setMoving(false)}
+          onDone={(moved) => {
+            setMoving(false);
+            queryClient.setQueryData(incidentKeys.finding(f.id), moved);
+            void queryClient.invalidateQueries({ queryKey: incidentKeys.findingsAll });
+            toast(`Finding moved, now FND-${moved.number}`);
+          }}
+          fail={(err) => toast(`Could not move the finding. ${incidentErrorMessage(err)}`, "error")}
+        />
+      )}
 
       {editing && (
         <FindingForm

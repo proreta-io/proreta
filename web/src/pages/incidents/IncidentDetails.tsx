@@ -77,6 +77,7 @@ import SecurityPanel from "./SecurityPanel";
 import {
   FeatureUnavailable,
   IncidentStatusBadge,
+  MoveDialog,
   SeverityBadge,
   useIncidentFeature,
   usePeople,
@@ -409,7 +410,7 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
         )}
         {canManage && relocatable(i) && (
           <Button variant="ghost" onClick={() => setRelocating(true)}>
-            Move to another project
+            Move…
           </Button>
         )}
         {resolved && canDelete && (
@@ -452,7 +453,7 @@ function Actions({ ctx, onEdit }: { ctx: IncidentContext; onEdit: () => void }) 
         </Field>
       </div>
       {relocating && (
-        <MoveDialog
+        <IncidentMoveDialog
           incident={i}
           onClose={() => setRelocating(false)}
           onDone={(incident) => {
@@ -522,12 +523,13 @@ function mergeable(i: ManagedIncident) {
   );
 }
 
-/** A manual or security incident of a project: automatic and organization incidents stay where they are. */
+/** A manual or security incident, of a project or of the organization: automatic and merged ones stay where they are. */
 function relocatable(i: ManagedIncident) {
-  return i.projectId != null && (i.source === "manual" || i.source === "security");
+  return (i.source === "manual" || i.source === "security") && !i.mergedIntoId;
 }
 
-function MoveDialog({
+/** Where the person may move the incident: projects where they manage incidents, and the organization when they may open incidents there. */
+function IncidentMoveDialog({
   incident: i,
   onClose,
   onDone,
@@ -539,67 +541,33 @@ function MoveDialog({
   fail: IncidentContext["fail"];
 }) {
   const can = usePermissions();
-  const [target, setTarget] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  // The server needs incident.manage in the target project as well.
-  const options = can.projects.filter(
-    (p) => p.projectId !== i.projectId && can.inProject(p.projectId, "incident.manage"),
-  );
-  const move = useMutation({
-    mutationFn: () => moveIncident(i.id, target, i.version),
-    onSuccess: onDone,
-    onError: (err) => {
-      if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
-        setErrors(err.fieldErrorMap());
-        return;
-      }
-      onClose();
-      fail(err, "Could not move the incident.");
-    },
-  });
-  const people = [errors.commanderUserId, errors.followupOwnerUserId].filter(Boolean);
+  const security = i.source === "security";
   return (
-    <ConfirmDialog
-      title="Move to another project?"
-      confirmLabel="Move"
-      confirmVariant="primary"
-      busy={move.isPending}
-      onConfirm={() => {
-        if (!target) setErrors({ projectId: "Choose a project." });
-        else move.mutate();
-      }}
-      onCancel={onClose}
-    >
-      <p>
-        The incident gets the next number of the new project. Its monitors that are not in the new
-        project are unlinked, and the status pages of the old project stop showing it; status pages
-        of the whole organization are not changed. The timeline records both.
-      </p>
-      <Field label="Move to" error={errors.projectId}>
-        {(c) => (
-          <Select
-            {...c}
-            value={target}
-            onChange={(e) => {
-              setTarget(e.target.value);
-              setErrors({});
-            }}
-          >
-            <option value="">Choose a project</option>
-            {options.map((p) => (
-              <option key={p.projectId} value={p.projectId}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {people.map((m) => (
-        <p key={m} role="alert" className="text-down">
-          {m}
-        </p>
-      ))}
-    </ConfirmDialog>
+    <MoveDialog
+      title="Move this incident?"
+      projects={can.projects.filter(
+        (p) => p.projectId !== i.projectId && can.inProject(p.projectId, "incident.manage"),
+      )}
+      organization={
+        i.projectId !== null &&
+        (security ? can.orgSecurity("security.manage") : can.orgIncident("incident.create"))
+      }
+      describe={(to) =>
+        to === null
+          ? `The incident gets the next number of the whole organization. Its project stays listed as affected, and its monitors and status pages stay linked. The timeline records the move.${
+              security
+                ? " From then on people with organization security access read it, and people who could read it only through the project lose access."
+                : ""
+            }`
+          : `The incident gets the next number of the new project. Its monitors that are not in the new project are unlinked, and the status pages of other projects stop showing it; status pages of the whole organization are not changed.${
+              i.projectId === null ? " Its list of affected projects is dropped." : ""
+            } The timeline records all of it.`
+      }
+      move={(to) => moveIncident(i.id, to, i.version)}
+      onClose={onClose}
+      onDone={onDone}
+      fail={(err) => fail(err, "Could not move the incident.")}
+    />
   );
 }
 

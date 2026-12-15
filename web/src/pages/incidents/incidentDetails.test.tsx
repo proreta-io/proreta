@@ -885,13 +885,13 @@ describe("moving an incident", () => {
       },
     });
     renderApp("/incidents/i1");
-    await userEvent.click(await screen.findByRole("button", { name: "Move to another project" }));
-    const dialog = screen.getByRole("dialog", { name: "Move to another project?" });
-    expect(dialog).toHaveTextContent("next number of the new project");
-    expect(dialog).toHaveTextContent("unlinked");
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
     const choose = within(dialog).getByLabelText("Move to");
     expect(within(choose).queryByRole("option", { name: "Payments" })).not.toBeInTheDocument();
     await userEvent.selectOptions(choose, "p2");
+    expect(dialog).toHaveTextContent("next number of the new project");
+    expect(dialog).toHaveTextContent("unlinked");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     expect(await screen.findByText("Incident moved")).toBeInTheDocument();
     expect(await screen.findByText("INC-3")).toBeInTheDocument();
@@ -915,8 +915,8 @@ describe("moving an incident", () => {
         }),
     });
     renderApp("/incidents/i1");
-    await userEvent.click(await screen.findByRole("button", { name: "Move to another project" }));
-    const dialog = screen.getByRole("dialog", { name: "Move to another project?" });
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
     await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "p2");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     expect(await within(dialog).findByText(/change the commander first/)).toBeInTheDocument();
@@ -928,36 +928,92 @@ describe("moving an incident", () => {
       "POST /api/v1/incidents/i1/move": () => incidentProblem(409, "incident-conflict"),
     });
     renderApp("/incidents/i1");
-    await userEvent.click(await screen.findByRole("button", { name: "Move to another project" }));
-    const dialog = screen.getByRole("dialog", { name: "Move to another project?" });
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
     await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "p2");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     expect(await screen.findByText("This incident changed.")).toBeInTheDocument();
   });
 
-  it("is hidden for automatic and organization incidents and for a member", async () => {
+  it("moves a project incident to the whole organization", async () => {
+    const mock = mockApi({
+      ...twoProjects(),
+      "POST /api/v1/incidents/i1/move": () => json(incident({ projectId: null, number: 2 })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "Whole organization");
+    expect(dialog).toHaveTextContent("next number of the whole organization");
+    expect(dialog).toHaveTextContent("stays listed as affected");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("Incident moved")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/incidents/i1/move"))[0]!.body).toEqual({
+      organization: true,
+      version: 3,
+    });
+  });
+
+  it("moves an organization incident to a project, and says who loses access to a security one", async () => {
+    const mock = mockApi({
+      ...twoProjects({ projectId: null, number: 2 }),
+      "POST /api/v1/incidents/i1/move": () => json(incident({ projectId: "p2", number: 4 })),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
+    const choose = within(dialog).getByLabelText("Move to");
+    expect(
+      within(choose).queryByRole("option", { name: "Whole organization" }),
+    ).not.toBeInTheDocument();
+    await userEvent.selectOptions(choose, "p2");
+    expect(dialog).toHaveTextContent("list of affected projects is dropped");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("Incident moved")).toBeInTheDocument();
+    expect((await sent(mock, "POST", "/api/v1/incidents/i1/move"))[0]!.body).toEqual({
+      projectId: "p2",
+      version: 3,
+    });
+  });
+
+  it("shows a refusal of the organization next to the choice", async () => {
+    mockApi({
+      ...twoProjects({ source: "security", numberKind: "restricted", visibility: "restricted" }),
+      "POST /api/v1/incidents/i1/move": () =>
+        problem(422, "Invalid", {
+          fieldErrors: [
+            { field: "followupOwnerUserId", message: "may not work on organization security" },
+          ],
+        }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move this incident?" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Move to"), "Whole organization");
+    expect(dialog).toHaveTextContent("organization security access read it");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(
+      await within(dialog).findByText("Follow-up owner: may not work on organization security"),
+    ).toBeInTheDocument();
+  });
+
+  it("is hidden for automatic and merged incidents and for a member", async () => {
     mockApi(twoProjects({ source: "monitor", number: null, monitorId: "m1" }));
     const first = renderApp("/incidents/i1");
     await screen.findByText("Automatic");
-    expect(
-      screen.queryByRole("button", { name: "Move to another project" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move…" })).not.toBeInTheDocument();
     first.unmount();
 
-    mockApi(twoProjects({ projectId: null }));
+    mockApi(twoProjects({ mergedIntoId: "i9" }));
     const second = renderApp("/incidents/i1");
     await heading();
-    expect(
-      screen.queryByRole("button", { name: "Move to another project" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move…" })).not.toBeInTheDocument();
     second.unmount();
 
     mockApi(twoProjects({}, "member"));
     renderApp("/incidents/i1");
     await screen.findByRole("button", { name: "Edit details" });
-    expect(
-      screen.queryByRole("button", { name: "Move to another project" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move…" })).not.toBeInTheDocument();
   });
 
   it("writes a move on the timeline with the name of the new project", async () => {
@@ -976,6 +1032,11 @@ describe("moving an incident", () => {
               kind: "details_changed",
               data: { fields: ["projectId"], toProjectId: "p9" },
             }),
+            event({
+              id: "e9",
+              kind: "details_changed",
+              data: { fields: ["projectId"], fromProjectId: "p2", toProjectId: null },
+            }),
           ],
           nextCursor: null,
         }),
@@ -984,5 +1045,6 @@ describe("moving an incident", () => {
     const timeline = await screen.findByRole("region", { name: "Timeline" });
     expect(await within(timeline).findByText("Moved to project Billing")).toBeInTheDocument();
     expect(within(timeline).getByText("Moved to another project")).toBeInTheDocument();
+    expect(within(timeline).getByText("Moved to the whole organization")).toBeInTheDocument();
   });
 });

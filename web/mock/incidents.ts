@@ -405,6 +405,14 @@ const counter = new Map<string, number>([
   ["p-def:incident", 1],
 ]);
 
+/** The next number of a kind in a project, or in the organization when projectId is null. */
+const nextNumber = (projectId: string | null, kind: string) => {
+  const key = `${projectId ?? "org"}:${kind}`;
+  const number = (counter.get(key) ?? 0) + 1;
+  counter.set(key, number);
+  return number;
+};
+
 export function incidentRoutes(ctx: IncidentMockContext): Route[] {
   const me = ctx.userId;
   const visible = (i: Incident) => {
@@ -462,9 +470,7 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
           (body.visibility as S["IncidentVisibility"] | undefined) ??
           (source === "security" ? "restricted" : "tenant");
         const restricted = source === "security" || visibility === "restricted";
-        const key = `${projectId}:${restricted ? "restricted" : "incident"}`;
-        const number = (counter.get(key) ?? 0) + 1;
-        counter.set(key, number);
+        const number = nextNumber(projectId, restricted ? "restricted" : "incident");
         const i = incident({
           id: nextId("inc"),
           projectId,
@@ -679,13 +685,10 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
         if (!i) return notFound();
         if (automatic(i)) return problem(409, "incident-automatic", "Automatic incident");
         if (body.version !== i.version) return conflict();
-        const to = String(body.projectId);
-        if (!ctx.projectIds().includes(to) || to === i.projectId)
-          return invalid("projectId", "choose another project of the organization");
-        const restricted = i.numberKind === "restricted" ? "restricted" : "incident";
-        const key = `${to}:${restricted}`;
-        const number = (counter.get(key) ?? 0) + 1;
-        counter.set(key, number);
+        const to = body.organization === true ? null : String(body.projectId);
+        if (to === i.projectId || (to !== null && !ctx.projectIds().includes(to)))
+          return invalid(to ? "projectId" : "organization", "it is already there");
+        const number = nextNumber(to, i.numberKind === "restricted" ? "restricted" : "incident");
         log(i, "details_changed", {
           data: { fields: ["projectId"], fromProjectId: i.projectId, toProjectId: to },
         });
@@ -1149,6 +1152,23 @@ export function incidentRoutes(ctx: IncidentMockContext): Route[] {
       ({ params }) => {
         const f = findings.find((x) => x.id === params.id);
         return f ? { body: f } : notFound();
+      },
+    ],
+    [
+      "POST",
+      "/api/v1/security-findings/:id/move",
+      ({ params, body }) => {
+        const f = findings.find((x) => x.id === params.id);
+        if (!f) return notFound();
+        if (body.version !== f.version) return conflict();
+        const to = body.organization === true ? null : String(body.projectId);
+        if (to === f.projectId || (to !== null && !ctx.projectIds().includes(to)))
+          return invalid(to ? "projectId" : "organization", "it is already there");
+        f.projectId = to;
+        f.number = nextNumber(to, "finding");
+        f.version++;
+        f.updatedAt = new Date().toISOString();
+        return { body: f };
       },
     ],
     [
