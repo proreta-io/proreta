@@ -38,6 +38,8 @@ type Problem struct {
 	// Limit and Max are the extension members of the plan-limit problem.
 	Limit string `json:"limit,omitempty"`
 	Max   *int   `json:"max,omitempty"`
+	// CurrentVersion is the extension member of the incident-conflict problem.
+	CurrentVersion *int `json:"currentVersion,omitempty"`
 }
 
 // FieldError is one entry of Problem.FieldErrors.

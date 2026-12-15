@@ -95,6 +95,15 @@ var (
 	ErrPostmortemRule = errors.New("incidents: postmortem rule")
 )
 
+// ConflictError is ErrConflict with the version the record has now, so a client can retry
+// without reading it again.
+type ConflictError struct{ Current int }
+
+func (e *ConflictError) Error() string        { return ErrConflict.Error() }
+func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
+
+func conflict(current int) error { return &ConflictError{Current: current} }
+
 // Actor is who performs an operation: one tenant, one user, and its roles.
 type Actor struct {
 	TenantID uuid.UUID
@@ -699,7 +708,7 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			return err
 		}
 		if in.Version != cur.Version {
-			return ErrConflict
+			return conflict(cur.Version)
 		}
 		d := details{Title: cur.Title, PublicTitle: cur.PublicTitle, Severity: cur.Severity, Summary: cur.Summary, Visibility: cur.Visibility}
 		set(&d.Title, in.Title)

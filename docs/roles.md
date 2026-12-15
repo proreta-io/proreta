@@ -236,6 +236,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `CreateFindingFollowup` | `POST /api/v1/security-findings/{findingId}/followups` | `security.manage` |
 | `DeleteFindingFollowup` | `DELETE /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
 | `UpdateFindingFollowup` | `PATCH /api/v1/security-findings/{findingId}/followups/{followupId}` | `security.manage` |
+| `MoveSecurityFinding` | `POST /api/v1/security-findings/{findingId}/move` | `security.manage` |
 | `ListSpecula` | `GET /api/v1/specula` | `specula.read` |
 | `CreateSpecula` | `POST /api/v1/specula` | `specula.manage` |
 | `RevokeSpecula` | `DELETE /api/v1/specula/{speculaId}` | `specula.manage` |

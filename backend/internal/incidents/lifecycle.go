@@ -47,7 +47,7 @@ func (m *Manager) SetStatus(ctx context.Context, a Actor, id uuid.UUID, in Statu
 			return err
 		}
 		if in.Version != nil && *in.Version != cur.Version {
-			return ErrConflict
+			return conflict(cur.Version)
 		}
 		if err := checkTransition(cur.Source, cur.Status, in.Status); err != nil {
 			return err

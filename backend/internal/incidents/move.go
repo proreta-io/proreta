@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -12,20 +13,74 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
 )
 
-// MoveInput moves a manual or security incident of a project to another project. Version is the
-// version the caller read.
+// MoveInput moves a manual or security incident, or a finding, to a project or (ProjectID
+// uuid.Nil) to the whole organization. Version is the version the caller read.
 type MoveInput struct {
 	ProjectID uuid.UUID
 	Version   int
 }
 
-// Move puts a manual or security incident of one project into another project of the same
-// organization. It needs incident.manage in both. The incident gets the next number of the new
-// project; what belongs to the old project does not follow it: linked monitors and the status
-// pages of the old project are unlinked (organization pages stay), and the move is refused with a
-// field error while a person (commander or follow-up owner) may not work in the new project or a
-// security finding is still linked, so nothing is silently dropped. Queued notifications to
-// channels of the old project are dropped by the delivery check.
+// field is the request field a refusal of the target names.
+func (in MoveInput) field() string {
+	if in.ProjectID == uuid.Nil {
+		return "organization"
+	}
+	return "projectId"
+}
+
+// moveTarget checks the target of a move: the organization when ProjectID is nil (orgRight must
+// hold), otherwise a live project the actor sees and holds p in. It returns the target project,
+// nil for the organization.
+func moveTarget(ctx context.Context, q *incidentsdb.Queries, a Actor, in MoveInput, p authz.Permission, orgRight bool) (*uuid.UUID, error) {
+	if in.ProjectID == uuid.Nil {
+		if !orgRight {
+			return nil, authz.ErrProjectForbidden
+		}
+		return nil, nil
+	}
+	live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+	if err != nil {
+		return nil, fmt.Errorf("incidents: project: %w", err)
+	}
+	if !live || !a.Access.Sees(in.ProjectID) {
+		verr := &validation.Error{}
+		verr.Add("projectId", "no such project")
+		return nil, verr
+	}
+	if !a.Access.CanIn(in.ProjectID, p) {
+		return nil, authz.ErrProjectForbidden
+	}
+	return &in.ProjectID, nil
+}
+
+// samePlace refuses a move to where the record already is.
+func samePlace(cur *uuid.UUID, in MoveInput) error {
+	if (cur == nil && in.ProjectID == uuid.Nil) || (cur != nil && *cur == in.ProjectID) {
+		verr := &validation.Error{}
+		verr.Add(in.field(), "it is already there")
+		return verr
+	}
+	return nil
+}
+
+// projectOrNull is the audit and timeline value of a place: the project id, null for the organization.
+func projectOrNull(p *uuid.UUID) any {
+	if p == nil {
+		return nil
+	}
+	return p.String()
+}
+
+// Move puts a manual or security incident into another project of the organization or into the
+// organization itself, and back. It needs incident.manage on the incident and, at the target,
+// incident.manage in the project or the right to create an organization incident there. The
+// incident gets the next number of the target. Into a project, what belongs elsewhere does not
+// follow it: monitors of other projects and status pages of other projects are left, and the list
+// of affected projects is dropped. Into the organization, the old project becomes its affected
+// project and monitors and pages stay. The move is refused with a field error while a person
+// (commander or follow-up owner) may not work in the new place or a linked finding could no longer
+// link it, so nothing is silently dropped. Queued notifications to channels the incident no longer
+// reaches are dropped by the delivery check.
 func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -34,48 +89,62 @@ func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput)
 			return err
 		}
 		if in.Version != cur.Version {
-			return ErrConflict
+			return conflict(cur.Version)
 		}
-		verr := &validation.Error{}
-		switch {
-		case cur.Automatic():
+		if cur.Automatic() {
 			return ErrAutomatic
-		case cur.ProjectID == nil:
-			verr.Add("projectId", "an organization incident belongs to no project")
-		case *cur.ProjectID == in.ProjectID:
-			verr.Add("projectId", "the incident is already in this project")
 		}
-		if err := verr.Err(); err != nil {
+		if err := samePlace(cur.ProjectID, in); err != nil {
 			return err
 		}
-		live, err := q.LiveProject(ctx, incidentsdb.LiveProjectParams{TenantID: a.TenantID, ID: in.ProjectID})
+		orgRight := a.Access.HoldsIncident("incident.create")
+		if cur.Source == SourceSecurity {
+			orgRight = a.Access.HoldsOrgSecurity("security.manage")
+		}
+		target, err := moveTarget(ctx, q, a, in, "incident.manage", orgRight)
 		if err != nil {
-			return fmt.Errorf("incidents: project: %w", err)
-		}
-		if !live || !a.Access.Sees(in.ProjectID) {
-			verr.Add("projectId", "no such project")
-			return verr
-		}
-		if !a.Access.CanIn(in.ProjectID, "incident.manage") {
-			return authz.ErrProjectForbidden
-		}
-		if err := m.checkMovable(ctx, q, a, cur, in.ProjectID); err != nil {
 			return err
 		}
-		from := *cur.ProjectID
-		moved := map[string]any{"fromProjectId": from.String(), "toProjectId": in.ProjectID.String(), "fields": []string{"projectId"}}
+		dest := cur
+		dest.ProjectID = target
+		if err := m.checkMovable(ctx, q, a, cur, dest, in.field()); err != nil {
+			return err
+		}
+		moved := map[string]any{"fromProjectId": projectOrNull(cur.ProjectID), "toProjectId": projectOrNull(target),
+			"fromNumber": cur.Number, "fields": []string{"projectId"}, "visibility": cur.Visibility}
 
-		unlinked, pages, err := m.dropOldProjectLinks(ctx, q, a, id, in.ProjectID)
-		if err != nil {
-			return err
+		var pages []uuid.UUID
+		if target != nil {
+			unlinked, left, err := m.dropOldProjectLinks(ctx, q, a, id, *target)
+			if err != nil {
+				return err
+			}
+			pages = left
+			moved["unlinkedMonitorIds"] = unlinked
+			moved["unpublishedPageIds"] = pageStrings(pages)
+			if cur.ProjectID == nil {
+				affected, err := q.ListIncidentProjects(ctx, incidentsdb.ListIncidentProjectsParams{TenantID: a.TenantID, IncidentID: id})
+				if err != nil {
+					return fmt.Errorf("incidents: projects: %w", err)
+				}
+				if err := q.ClearIncidentProjects(ctx, incidentsdb.ClearIncidentProjectsParams{TenantID: a.TenantID, IncidentID: id}); err != nil {
+					return fmt.Errorf("incidents: projects: %w", err)
+				}
+				moved["droppedProjectIds"] = pageStrings(affected)
+			}
+		} else if _, err := q.LinkProject(ctx, incidentsdb.LinkProjectParams{TenantID: a.TenantID, IncidentID: id, ProjectID: *cur.ProjectID}); err != nil {
+			return fmt.Errorf("incidents: link project: %w", err)
 		}
-		moved["unlinkedMonitorIds"] = unlinked
-		moved["unpublishedPageIds"] = pageStrings(pages)
-		n, err := q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: in.ProjectID, Kind: cur.NumberKind})
+		var n int32
+		if target == nil {
+			n, err = q.NextOrgNumber(ctx, incidentsdb.NextOrgNumberParams{TenantID: a.TenantID, Kind: cur.NumberKind})
+		} else {
+			n, err = q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: *target, Kind: cur.NumberKind})
+		}
 		if err != nil {
 			return fmt.Errorf("incidents: number: %w", err)
 		}
-		if err := q.MoveIncident(ctx, incidentsdb.MoveIncidentParams{ProjectID: &in.ProjectID, Number: &n, TenantID: a.TenantID, ID: id}); err != nil {
+		if err := q.MoveIncident(ctx, incidentsdb.MoveIncidentParams{ProjectID: target, Number: &n, TenantID: a.TenantID, ID: id}); err != nil {
 			return fmt.Errorf("incidents: move: %w", err)
 		}
 		moved["number"] = n
@@ -94,20 +163,21 @@ func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput)
 	return out, err
 }
 
-// checkMovable refuses the move while something would be left in an inconsistent state.
-func (m *Manager) checkMovable(ctx context.Context, q *incidentsdb.Queries, a Actor, cur Incident, target uuid.UUID) error {
-	// A merge cannot be undone and its other half stays in its own project, so a merged incident stays put.
+// checkMovable refuses the move while something would be left in an inconsistent state. dest is
+// the incident in its new place; field names the target in a refusal.
+func (m *Manager) checkMovable(ctx context.Context, q *incidentsdb.Queries, a Actor, cur, dest Incident, field string) error {
+	// A merge cannot be undone and its other half stays in its own place, so a merged incident stays put.
 	children, err := q.CountMergedChildren(ctx, incidentsdb.CountMergedChildrenParams{TenantID: a.TenantID, ID: &cur.ID})
 	if err != nil {
 		return fmt.Errorf("incidents: merged: %w", err)
 	}
 	if cur.MergedIntoID != nil || children > 0 {
 		verr := &validation.Error{}
-		verr.Add("projectId", "an incident that was merged, or has merged incidents, cannot be moved")
+		verr.Add(field, "an incident that was merged, or has merged incidents, cannot be moved")
 		return verr
 	}
 	if cur.CommanderUserID != nil {
-		if err := m.checkPerson(ctx, q, a.TenantID, target, *cur.CommanderUserID, "commanderUserId", true); err != nil {
+		if err := m.checkPersonFor(ctx, q, a.TenantID, dest, *cur.CommanderUserID, "commanderUserId", true); err != nil {
 			return err
 		}
 	}
@@ -119,20 +189,96 @@ func (m *Manager) checkMovable(ctx context.Context, q *incidentsdb.Queries, a Ac
 		if f.OwnerUserID == nil {
 			continue
 		}
-		if err := m.checkPerson(ctx, q, a.TenantID, target, *f.OwnerUserID, "followupOwnerUserId", true); err != nil {
+		if err := m.checkPersonFor(ctx, q, a.TenantID, dest, *f.OwnerUserID, "followupOwnerUserId", true); err != nil {
 			return err
 		}
 	}
-	findings, err := q.CountIncidentFindings(ctx, incidentsdb.CountIncidentFindingsParams{TenantID: a.TenantID, IncidentID: &cur.ID})
+	// A project finding may link only an incident of its project or of the organization.
+	if dest.ProjectID == nil {
+		return nil
+	}
+	findings, err := q.CountIncidentFindingsOutside(ctx, incidentsdb.CountIncidentFindingsOutsideParams{TenantID: a.TenantID, IncidentID: &cur.ID, ProjectID: dest.ProjectID})
 	if err != nil {
 		return fmt.Errorf("incidents: findings: %w", err)
 	}
 	if findings > 0 {
 		verr := &validation.Error{}
-		verr.Add("projectId", "unlink the security findings of the incident first")
+		verr.Add(field, "unlink the security findings of other projects first")
 		return verr
 	}
 	return nil
+}
+
+// MoveFinding puts a finding into another project or into the organization, and back. It needs
+// security.manage where the finding is and at the target. The finding gets the next number of the
+// target, and is refused with a field error while its linked incident, assignee or a follow-up
+// owner would not be valid there.
+func (m *Manager) MoveFinding(ctx context.Context, a Actor, id uuid.UUID, in MoveInput) (Finding, error) {
+	var out Finding
+	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
+		if _, err := q.LockFinding(ctx, incidentsdb.LockFindingParams{TenantID: a.TenantID, ID: id}); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("incidents: finding: %w", err)
+		}
+		cur, err := m.manageableFinding(ctx, q, a, id)
+		if err != nil {
+			return err
+		}
+		if in.Version != cur.Version {
+			return conflict(cur.Version)
+		}
+		if err := samePlace(cur.ProjectID, in); err != nil {
+			return err
+		}
+		target, err := moveTarget(ctx, q, a, in, "security.manage", a.Access.HoldsOrgSecurity("security.manage"))
+		if err != nil {
+			return err
+		}
+		stored, err := getFinding(ctx, q, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := m.checkFindingIncident(ctx, q, a, target, stored.IncidentID); err != nil {
+			return err
+		}
+		if stored.AssigneeUserID != nil {
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, target, *stored.AssigneeUserID, "assigneeUserId"); err != nil {
+				return err
+			}
+		}
+		fups, err := q.ListFindingFollowups(ctx, incidentsdb.ListFindingFollowupsParams{TenantID: a.TenantID, FindingID: &id})
+		if err != nil {
+			return fmt.Errorf("incidents: follow-ups: %w", err)
+		}
+		for _, f := range fups {
+			if f.OwnerUserID == nil {
+				continue
+			}
+			if err := m.checkFindingPerson(ctx, q, a.TenantID, target, *f.OwnerUserID, "followupOwnerUserId"); err != nil {
+				return err
+			}
+		}
+		var n int32
+		if target == nil {
+			n, err = q.NextOrgNumber(ctx, incidentsdb.NextOrgNumberParams{TenantID: a.TenantID, Kind: "finding"})
+		} else {
+			n, err = q.NextNumber(ctx, incidentsdb.NextNumberParams{TenantID: a.TenantID, ProjectID: *target, Kind: "finding"})
+		}
+		if err != nil {
+			return fmt.Errorf("incidents: number: %w", err)
+		}
+		if err := q.MoveFinding(ctx, incidentsdb.MoveFindingParams{ProjectID: target, Number: n, TenantID: a.TenantID, ID: id}); err != nil {
+			return fmt.Errorf("incidents: move finding: %w", err)
+		}
+		if err := m.audit(ctx, tx, a, "security.finding_moved", "security_finding", id, map[string]any{
+			"fromProjectId": projectOrNull(cur.ProjectID), "toProjectId": projectOrNull(target), "fromNumber": cur.Number, "number": n}); err != nil {
+			return err
+		}
+		out, err = m.findingFor(ctx, q, a, id)
+		return err
+	})
+	return out, err
 }
 
 // dropOldProjectLinks unlinks the monitors that are not in the new project and unpublishes the

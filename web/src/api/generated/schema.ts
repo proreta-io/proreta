@@ -3234,16 +3234,27 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Move an incident to another project
-     * @description Moves a manual or security incident of a project into another project of the organization
-     *     (`incident.manage` in both; 409 `urn:proreta:problem:incident-conflict` when `version` is
-     *     stale, 409 `urn:proreta:problem:incident-automatic` for an automatic incident). The incident
-     *     gets the next number of the new project. Monitors that are not in the new project are
-     *     unlinked and the status pages of the old project are left (organization pages stay); both
-     *     are named in the timeline entry. 422 on `projectId` when the project is unknown, is the
-     *     current one, the incident is an organization incident or a security finding is still linked
-     *     to it, and on `commanderUserId` or `followupOwnerUserId` when that person may not work in
-     *     the new project (change them first). An API token cannot move incidents.
+     * Move an incident to another project or to the organization
+     * @description Moves a manual or security incident to another project (`projectId`) or to the whole
+     *     organization (`organization: true`); exactly one of the two, otherwise 422. It needs
+     *     `incident.manage` on the incident and, at the target, `incident.manage` in the project or,
+     *     for the organization, the right to create an organization incident there (`incident.create`,
+     *     or `security.manage` at organization level for a security incident). 409
+     *     `urn:proreta:problem:incident-conflict` when `version` is stale, 409
+     *     `urn:proreta:problem:incident-automatic` for an automatic incident.
+     *
+     *     The incident gets the next number of its target; numbers are not reused, and the old one is
+     *     kept in the timeline entry (`data.fromNumber`) and the audit row. Into a project: monitors
+     *     that are not in it are unlinked, status pages of other projects are left (organization pages
+     *     stay) and the list of affected projects is dropped; all of it is named in the timeline entry.
+     *     Into the organization: the old project becomes the one affected project, monitors stay linked
+     *     and pages stay published. Moving a restricted incident to the organization changes who may
+     *     read it (people with organization security access instead of the project's people).
+     *
+     *     422 on `projectId` (or `organization`) when the project is unknown, the incident is already
+     *     there, it was merged or has merged incidents, or a linked security finding of another
+     *     project would no longer be allowed to link it; on `commanderUserId` or `followupOwnerUserId`
+     *     when that person may not work in the new place (change them first).
      */
     post: operations["moveIncident"];
     delete?: never;
@@ -4107,6 +4118,39 @@ export interface paths {
      *     since). Findings are never deleted: a closed one is `fixed`, `accepted` or `false_positive`.
      */
     patch: operations["updateSecurityFinding"];
+    trace?: never;
+  };
+  "/api/v1/security-findings/{findingId}/move": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move a security finding to another project or to the organization
+     * @description Moves a finding to another project (`projectId`) or to the whole organization
+     *     (`organization: true`); exactly one of the two, otherwise 422. Needs `security.manage` where
+     *     the finding is and at the target (in the project, or at organization level). `version` is the
+     *     one read (409 `urn:proreta:problem:incident-conflict` when it changed since). The finding gets
+     *     the next number of the target; the old one is kept in the audit row.
+     *
+     *     Nothing is dropped silently: 422 on `projectId` (or `organization`) when the project is
+     *     unknown or the finding is already there, on `incidentId` when the linked incident may not be
+     *     linked from the target (a project finding links an incident of its project or an
+     *     organization incident), on `assigneeUserId` or `followupOwnerUserId` when that person may not
+     *     change findings in the target. Unlink or change them first.
+     */
+    post: operations["moveSecurityFinding"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
 }
@@ -6156,13 +6200,28 @@ export interface components {
       /** Format: uuid */
       intoId: string;
     };
+    /** @description Either `projectId` or `organization`, not both */
     IncidentMove: {
       /**
        * Format: uuid
        * @description The project the incident moves to
        */
-      projectId: string;
+      projectId?: string;
+      /** @description `true`: the incident moves to the whole organization */
+      organization?: boolean;
       /** @description The `version` of the incident the change is based on */
+      version: number;
+    };
+    /** @description Either `projectId` or `organization`, not both */
+    SecurityFindingMove: {
+      /**
+       * Format: uuid
+       * @description The project the finding moves to
+       */
+      projectId?: string;
+      /** @description `true`: the finding moves to the whole organization */
+      organization?: boolean;
+      /** @description The `version` of the finding the move is based on */
       version: number;
     };
     /**
@@ -6852,7 +6911,7 @@ export interface components {
      *     | `urn:proreta:problem:last-login-method` | 409 | Unlinking would leave the user without a way to sign in |
      *     | `urn:proreta:problem:domain-unavailable` | 409 | The host cannot be taken for a status page now; the same answer whoever holds it |
      *     | `urn:proreta:problem:domain-taken` | 409 | Another organization claimed the sign-in domain |
-     *     | `urn:proreta:problem:incident-conflict` | 409 | The incident, postmortem or finding changed since it was read (`version` differs); read it again |
+     *     | `urn:proreta:problem:incident-conflict` | 409 | The incident, postmortem or finding changed since it was read (`version` differs); `currentVersion` carries the current one |
      *     | `urn:proreta:problem:incident-automatic` | 409 | The change is not possible on an automatic incident, which follows its checks |
      *     | `urn:proreta:problem:incident-resolved` | 409 | The incident is resolved and does not reopen |
      *     | `urn:proreta:problem:invalid-transition` | 409 | The status change or step is not allowed from the current state |
@@ -6896,6 +6955,8 @@ export interface components {
         | "statusPageDomains";
       /** @description The value of that limit for the organization (only with `urn:proreta:problem:plan-limit-reached`) */
       max?: number;
+      /** @description The current `version` of the incident, postmortem or finding (only with `urn:proreta:problem:incident-conflict`), so the caller can retry without reading it again */
+      currentVersion?: number;
     };
   };
   responses: {
@@ -13514,6 +13575,43 @@ export interface operations {
     };
     responses: {
       /** @description The changed finding */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecurityFinding"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  moveSecurityFinding: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description The `csrfToken` of the session. Required for a session cookie (checked by the server), not sent with an API token. */
+        "X-CSRF-Token"?: components["parameters"]["CsrfTokenOptional"];
+      };
+      path: {
+        /** @description Security finding id; a value that is not a UUID is answered with 400 */
+        findingId: components["parameters"]["SecurityFindingId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SecurityFindingMove"];
+      };
+    };
+    responses: {
+      /** @description The finding in its new place */
       200: {
         headers: {
           [name: string]: unknown;

@@ -120,7 +120,7 @@ func (m *Manager) PutPostmortem(ctx context.Context, a Actor, incidentID uuid.UU
 			return err
 		default:
 			if in.Version != cur.Version {
-				return ErrConflict
+				return conflict(cur.Version)
 			}
 			if cur.Status != PostmortemDraft && cur.Status != PostmortemInReview {
 				return fmt.Errorf("%w: an %s postmortem is taken back to draft before it is edited", ErrPostmortemRule, cur.Status)
@@ -154,7 +154,7 @@ func (m *Manager) SetPostmortemStatus(ctx context.Context, a Actor, incidentID u
 			return err
 		}
 		if version != cur.Version {
-			return ErrConflict
+			return conflict(cur.Version)
 		}
 		needsPublish, err := postmortemMove(cur.Status, status)
 		if err != nil {

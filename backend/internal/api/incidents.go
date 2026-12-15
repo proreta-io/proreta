@@ -128,11 +128,51 @@ func (s *server) MoveIncident(ctx context.Context, req gen.MoveIncidentRequestOb
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.incidents.Move(ctx, a, req.IncidentId, incidents.MoveInput{ProjectID: req.Body.ProjectId, Version: req.Body.Version})
+	in, err := moveInput(req.Body.ProjectId, req.Body.Organization, req.Body.Version)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.incidents.Move(ctx, a, req.IncidentId, in)
 	if err != nil {
 		return nil, err
 	}
 	return gen.MoveIncident200JSONResponse(toManagedIncident(out, true)), nil
+}
+
+func (s *server) MoveSecurityFinding(ctx context.Context, req gen.MoveSecurityFindingRequestObject) (gen.MoveSecurityFindingResponseObject, error) {
+	a, err := s.incidentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, err := moveInput(req.Body.ProjectId, req.Body.Organization, req.Body.Version)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.incidents.MoveFinding(ctx, a, req.FindingId, in)
+	if err != nil {
+		return nil, err
+	}
+	return gen.MoveSecurityFinding200JSONResponse(toFinding(f)), nil
+}
+
+// moveInput takes the target of a move: exactly one of projectId and organization: true.
+func moveInput(project *uuid.UUID, org *bool, version int) (incidents.MoveInput, error) {
+	toOrg := org != nil && *org
+	if toOrg == (project != nil) {
+		verr := &validation.Error{}
+		verr.Add("projectId", "send either projectId or organization: true")
+		return incidents.MoveInput{}, verr
+	}
+	in := incidents.MoveInput{Version: version}
+	if project != nil {
+		if *project == uuid.Nil {
+			verr := &validation.Error{}
+			verr.Add("projectId", "no such project")
+			return incidents.MoveInput{}, verr
+		}
+		in.ProjectID = *project
+	}
+	return in, nil
 }
 
 func (s *server) UnarchiveIncident(ctx context.Context, req gen.UnarchiveIncidentRequestObject) (gen.UnarchiveIncidentResponseObject, error) {

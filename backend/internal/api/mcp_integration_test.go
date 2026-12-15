@@ -118,7 +118,7 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 92 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 93 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
 	if len(rn) != 34 || slices.Contains(rn, "createMonitor") {
@@ -251,7 +251,7 @@ func TestIntegrationMCP(t *testing.T) {
 		}
 	}
 	// The human steps of incidents and the member operations are tools now (the owner asked for them).
-	for _, name := range []string{"requestIncidentApproval", "decideIncidentApproval", "grantIncidentAccess", "redactIncidentEvent", "publishIncident", "archiveIncident", "setPostmortemStatus", "setMemberIncidentAccess", "putProjectMember", "listMembers", "updateStatusPage", "deleteIncident", "moveIncident"} {
+	for _, name := range []string{"requestIncidentApproval", "decideIncidentApproval", "grantIncidentAccess", "redactIncidentEvent", "publishIncident", "archiveIncident", "setPostmortemStatus", "setMemberIncidentAccess", "putProjectMember", "listMembers", "updateStatusPage", "deleteIncident", "moveIncident", "moveSecurityFinding"} {
 		if !slices.Contains(wn, name) {
 			t.Errorf("%s is not a tool", name)
 		}

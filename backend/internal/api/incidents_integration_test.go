@@ -69,7 +69,11 @@ func TestIntegrationIncidentOperations(t *testing.T) {
 	r = c.do(http.MethodPatch, inc, `{"version":1,"title":"Checkout fails for EU","publicTitle":"Checkout outage"}`, member)
 	want(t, "update", r, http.StatusOK, "")
 	version := r.body["version"].(float64)
-	want(t, "stale update", c.do(http.MethodPatch, inc, `{"version":1,"title":"z"}`, member), http.StatusConflict, "incident-conflict")
+	r = c.do(http.MethodPatch, inc, `{"version":1,"title":"z"}`, member)
+	want(t, "stale update", r, http.StatusConflict, "incident-conflict")
+	if r.body["currentVersion"] != version {
+		t.Fatalf("stale update: currentVersion %v, want %v", r.body["currentVersion"], version)
+	}
 	want(t, "bad severity", c.do(http.MethodPatch, inc, fmt.Sprintf(`{"version":%v,"severity":"sev9"}`, version), member), http.StatusBadRequest, "")
 	want(t, "acknowledge", c.do(http.MethodPost, inc+"/acknowledge", "", member), http.StatusOK, "")
 	if r := c.do(http.MethodPut, inc+"/commander", `{"userId":"`+w.people["aMember"].id+`"}`, member); r.code != http.StatusOK || r.body["commanderUserId"] != w.people["aMember"].id {
@@ -235,11 +239,23 @@ func TestIntegrationSecurityFindings(t *testing.T) {
 		r.body["cvssScore"] != nil || r.body["dueOn"] != nil {
 		t.Fatalf("update: %d %s", r.code, r.raw)
 	}
-	want(t, "stale", c.do(http.MethodPatch, f, `{"version":1,"title":"x"}`, w.hdr("aMaint")), http.StatusConflict, "incident-conflict")
+	r = c.do(http.MethodPatch, f, `{"version":1,"title":"x"}`, w.hdr("aMaint"))
+	want(t, "stale", r, http.StatusConflict, "incident-conflict")
+	if r.body["currentVersion"] != float64(2) {
+		t.Fatalf("stale: currentVersion %v", r.body["currentVersion"])
+	}
 	if n := w.names(t, "/api/v1/security-findings?projectId="+w.alpha, w.hdr("aMaint"), "title", nil); n != "XSS in search" {
 		t.Fatalf("list: %s", n)
 	}
 	want(t, "list foreign project", c.do(http.MethodGet, "/api/v1/security-findings?projectId="+w.beta, "", w.hdr("aMaint")), http.StatusNotFound, "")
+	// A move names exactly one target.
+	want(t, "move nowhere", c.do(http.MethodPost, f+"/move", `{"version":2}`, w.hdr("aMaint")), http.StatusUnprocessableEntity, "validation")
+	want(t, "move twice", c.do(http.MethodPost, f+"/move", `{"version":2,"organization":true,"projectId":"`+w.beta+`"}`, w.hdr("aMaint")), http.StatusUnprocessableEntity, "validation")
+	want(t, "move by a project maintainer", c.do(http.MethodPost, f+"/move", `{"version":2,"organization":true}`, w.hdr("aMaint")), http.StatusForbidden, "")
+	r = c.do(http.MethodPost, f+"/move", `{"version":2,"organization":true}`, w.hdr("owner"))
+	if r.code != http.StatusOK || r.body["projectId"] != nil || r.body["number"] != float64(1) || r.body["version"] != float64(3) {
+		t.Fatalf("move to the organization: %d %s", r.code, r.raw)
+	}
 }
 
 // TestIntegrationIncidentFeatureUnavailable: without the paid feature every incident operation is

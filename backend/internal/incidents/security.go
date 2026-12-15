@@ -322,7 +322,7 @@ func (m *Manager) UpdateFinding(ctx context.Context, a Actor, id uuid.UUID, in F
 			return authz.ErrProjectForbidden
 		}
 		if in.Version != cur.Version {
-			return ErrConflict
+			return conflict(cur.Version)
 		}
 		stored, err := getFinding(ctx, q, a.TenantID, id)
 		if err != nil {
@@ -440,19 +440,32 @@ func (m *Manager) checkFindingPerson(ctx context.Context, q *incidentsdb.Queries
 	return nil
 }
 
-// checkFindingIncident requires a linked incident to be one the actor may see, in the same project;
-// a finding of the organization links to an organization incident.
+// checkFindingIncident checks the incident a finding links, by where the finding is (project nil:
+// the organization). A project finding links an incident of its project or an organization
+// incident the actor may see; never one of another project, whose people would see the finding
+// through it. An organization finding may also link a project incident the actor may change there
+// (incident.manage, or organization security for a restricted one).
 func (m *Manager) checkFindingIncident(ctx context.Context, q *incidentsdb.Queries, a Actor, project *uuid.UUID, id *uuid.UUID) error {
 	if id == nil {
 		return nil
 	}
 	in, err := m.load(ctx, q, a, *id, true)
-	if errors.Is(err, ErrNotFound) || (err == nil && !in.Organization() && (project == nil || in.ProjectID == nil || *in.ProjectID != *project)) {
-		verr := &validation.Error{}
-		verr.Add("incidentId", "no such incident in the project")
-		return verr
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
 	}
-	return err
+	verr := &validation.Error{}
+	switch {
+	case err != nil:
+		verr.Add("incidentId", "no such incident")
+	case in.Organization():
+	case project != nil:
+		if in.ProjectID == nil || *in.ProjectID != *project {
+			verr.Add("incidentId", "no such incident in the project")
+		}
+	case !a.can(in, "incident.manage") && (in.Visibility != VisibilityRestricted || !a.Access.HoldsOrgSecurity("security.manage")):
+		verr.Add("incidentId", "may not link this incident")
+	}
+	return verr.Err()
 }
 
 // FindingFilter narrows the findings list.
