@@ -54,6 +54,15 @@ const dateTimeFormat = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   hourCycle: "h23",
 });
+const timestampFormat = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 
 /** "14:02" */
@@ -62,6 +71,9 @@ export const formatTime = (value: string | number | Date) => timeFormat.format(t
 export const formatClock = (value: string | number | Date) => clockFormat.format(toMs(value));
 /** "Oct 20, 14:02" */
 export const formatDateTime = (value: string | number | Date) => dateTimeFormat.format(toMs(value));
+/** "Oct 20, 2026, 14:02:31": for records that are kept for years. */
+export const formatTimestamp = (value: string | number | Date) =>
+  timestampFormat.format(toMs(value));
 /** "Oct 20" */
 export const formatDate = (value: string | number | Date) => dateFormat.format(toMs(value));
 

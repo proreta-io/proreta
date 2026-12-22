@@ -35,6 +35,7 @@ describe("the Admin Area shell", () => {
       ["Email", "/admin/email"],
       ["Registration", "/admin/registration"],
       ["Retention", "/admin/retention"],
+      ["Audit log", "/admin/audit-log"],
     ]);
 
     // Nothing of the application: no organization or project switcher, no main navigation.

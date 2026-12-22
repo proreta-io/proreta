@@ -72,6 +72,7 @@ var definerAllowList = map[string][]string{
 	"admin_delete_user":           {"proreta_api"},
 	"admin_revoke_user_sessions":  {"proreta_api"},
 	"admin_set_platform_admin":    {"proreta_api"},
+	"admin_audit_log_list":        {"proreta_api"},
 	"ensure_partitions":           {"proreta_worker"},
 	"claim_due_monitors":          {"proreta_worker"},
 	// Specula, the executor in a customer's network: create and revoke by the api inside the
@@ -262,6 +263,8 @@ var extraPolicies = map[string]struct {
 	// specula_mark_unreachable.
 	"monitor_state.owner_specula_unreachable_read":  {cmd: "r", roles: []string{"proreta_owner"}},
 	"monitor_state.owner_specula_unreachable_write": {cmd: "w", roles: []string{"proreta_owner"}},
+	// admin_audit_log_list.
+	"audit_log.owner_audit_read": {cmd: "r", roles: []string{"proreta_owner"}},
 	// specula_sync_offline.
 	"incidents.owner_specula_offline_incident_insert":           {cmd: "a", roles: []string{"proreta_owner"}},
 	"incidents.owner_specula_offline_incident_resolve":          {cmd: "w", roles: []string{"proreta_owner"}},

@@ -1351,6 +1351,45 @@ const routes: Route[] = [
   ],
   [
     "GET",
+    "/api/v1/admin/audit-log",
+    ({ query }) => {
+      const action = query.get("action") ?? "";
+      const all = Array.from({ length: 120 }, (_, i) => ({
+        id: `audit-${i}`,
+        createdAt: ago(i * 47),
+        organizationId: orgs[i % orgs.length]!.id,
+        organizationSlug: orgs[i % orgs.length]!.slug,
+        organizationName: orgs[i % orgs.length]!.name,
+        actorUserId: i % 4 === 3 ? null : users[i % 3]!.id,
+        actorLogin: i % 4 === 3 || i % 7 === 2 ? null : users[i % 3]!.login,
+        actorDisplayName: i % 4 === 3 || i % 7 === 2 ? null : users[i % 3]!.displayName,
+        actorDeleted: i % 4 !== 3 && i % 7 === 2,
+        action:
+          i % 4 === 3 ? "auth.login_failed" : i % 2 ? "admin.plan.updated" : "monitor.updated",
+        entityType: i % 4 === 3 ? "user" : i % 2 ? "plan" : "monitor",
+        entityId: i % 4 === 3 ? null : i % 2 ? "gold" : "0192b9c4-7c5e-7000-8000-000000000999",
+        ip: i % 5 ? "203.0.113.7" : null,
+        metadata:
+          i % 4 === 3 ? { reason: "wrong_password" } : i % 2 ? {} : { fields: ["url", "name"] },
+      })).filter(
+        (e) =>
+          (!action ||
+            e.action === action ||
+            (action.endsWith(".") && e.action.startsWith(action))) &&
+          ["organizationId", "actorUserId", "entityType", "entityId"].every(
+            (k) => !query.get(k) || e[k as "entityId"] === query.get(k),
+          ),
+      );
+      const start = Number(query.get("cursor") ?? 0);
+      const end = start + Number(query.get("limit") ?? 100);
+      return ok({
+        items: all.slice(start, end),
+        nextCursor: end < all.length ? String(end) : null,
+      });
+    },
+  ],
+  [
+    "GET",
     "/api/v1/admin/retention",
     () =>
       ok({

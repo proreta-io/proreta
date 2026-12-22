@@ -3371,6 +3371,90 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/admin/audit-log:
+    get:
+      operationId: adminListAuditLog
+      x-experimental: true
+      summary: Read the audit log of every organization
+      description: |
+        The audit rows of all organizations, deleted ones included, newest first. Every filter is
+        optional and all given filters must match. `from` is inclusive and `to` is exclusive.
+        Reading changes nothing and is not audited.
+
+        The list is paged: at most `limit` items (default 100, at most 200) and `nextCursor`, the
+        `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
+        `cursor` that this API did not issue is 400. Platform admins only.
+      tags: [admin]
+      parameters:
+        - name: organizationId
+          in: query
+          required: false
+          description: Only rows of this organization
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          required: false
+          description: Only this action; a value that ends with a dot (`admin.`) matches every action that starts with it
+          schema:
+            type: string
+            maxLength: 100
+            pattern: "^[a-z0-9_.]+$"
+        - name: entityType
+          in: query
+          required: false
+          description: Only rows about this type of entity (for example `monitor`)
+          schema:
+            type: string
+            maxLength: 100
+            pattern: "^[a-z0-9_]+$"
+        - name: entityId
+          in: query
+          required: false
+          description: Only rows about the entity with this id
+          schema:
+            type: string
+            maxLength: 100
+            pattern: "^[A-Za-z0-9_-]+$"
+        - name: actorUserId
+          in: query
+          required: false
+          description: Only rows that name this user as the actor, failed sign-ins to the account included
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: false
+          description: Only rows written at this time or later
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Only rows written before this time
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: One page of audit rows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAuditEntryList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/admin/status-page-domains:
     get:
       operationId: adminListStatusPageDomains
@@ -10948,6 +11032,66 @@ components:
         primary:
           type: boolean
           enum: [true]
+    AdminAuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, organizationId, organizationSlug, organizationName, actorUserId, actorLogin, actorDisplayName, actorDeleted, action, entityType, entityId, ip, metadata]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        organizationId:
+          type: string
+          format: uuid
+        organizationSlug:
+          type: string
+        organizationName:
+          type: string
+        actorUserId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The user who acted; null when no account is known (a background job, a sign-in with an unknown login). For a failed sign-in it is the account that was tried
+        actorLogin:
+          type: string
+          nullable: true
+          description: The user's current login; null without an actor and for a deleted account
+        actorDisplayName:
+          type: string
+          nullable: true
+          description: The user's current display name, empty when none is set; null without an actor and for a deleted account
+        actorDeleted:
+          type: boolean
+          description: The account of the actor was deleted; `actorUserId` still names it
+        action:
+          type: string
+        entityType:
+          type: string
+        entityId:
+          type: string
+          nullable: true
+        ip:
+          type: string
+          nullable: true
+          description: The client address, null when the action had none
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Details of the action; the keys depend on the action
+    AdminAuditEntryList:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAuditEntry"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
     AdminStatusPageDomain:
       type: object
       additionalProperties: false

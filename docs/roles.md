@@ -54,6 +54,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 
 | Operation | Request | Permission |
 |---|---|---|
+| `AdminListAuditLog` | `GET /api/v1/admin/audit-log` | `platform admin` |
 | `AdminDeleteEmailSettings` | `DELETE /api/v1/admin/email` | `platform admin` |
 | `AdminGetEmailSettings` | `GET /api/v1/admin/email` | `platform admin` |
 | `AdminUpdateEmailSettings` | `PUT /api/v1/admin/email` | `platform admin` |

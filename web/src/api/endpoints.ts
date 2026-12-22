@@ -43,6 +43,7 @@ export type AdminPlan = Schemas["AdminPlan"];
 export type ResourceCounts = Schemas["ResourceCounts"];
 export type AdminProject = Schemas["AdminProject"];
 export type AdminUserSummary = Schemas["AdminUserSummary"];
+export type AdminAuditEntry = Schemas["AdminAuditEntry"];
 export type AdminStatusPageDomain = Schemas["AdminStatusPageDomain"];
 export type StatusPageDomainState = Schemas["StatusPageDomainState"];
 export type AdminUserDetail = Schemas["AdminUserDetail"];
@@ -130,6 +131,7 @@ export const queryKeys = {
     ["admin", "all-users", { query, status, offset }] as const,
   adminDomains: (query: string, state: string, offset: number) =>
     ["admin", "domains", { query, state, offset }] as const,
+  adminAuditLog: (filter: AdminAuditFilter) => ["admin", "audit-log", filter] as const,
   adminUser: (id: string) => ["admin", "user", id] as const,
   adminMembers: (id: string) => ["admin", "organization", id, "members"] as const,
   adminInvitations: (id: string) => ["admin", "organization", id, "invitations"] as const,
@@ -454,6 +456,21 @@ export const listAdminAllUsers = (
       params: {
         query: { query, offset, limit: ADMIN_PAGE_SIZE, ...(status ? { status } : {}) },
       },
+    }),
+  );
+
+/** Filters of the audit log; an absent one matches everything. */
+export type AdminAuditFilter = Partial<
+  Record<
+    "organizationId" | "action" | "entityType" | "entityId" | "actorUserId" | "from" | "to",
+    string
+  >
+>;
+
+export const listAdminAuditLog = (filter: AdminAuditFilter, cursor?: string) =>
+  unwrap(
+    client.GET("/api/v1/admin/audit-log", {
+      params: { query: { ...filter, limit: 50, ...(cursor ? { cursor } : {}) } },
     }),
   );
 

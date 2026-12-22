@@ -2,7 +2,7 @@
 
 The panel is the **Admin Area**: the `/admin` section of the web app and the `/api/v1/admin/*` operations behind it. Only a platform admin can use it: the system admin configured by `PRORETA_ADMIN_LOGIN` (default `admin`, credentials in the `proreta-admin` Secret) and any user granted the flag on the user page. Every other user gets 403 from the API and the not-found page in the web app.
 
-The Admin Area is a separate shell, not a page of the application. It has its own top bar with a **Platform admin** marker and its own navigation (Overview, Organizations, Users, Domains, Plans, Email, Registration, Retention), a **Back to app** button, and none of the application's chrome: no organization or project switcher, no monitors navigation. A platform admin reaches it with the **Admin** button at the right of the application's top bar, next to the account menu, which only platform admins see.
+The Admin Area is a separate shell, not a page of the application. It has its own top bar with a **Platform admin** marker and its own navigation (Overview, Organizations, Users, Domains, Plans, Email, Registration, Retention, Audit log), a **Back to app** button, and none of the application's chrome: no organization or project switcher, no monitors navigation. A platform admin reaches it with the **Admin** button at the right of the application's top bar, next to the account menu, which only platform admins see.
 
 ## First run
 The order for a new installation. Each step names the page that explains it.
@@ -134,14 +134,33 @@ Use it for abuse, non-payment or a customer's request to freeze an account.
 - A plan change and a monitor creation of the same organization are serialised by the organization row lock, so a create cannot slip past a downgrade.
 
 ## Audit
-Every change writes one `audit_log` row into the target organization with the admin's user id, the client IP and the before/after values; never a password or a hash. Audit rows are permanent today (nothing purges them); the index on `created_at` exists so that a later purge by age does not scan the table. There is no viewer in the panel yet; read it as `proreta_owner`:
+Every change writes one `audit_log` row into the target organization with the admin's user id, the client IP and the before/after values; never a password or a hash. Audit rows are permanent today (nothing purges them); the index on `created_at` serves the viewer, and a later purge by age would not scan the table.
+
+### Read the audit log
+Open **Audit log** (`/admin/audit-log`, `GET /api/v1/admin/audit-log`, experimental). It shows the rows of every organization, deleted ones included, newest first, 50 at a time (**Load more** adds the next 50). Only a platform admin can read it: an organization owner gets 403, and an API token is refused. Reading writes no audit row.
+
+| Filter | Matches |
+|---|---|
+| Action | The whole action (`monitor.updated`). A value that ends with a dot (`admin.`) matches every action that starts with it |
+| Entity type, Entity id | The whole value, for example `monitor` and the monitor's id. The two work alone or together |
+| Actor (user id) | The rows that name one user as the actor. The user page has the id and a link to this list |
+| Organization id | The rows of one organization. The organization page has the id and a link to this list |
+| From, Before | The time range, in the time zone of your browser. "From" is included, "Before" is not |
+
+All filters must match. They are in the address of the page, so you can keep or share a link; the person who opens it must be a platform admin too, and sees the times in the zone of their own browser.
+
+- **Actor:** the login and name the user has now, not at the time of the action. A deleted account is shown as "Deleted account"; the link still opens its record. "No signed-in user" means that a background job, a sign-in with an unknown login or a reset request wrote the row. A failed sign-in (`auth.login_failed`) names the account that was tried. It does not prove that the owner of the account tried it.
+- **Details:** the metadata of the row as JSON text. It holds ids, counts, changed field names and short values, and free text that a person typed (the name of an API token, incident tags, the reason of a domain switch).
+
+### Read it with SQL
+Use SQL for what the page does not do: export, counts, or a search inside the metadata. Run it as `proreta_owner`, which can read the rows of every organization:
 
 ```sql
-SELECT created_at, action, entity_type, entity_id, metadata, host(ip)
-FROM audit_log WHERE action LIKE 'admin.%' ORDER BY created_at DESC LIMIT 50;
+SELECT created_at, tenant_id, action, entity_type, entity_id, metadata, host(ip)
+FROM audit_log WHERE metadata ->> 'via' = 'api_token' ORDER BY created_at DESC LIMIT 50;
 ```
 
-`audit_log` forces RLS for its owner too: run the query in a transaction after `SELECT set_config('app.tenant_id', '<organization id>', true);` for one organization, or as the database server admin login for all of them.
+The runtime roles cannot read the table. `proreta_api` reads it only through the function `admin_audit_log_list`, which checks that the acting user is a platform admin; the log stays append-only.
 
 ### Naming rules
 Audit rows are permanent, so the vocabulary is fixed:

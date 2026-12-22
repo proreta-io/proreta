@@ -69,6 +69,9 @@ export default function AdminLayout() {
             <NavLink to="/admin/retention" className={navClass}>
               Retention
             </NavLink>
+            <NavLink to="/admin/audit-log" className={navClass}>
+              Audit log
+            </NavLink>
           </nav>
         </div>
       </header>

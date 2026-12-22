@@ -562,6 +562,7 @@ var operations = map[string]Permission{
 
 	// Platform admin panel.
 	"admingetstats":                        PlatformAdmin,
+	"adminlistauditlog":                    PlatformAdmin,
 	"adminlistorganizations":               PlatformAdmin,
 	"admincreateorganization":              PlatformAdmin,
 	"admingetorganization":                 PlatformAdmin,
