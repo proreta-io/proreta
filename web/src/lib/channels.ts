@@ -32,7 +32,12 @@ export type ChannelType = Channel["type"];
 export const channelTypeLabel: Record<ChannelType, string> = {
   slack_webhook: "Slack",
   webhook: "Webhook",
+  telegram: "Telegram",
 };
+
+/** Mirror the server rules for a Telegram channel. */
+const BOT_TOKEN_PATTERN = /^[0-9]{1,20}:[A-Za-z0-9_-]{20,100}$/;
+const CHAT_ID_PATTERN = /^(-?[1-9][0-9]{0,15}|@[A-Za-z][A-Za-z0-9_]{3,31})$/;
 
 export interface ChannelFormValues {
   /** Fixed once the channel exists. */
@@ -42,6 +47,9 @@ export interface ChannelFormValues {
   name: string;
   /** Empty when editing: the stored webhook is kept. */
   webhookUrl: string;
+  /** Telegram only; empty when editing: the stored token is kept. */
+  botToken: string;
+  chatId: string;
   events: ChannelEvent[];
   /** Space-separated mentions, as typed. */
   mention: string;
@@ -64,6 +72,8 @@ export const emptyChannelForm: ChannelFormValues = {
   bodyTemplate: defaultTemplates.json,
   name: "",
   webhookUrl: "",
+  botToken: "",
+  chatId: "",
   events: ["down", "recovered", "tls_expiring"],
   mention: "",
   reminderMinutes: "0",
@@ -79,6 +89,8 @@ export function valuesFromChannel(c: Channel): ChannelFormValues {
     bodyTemplate: c.bodyTemplate ?? defaultTemplates[contentType],
     name: c.name,
     webhookUrl: "",
+    botToken: "",
+    chatId: c.chatId ?? "",
     events: c.events,
     mention: c.mention.join(" "),
     reminderMinutes: String(c.reminderMinutes),
@@ -99,10 +111,10 @@ function reminderOf(raw: string): number | undefined {
   return n === 0 || (n >= REMINDER_MIN && n <= REMINDER_MAX) ? n : undefined;
 }
 
-/** Client-side checks; the server repeats them. requireWebhook is true when creating. */
+/** Client-side checks; the server repeats them. requireSecret is true when creating. */
 export function validateChannelForm(
   v: ChannelFormValues,
-  requireWebhook: boolean,
+  requireSecret: boolean,
 ): ChannelFormErrors {
   const errors: ChannelFormErrors = {};
   const webhook = v.type === "webhook";
@@ -110,7 +122,16 @@ export function validateChannelForm(
   if (!name) errors.name = "Enter a name.";
   else if ([...name].length > CHANNEL_NAME_MAX)
     errors.name = `Use ${CHANNEL_NAME_MAX} characters or fewer.`;
-  if (requireWebhook || v.webhookUrl.trim() !== "") {
+  if (v.type === "telegram") {
+    const token = v.botToken.trim();
+    if (requireSecret && !token) errors.botToken = "Enter the bot token.";
+    else if (token && !BOT_TOKEN_PATTERN.test(token))
+      errors.botToken = "Use the token from @BotFather, such as 123456:ABC-DEF…";
+    const chat = v.chatId.trim();
+    if (!chat) errors.chatId = "Enter the chat ID.";
+    else if (!CHAT_ID_PATTERN.test(chat))
+      errors.chatId = "Use a numeric chat ID, such as -1001234567890, or @channelname.";
+  } else if (requireSecret || v.webhookUrl.trim() !== "") {
     const urlError = webhook ? validateWebhookUrl(v.webhookUrl) : validateSlackUrl(v.webhookUrl);
     if (urlError) errors.webhookUrl = urlError;
   }
@@ -118,7 +139,7 @@ export function validateChannelForm(
   if (webhook) {
     const templateError = validateTemplate(v.bodyTemplate);
     if (templateError) errors.bodyTemplate = templateError;
-  } else {
+  } else if (v.type === "slack_webhook") {
     const mentions = parseMention(v.mention);
     if (mentions.some((m) => !MENTION_PATTERN.test(m))) {
       errors.mention = "Use @here, @channel, <!subteam^ID> or <@UID>, separated by spaces.";
@@ -141,29 +162,40 @@ export function toChannelCreate(v: ChannelFormValues): ChannelCreate {
         : {};
   const common = {
     name: v.name.trim(),
-    webhookUrl: v.webhookUrl.trim(),
     events: v.events,
     reminderMinutes: reminderOf(v.reminderMinutes) ?? 0,
     allowRestricted: v.allowRestricted,
     ...scope,
   };
+  if (v.type === "telegram") {
+    return {
+      type: "telegram",
+      ...common,
+      botToken: v.botToken.trim(),
+      chatId: v.chatId.trim(),
+    };
+  }
+  const webhookUrl = v.webhookUrl.trim();
   if (v.type === "webhook") {
     return {
       type: "webhook",
       ...common,
+      webhookUrl,
       contentType: v.contentType,
       bodyTemplate: v.bodyTemplate,
     };
   }
-  return { ...common, mention: [...new Set(parseMention(v.mention))] };
+  return { ...common, webhookUrl, mention: [...new Set(parseMention(v.mention))] };
 }
 
-/** The PATCH body; the webhook is sent only when a new one was typed. */
+/** The PATCH body; the webhook URL or bot token is sent only when a new one was typed. */
 export function toChannelUpdate(v: ChannelFormValues): ChannelUpdate {
   // The type cannot change after creation.
-  const { webhookUrl, ...rest } = toChannelCreate(v);
-  delete rest.type;
-  return webhookUrl ? { ...rest, webhookUrl } : rest;
+  const body = toChannelCreate(v);
+  delete body.type;
+  if (!body.webhookUrl) delete body.webhookUrl;
+  if (!body.botToken) delete body.botToken;
+  return body;
 }
 
 /** "Down, Recovered" */

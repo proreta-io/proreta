@@ -918,13 +918,15 @@ export interface paths {
      *     channels of its projects and the organization-wide ones; all for owners and maintainers),
      *     oldest first. With `projectId`, the channels a monitor of that project may select: the
      *     project's channels and the organization-wide ones (404 when the caller does not see the
-     *     project). The webhook URL is a secret and is never returned.
+     *     project). The webhook URL and the bot token are secrets and are never returned.
      */
     get: operations["listChannels"];
     put?: never;
     /**
      * Create a notification channel
-     * @description Creates a channel of `type` `slack_webhook` (the default) or `webhook`. For Slack,
+     * @description Creates a channel of `type` `slack_webhook` (the default), `webhook` or `telegram`. A
+     *     `telegram` channel needs `botToken` and `chatId` and has no `webhookUrl` and no `mention`; the
+     *     other types need `webhookUrl`. The bot token is stored encrypted and is write-only. For Slack,
      *     `webhookUrl` must match `https://hooks.slack.com/services/...`; for `webhook` it is an
      *     `https` URL of a public host on port 443 (private, loopback and other internal addresses
      *     are 422). It is stored encrypted and is write-only. A `webhook` channel also has a
@@ -960,14 +962,14 @@ export interface paths {
     };
     /**
      * One notification channel
-     * @description Returns one notification channel of the organization. The webhook URL is never returned.
+     * @description Returns one notification channel of the organization. The webhook URL and the bot token are never returned.
      */
     get: operations["getChannel"];
     put?: never;
     post?: never;
     /**
      * Delete a notification channel
-     * @description Deletes the channel and its stored webhook URL. Monitors that selected it lose it from
+     * @description Deletes the channel and its stored webhook URL or bot token. Monitors that selected it lose it from
      *     their selection (a monitor left with no selection then notifies the active channels of its
      *     own project), and
      *     its deliveries that are still queued are not sent (they end as failed, `channel_deleted`).
@@ -979,7 +981,8 @@ export interface paths {
      * Edit a notification channel
      * @description Changes the given fields, with the rules of create. A new `webhookUrl` replaces the stored
      *     one and makes a `failed` channel `active` again; deliveries already queued for the channel
-     *     go to the new URL. `projectId` moves the channel to a project and drops it from the
+     *     go to the new URL. For a `telegram` channel, `botToken` and `chatId` do the same (a `chatId`
+     *     that is equal to the stored one also makes the channel `active`). `projectId` moves the channel to a project and drops it from the
      *     selection of monitors of other projects; `organizationWide: true` makes it
      *     organization-wide (both together are 422).
      */
@@ -1000,7 +1003,7 @@ export interface paths {
     put?: never;
     /**
      * Send a test message to a channel
-     * @description Sends a test message to the channel's webhook (for a `webhook` channel, its template rendered with sample data and event `test`). Fails with 404 for an unknown channel, 429 when the organization tested a channel within the last 5 seconds or when Slack rate-limits the webhook (both with Retry-After), and 502 `urn:proreta:problem:channel-delivery-failed` when Slack does not accept the message (Slack's answer is never returned). A removed or revoked webhook (Slack answers 404 or 410) marks the channel `failed`.
+     * @description Sends a test message to the channel's webhook (for a `webhook` channel, its template rendered with sample data and event `test`) or Telegram chat. Fails with 404 for an unknown channel, 429 when the organization tested a channel within the last 5 seconds or when the service rate-limits the channel (both with Retry-After), and 502 `urn:proreta:problem:channel-delivery-failed` when the service does not accept the message (its answer is never returned). A removed or revoked webhook (the service answers 404 or 410) marks the channel `failed`, and so does Telegram when it does not know the bot token or the chat, or when the bot may not write to the chat.
      */
     post: operations["testChannel"];
     delete?: never;
@@ -4811,10 +4814,10 @@ export interface components {
       items: components["schemas"]["Incident"][];
     };
     /**
-     * @description `slack_webhook`: a Slack Incoming Webhook; `webhook`: any https endpoint, which receives the channel's message template as a POST
+     * @description `slack_webhook`: a Slack Incoming Webhook; `webhook`: any https endpoint, which receives the channel's message template as a POST; `telegram`: a Telegram chat that a bot writes to
      * @enum {string}
      */
-    ChannelType: "slack_webhook" | "webhook";
+    ChannelType: "slack_webhook" | "webhook" | "telegram";
     /**
      * @description `down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again; `incident_opened`, `incident_updated` (a public update or a status change) and `incident_resolved`: a manual or security incident of the channel's project (organization-wide channels do not get them)
      * @enum {string}
@@ -4830,12 +4833,22 @@ export interface components {
       | "incident_resolved";
     ChannelEvents: components["schemas"]["ChannelEvent"][];
     /**
-     * @description Slack mentions put in front of `down` and reminder messages (Slack channels only; a `webhook` channel must have none); each is `@here`, `@channel`, `<!subteam^ID>` or `<@UID>` (400 otherwise)
+     * @description Slack mentions put in front of `down` and reminder messages (Slack channels only; the other types must have none); each is `@here`, `@channel`, `<!subteam^ID>` or `<@UID>` (400 otherwise)
      * @example [
      *       "@here"
      *     ]
      */
     ChannelMention: string[];
+    /**
+     * Format: password
+     * @description The token of a Telegram bot, from @BotFather; `telegram` channels only (required on create); write-only
+     */
+    TelegramBotToken: string;
+    /**
+     * @description The chat that the bot writes to, a numeric id such as `-1001234567890` or the `@name` of a public channel or supergroup; `telegram` channels only (required on create)
+     * @example -1001234567890
+     */
+    TelegramChatId: string;
     /** @description 0 for no reminders, otherwise 5 to 1440 minutes between reminders while an incident stays open (1 to 4 is answered with 422) */
     ReminderMinutes: number;
     /** @description An API token without its secret. */
@@ -4878,7 +4891,7 @@ export interface components {
       token: string;
       apiToken: components["schemas"]["ApiToken"];
     };
-    /** @description A notification channel. Its webhook URL is a secret and is never returned. For an organization-wide channel the callers without the organization role get no settings: `configHidden` is true, `events` and `mention` are empty and `reminderMinutes` is 0. */
+    /** @description A notification channel. Its webhook URL or bot token is a secret and is never returned. For an organization-wide channel the callers without the organization role get no settings: `configHidden` is true, `events` and `mention` are empty and `reminderMinutes` is 0. */
     Channel: {
       /** Format: uuid */
       id: string;
@@ -4896,16 +4909,21 @@ export interface components {
       mention: components["schemas"]["ChannelMention"];
       reminderMinutes: components["schemas"]["ReminderMinutes"];
       /**
-       * @description Of a `webhook` channel; absent for Slack channels and when `configHidden` is true
+       * @description Of a `webhook` channel; absent for the other types and when `configHidden` is true
        * @enum {string}
        */
       contentType?: "json" | "text";
-      /** @description The message template of a `webhook` channel (not a secret); absent for Slack channels and when `configHidden` is true */
+      /** @description The message template of a `webhook` channel (not a secret); absent for the other types and when `configHidden` is true */
       bodyTemplate?: string;
+      /**
+       * @description The chat of a `telegram` channel (not a secret); absent for the other types and when `configHidden` is true
+       * @example -1001234567890
+       */
+      chatId?: string;
       /** @description The channel also gets restricted (security) incidents of its project; others never hear of them. False when `configHidden` is true */
       allowRestricted: boolean;
       /**
-       * @description `failed` means the endpoint answered 404 or 410 (a Slack webhook was revoked); nothing is sent until a new webhook URL is stored.
+       * @description `failed` means the endpoint answered 404 or 410 (a Slack webhook was revoked), or that Telegram refused the bot token or the chat; nothing is sent until a new webhook URL, bot token or chat id is stored.
        * @enum {string}
        */
       status: "active" | "failed";
@@ -5100,9 +5118,11 @@ export interface components {
       organizationWide?: boolean;
       /**
        * Format: password
-       * @description Slack Incoming Webhook URL, `https://hooks.slack.com/services/...`, or for a `webhook` channel an `https` URL of a public host (port 443); write-only
+       * @description Slack Incoming Webhook URL, `https://hooks.slack.com/services/...`, or for a `webhook` channel an `https` URL of a public host (port 443); required for these types, refused for `telegram`; write-only
        */
-      webhookUrl: string;
+      webhookUrl?: string;
+      botToken?: components["schemas"]["TelegramBotToken"];
+      chatId?: components["schemas"]["TelegramChatId"];
       contentType?: components["schemas"]["WebhookContentType"];
       bodyTemplate?: components["schemas"]["WebhookBodyTemplate"];
       events?: components["schemas"]["ChannelEvents"];
@@ -5126,6 +5146,8 @@ export interface components {
        * @description A new Slack Incoming Webhook URL, or for a `webhook` channel a new `https` URL; write-only
        */
       webhookUrl?: string;
+      botToken?: components["schemas"]["TelegramBotToken"];
+      chatId?: components["schemas"]["TelegramChatId"];
       contentType?: components["schemas"]["WebhookContentType"];
       bodyTemplate?: components["schemas"]["WebhookBodyTemplate"];
       events?: components["schemas"]["ChannelEvents"];
@@ -8372,7 +8394,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Slack accepted the message */
+      /** @description The service accepted the message */
       204: {
         headers: {
           [name: string]: unknown;

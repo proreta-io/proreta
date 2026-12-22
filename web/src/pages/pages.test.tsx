@@ -1597,6 +1597,68 @@ describe("settings", () => {
     });
   });
 
+  it("adds a Telegram channel, edits its chat and keeps the token hidden", async () => {
+    let items: Channel[] = [];
+    const sent: unknown[] = [];
+    const telegram = channel({ name: "Ops", type: "telegram", chatId: "-1001234567890" });
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/channels": () => json({ items }),
+      "POST /api/v1/channels": async (req) => {
+        sent.push(await req.json());
+        items = [telegram];
+        return json(telegram, 201);
+      },
+      "PATCH /api/v1/channels/c1": async (req) => {
+        sent.push(await req.json());
+        return json(telegram);
+      },
+      "POST /api/v1/channels/c1/test": () => new Response(null, { status: 204 }),
+    });
+    renderApp("/channels");
+    await userEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    await userEvent.click(screen.getByLabelText("Telegram"));
+    expect(screen.queryByLabelText("Slack webhook URL")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Mention (optional)")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Name"), "Ops");
+    await userEvent.click(screen.getByRole("button", { name: "Add channel" }));
+    for (const label of ["Bot token", "Chat ID"]) {
+      expect(screen.getByLabelText(label)).toHaveAttribute("aria-invalid", "true");
+    }
+    expect(sent).toHaveLength(0);
+    const token = screen.getByLabelText("Bot token");
+    expect(token).toHaveClass("secret-text");
+    await userEvent.type(token, "123456:TESTsecretTESTsecret");
+    await userEvent.type(screen.getByLabelText("Chat ID"), "-1001234567890");
+    await userEvent.click(screen.getByRole("button", { name: "Add channel" }));
+    const row = await screen.findByRole("row", { name: /Ops/ });
+    expect(row).toHaveTextContent("Telegram");
+    expect(sent[0]).toEqual({
+      type: "telegram",
+      name: "Ops",
+      botToken: "123456:TESTsecretTESTsecret",
+      chatId: "-1001234567890",
+      events: ["down", "recovered", "tls_expiring"],
+      reminderMinutes: 0,
+      allowRestricted: false,
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Send a test message to Ops" }));
+    expect(await screen.findByText(/Look for it in your Telegram chat/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit Ops" }));
+    expect(screen.queryByLabelText(/bot token/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Configured, hidden")).toBeInTheDocument();
+    const chat = screen.getByLabelText("Chat ID");
+    expect(chat).toHaveValue("-1001234567890");
+    await userEvent.clear(chat);
+    await userEvent.type(chat, "@ops_alerts");
+    await userEvent.click(screen.getByRole("button", { name: "Save channel" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ chatId: "@ops_alerts" });
+    expect(sent[1]).not.toHaveProperty("botToken");
+  });
+
   it("replaces the webhook of a channel", async () => {
     let sent: unknown;
     mockApi({

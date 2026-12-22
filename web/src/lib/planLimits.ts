@@ -12,7 +12,7 @@ export const LIMITS: { field: keyof ResourceCounts; label: string; hint: string 
   {
     field: "channels",
     label: "Notification channels",
-    hint: "Slack and webhook channels; deleted ones do not count.",
+    hint: "Slack, Telegram and webhook channels; deleted ones do not count.",
   },
   { field: "members", label: "Members", hint: "People in the organization plus open invitations." },
   { field: "projects", label: "Projects", hint: "Live projects; the Default project counts." },
