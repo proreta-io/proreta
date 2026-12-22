@@ -68,6 +68,6 @@ During the rollout of the first version with Telegram channels, a `jobs` process
 | Test fails with "does not know this bot token" | Copy the token from `@BotFather` again. `/revoke` makes the old token invalid |
 | Test fails with "does not find this chat" | Check the chat ID, with its minus sign, and that the bot is in the chat. In a private chat, press **Start** first |
 | Test fails with "may not write to this chat" | Add or unblock the bot. In a channel it must be an administrator that may post messages |
-| Test fails with "refused the message (error 400)" | The bot is in the chat, but it may not post there. Allow the members of the group to send messages, or make the bot an administrator. The channel stays `active`, because Telegram also uses this code for other errors |
+| Test fails with "refused the message (error 400)" | Usually the bot is in the chat, but it may not post there. Allow the members of the group to send messages, or make the bot an administrator. The channel stays `active`, because Telegram also uses this code for other errors |
 | Test fails with "could not be reached" | The process cannot connect to `api.telegram.org`. The kind in brackets says why, for example `dns` or `connect` |
 | Alerts arrive late in a busy group | Telegram rate-limits the bot (`rate_limited`). Use fewer events or a longer reminder interval |
