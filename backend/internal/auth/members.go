@@ -449,11 +449,23 @@ func (s *Service) Organizations(ctx context.Context, userID uuid.UUID) ([]Organi
 var ErrOrganizationNotFound = errors.New("auth: organization not found")
 
 // SwitchOrganization replaces the session p with a new one bound to tenantID after checking the
-// membership and that the organization is active. The old session is deleted.
+// membership and that the organization is active.
 func (s *Service) SwitchOrganization(ctx context.Context, p Principal, tenantID uuid.UUID, ip netip.Addr, userAgent string) (LoginResult, error) {
 	var res LoginResult
 	err := db.WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		q := authdb.New(tx)
+		// The lock order of a switch: the user, the organization, the membership, the session. The removal of
+		// a member locks the organization first, so it finishes and is seen.
+		u, err := q.LockUserForJoin(ctx, p.UserID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && u.Status != userStatusActive) {
+			return ErrUnauthenticated
+		}
+		if err != nil {
+			return fmt.Errorf("lock user: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM tenants WHERE id = $1 FOR KEY SHARE`, tenantID); err != nil {
+			return fmt.Errorf("lock organization: %w", err)
+		}
 		role, err := q.GetMembershipRole(ctx, authdb.GetMembershipRoleParams{TenantID: tenantID, UserID: p.UserID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrOrganizationNotFound
@@ -471,11 +483,7 @@ func (s *Service) SwitchOrganization(ctx context.Context, p Principal, tenantID 
 		if t.Status != tenants.StatusActive {
 			return ErrAccountSuspended
 		}
-		u, err := q.GetUserByID(ctx, p.UserID)
-		if err != nil || u.Status != userStatusActive {
-			return ErrUnauthenticated
-		}
-		sess, err := s.insertSession(ctx, q, tenantID, p.UserID, ip, userAgent, p.PasswordSession)
+		sess, err := s.replaceSession(ctx, tx, p, tenantID, ip, userAgent)
 		if err != nil {
 			return err
 		}
@@ -498,18 +506,24 @@ func (s *Service) SwitchOrganization(ctx context.Context, p Principal, tenantID 
 	case err != nil:
 		return LoginResult{}, fmt.Errorf("auth: switch organization: %w", err)
 	}
-	s.endSession(ctx, p)
 	return res, nil
 }
 
-// endSession deletes the session p after it was replaced. A failure leaves the old session valid
-// until it expires; it is logged, not returned, because the new session already exists.
-func (s *Service) endSession(ctx context.Context, p Principal) {
-	err := db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		_, err := authdb.New(tx).DeleteSession(ctx, p.SessionID)
-		return err
-	})
+// replaceSession creates a session in tenantID (the tenant of tx) and deletes the session p in the same
+// transaction, so neither can happen alone. A session that ended meanwhile is ErrUnauthenticated: a
+// revoked session must not turn into a new one. The insert runs first because it locks the membership,
+// and the removal of a member locks the membership before its sessions.
+func (s *Service) replaceSession(ctx context.Context, tx pgx.Tx, p Principal, tenantID uuid.UUID, ip netip.Addr, userAgent string) (session, error) {
+	sess, err := s.insertSession(ctx, authdb.New(tx), tenantID, p.UserID, ip, userAgent, p.PasswordSession)
 	if err != nil {
-		s.log.WarnContext(ctx, "could not delete the replaced session", "session_id", p.SessionID, "error", err)
+		return session{}, err
 	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT auth_delete_session($1, $2)`, p.SessionID, p.UserID).Scan(&n); err != nil {
+		return session{}, fmt.Errorf("delete the replaced session: %w", err)
+	}
+	if n == 0 {
+		return session{}, ErrUnauthenticated
+	}
+	return sess, nil
 }

@@ -939,7 +939,12 @@ func (s *Service) HashPassword(ctx context.Context, password string) (string, er
 // Logout deletes the session and records it.
 func (s *Service) Logout(ctx context.Context, p Principal, ip netip.Addr) error {
 	err := db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		if _, err := authdb.New(tx).DeleteSession(ctx, p.SessionID); err != nil {
+		q := authdb.New(tx)
+		// The user before the session, like a password change.
+		if _, err := q.LockUserForJoin(ctx, p.UserID); err != nil {
+			return fmt.Errorf("lock user: %w", err)
+		}
+		if _, err := q.DeleteSession(ctx, p.SessionID); err != nil {
 			return fmt.Errorf("delete session: %w", err)
 		}
 		return audit.Record(ctx, tx, audit.Entry{

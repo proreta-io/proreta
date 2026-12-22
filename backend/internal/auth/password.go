@@ -118,11 +118,7 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 	err = db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
 		q := authdb.New(tx)
 		now := s.clock.Now()
-		if _, err := q.LockLiveSession(ctx, authdb.LockLiveSessionParams{ID: p.SessionID, Now: now}); errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnauthenticated
-		} else if err != nil {
-			return fmt.Errorf("lock session: %w", err)
-		}
+		// The user before the session, like a logout or an organization switch.
 		u, err := q.LockUserForPasswordChange(ctx, p.UserID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
@@ -132,6 +128,11 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		}
 		if u.Status != userStatusActive {
 			return ErrUnauthenticated
+		}
+		if _, err := q.LockLiveSession(ctx, authdb.LockLiveSessionParams{ID: p.SessionID, Now: now}); errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnauthenticated
+		} else if err != nil {
+			return fmt.Errorf("lock session: %w", err)
 		}
 		if u.PasswordHash == nil || *u.PasswordHash != *cred.PasswordHash {
 			return errCredentialChanged
