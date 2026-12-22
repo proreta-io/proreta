@@ -31,12 +31,11 @@ import {
   startErrorMessage,
   useAuthProviders,
   useRestoredFromCache,
+  PROVIDER_NAMES,
 } from "../lib/oauth";
 
 const LAST_METHOD =
   "This is your only way to sign in. Link another provider first, then remove this one.";
-
-const PROVIDER_NAMES: Record<OAuthProvider, string> = { google: "Google", github: "GitHub" };
 
 /**
  * The user's own sign-in methods: linked providers, link and unlink. The callback of a

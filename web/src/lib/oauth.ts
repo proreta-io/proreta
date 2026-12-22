@@ -9,6 +9,8 @@ import {
   type OAuthProvider,
 } from "../api/endpoints";
 
+export const PROVIDER_NAMES: Record<OAuthProvider, string> = { google: "Google", github: "GitHub" };
+
 /** Problem types of sign-in methods and domains. */
 export const LAST_LOGIN_METHOD_PROBLEM_TYPE = "urn:proreta:problem:last-login-method";
 export const DOMAIN_NOT_ALLOWED_PROBLEM_TYPE = "urn:proreta:problem:domain-not-allowed";

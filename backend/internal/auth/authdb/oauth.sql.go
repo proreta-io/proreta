@@ -414,6 +414,30 @@ func (q *Queries) MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedPa
 	return err
 }
 
+const sessionLinkedBySignIn = `-- name: SessionLinkedBySignIn :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions AS s
+    JOIN users AS u ON u.id = s.user_id
+    JOIN auth_identities AS i ON i.user_id = s.user_id
+    WHERE s.id = $1 AND NOT s.opened_with_password AND u.password_hash IS NOT NULL
+      AND i.created_at BETWEEN s.created_at - interval '5 seconds' AND s.created_at
+      AND NOT EXISTS (SELECT 1 FROM auth_identities AS o WHERE o.user_id = i.user_id AND o.created_at < i.created_at)
+)
+`
+
+// Whether the provider sign-in that opened the session also linked the provider to an account with a
+// password. One request writes the identity and then the session, so the identity is at most a few
+// seconds older. The window is shorter than linking a provider on the profile page, signing out and
+// signing in with it. A sign-in links only an account without an identity, so an older one means that
+// the user linked this one on the profile page.
+func (q *Queries) SessionLinkedBySignIn(ctx context.Context, sessionID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, sessionLinkedBySignIn, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const shareAuthDomainByName = `-- name: ShareAuthDomainByName :one
 SELECT default_role
 FROM org_auth_domains

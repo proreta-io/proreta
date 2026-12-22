@@ -525,6 +525,7 @@ func (s *server) toSessionInfo(ctx context.Context, i auth.SessionInfo) gen.Sess
 		Features:           features,
 		EmailInvitations:   s.auth.MailFeatures(ctx).Invitations && s.canInvite(ctx, i),
 		MustChangePassword: i.User.MustChangePassword,
+		LinkedBySignIn:     i.LinkedBySignIn,
 		User:               gen.User{Id: i.User.ID, Login: i.User.Login, DisplayName: i.User.DisplayName, IsPlatformAdmin: i.User.IsPlatformAdmin, IsSystemAdmin: &i.User.IsSystemAdmin, EmailVerified: i.User.EmailVerified},
 		Organization:       gen.OrganizationRef{Id: i.Tenant.ID, Slug: i.Tenant.Slug, Name: i.Tenant.Name},
 		Role:               optRole(i.Role),

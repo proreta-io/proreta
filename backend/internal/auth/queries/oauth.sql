@@ -22,6 +22,22 @@ FROM auth_identities
 WHERE user_id = @user_id
 ORDER BY provider;
 
+-- name: SessionLinkedBySignIn :one
+-- Whether the provider sign-in that opened the session also linked the provider to an account with a
+-- password. One request writes the identity and then the session, so the identity is at most a few
+-- seconds older. The window is shorter than linking a provider on the profile page, signing out and
+-- signing in with it. A sign-in links only an account without an identity, so an older one means that
+-- the user linked this one on the profile page.
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions AS s
+    JOIN users AS u ON u.id = s.user_id
+    JOIN auth_identities AS i ON i.user_id = s.user_id
+    WHERE s.id = @session_id AND NOT s.opened_with_password AND u.password_hash IS NOT NULL
+      AND i.created_at BETWEEN s.created_at - interval '5 seconds' AND s.created_at
+      AND NOT EXISTS (SELECT 1 FROM auth_identities AS o WHERE o.user_id = i.user_id AND o.created_at < i.created_at)
+);
+
 -- name: DeleteIdentity :execrows
 DELETE FROM auth_identities
 WHERE user_id = @user_id AND provider = @provider;

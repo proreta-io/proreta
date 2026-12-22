@@ -4238,6 +4238,13 @@ export interface components {
        *     invitation can still be emailed whenever `emailEnabled` is true.
        */
       emailInvitations: boolean;
+      /**
+       * @description True only in the session opened by the provider sign-in that linked the provider to an
+       *     existing account which kept its password. The client then tells the user that the
+       *     account existed before. False when the link removed the password, for an account the
+       *     sign-in created, for a provider linked under Sign-in methods, and in later sessions.
+       */
+      linkedBySignIn: boolean;
       /** @description Send as `X-CSRF-Token` on unsafe requests */
       csrfToken: string;
       /**

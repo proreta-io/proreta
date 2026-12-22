@@ -451,6 +451,9 @@ type SessionInfo struct {
 	Role      string
 	CSRFToken string
 	ExpiresAt time.Time
+	// LinkedBySignIn is set by Me only: the sign-in that opened the session linked a provider to an
+	// existing account with a password.
+	LinkedBySignIn bool
 }
 
 // LoginResult is a successful login. Token goes into the cookie and is never stored.
@@ -885,9 +888,13 @@ func (s *Service) Me(ctx context.Context, p Principal) (SessionInfo, error) {
 		if err != nil {
 			return err
 		}
+		linked, err := q.SessionLinkedBySignIn(ctx, p.SessionID)
+		if err != nil {
+			return fmt.Errorf("get link notice: %w", err)
+		}
 		info = SessionInfo{
 			User:   User{ID: u.ID, Login: u.Email, DisplayName: u.DisplayName, IsPlatformAdmin: u.IsPlatformAdmin, IsSystemAdmin: u.IsSystemAdmin, MustChangePassword: u.PasswordMustChange, EmailVerified: u.EmailVerifiedAt != nil},
-			Tenant: t, Role: role, CSRFToken: p.CSRFToken, ExpiresAt: p.ExpiresAt,
+			Tenant: t, Role: role, CSRFToken: p.CSRFToken, ExpiresAt: p.ExpiresAt, LinkedBySignIn: linked,
 		}
 		return nil
 	})

@@ -8195,7 +8195,7 @@ components:
     SessionInfo:
       type: object
       additionalProperties: false
-      required: [user, organization, role, csrfToken, expiresAt, features, mustChangePassword, emailInvitations]
+      required: [user, organization, role, csrfToken, expiresAt, features, mustChangePassword, emailInvitations, linkedBySignIn]
       properties:
         user:
           $ref: "#/components/schemas/User"
@@ -8220,6 +8220,13 @@ components:
             "Send invitation links by email" on and the role of the session may invite (`maintainer`
             or `owner`). False for everyone else and on an installation without email; an
             invitation can still be emailed whenever `emailEnabled` is true.
+        linkedBySignIn:
+          type: boolean
+          description: |
+            True only in the session opened by the provider sign-in that linked the provider to an
+            existing account which kept its password. The client then tells the user that the
+            account existed before. False when the link removed the password, for an account the
+            sign-in created, for a provider linked under Sign-in methods, and in later sessions.
         csrfToken:
           type: string
           description: Send as `X-CSRF-Token` on unsafe requests
