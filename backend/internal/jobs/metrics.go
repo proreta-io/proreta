@@ -3,6 +3,7 @@ package jobs
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/proreta-io/proreta/backend/internal/incidents"
 	"github.com/proreta-io/proreta/backend/internal/mail"
 	"github.com/proreta-io/proreta/backend/internal/notify"
 )
@@ -54,11 +55,14 @@ type Metrics struct {
 	mailDuration    prometheus.Histogram
 	mailPending     prometheus.Gauge
 	mailClaimErrors prometheus.Counter
+	// Incidents counts the incidents the tasks create (missed heartbeats, offline Specula).
+	Incidents *incidents.Metrics
 }
 
 // NewMetrics registers the jobs metrics.
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	m := &Metrics{
+		Incidents: incidents.NewMetrics(reg),
 		deliveries: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "proreta_jobs_deliveries_total", Help: "Delivery attempts recorded, by channel type and result (sent, retry, failed).",
 		}, []string{"channel_type", "result"}),

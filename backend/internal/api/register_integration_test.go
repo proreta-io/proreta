@@ -72,13 +72,17 @@ func newRegistrationServerWithSlack(t *testing.T, env *pgtest.Env, opts auth.Opt
 	if domainsHook != nil {
 		domainsHook(&cfg, &pageOpts)
 	}
+	inc := incidents.NewManager(pool)
+	if opts.Registerer != nil {
+		inc.WithMetrics(incidents.NewMetrics(opts.Registerer))
+	}
 	h, err := api.NewHandler(cfg,
 		api.Deps{
 			Auth: svc, Monitors: monitors.NewService(pool, sched, incidents.NewService(sched)), Queries: queries.New(pool, nil),
 			Channels: notify.NewService(pool, keys, sender, "https://proreta.example.com"), Plans: plans.NewService(pool), Projects: projects.NewService(pool), Specula: specula.NewService(pool), Logger: log,
 			StatusPages:  statuspages.NewService(pool, pageOpts),
 			Entitlements: entitlements.NewService(pool),
-			Incidents:    incidents.NewManager(pool),
+			Incidents:    inc,
 		})
 	if err != nil {
 		t.Fatal(err)

@@ -75,7 +75,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		TenantConcurrency: cfg.TenantConcurrency, HostConcurrency: cfg.HostConcurrency,
 		DrainTimeout: cfg.ShutdownTimeout, Location: cfg.Location,
 	}, worker.Deps{
-		Pool: pool, Scheduler: sched, Incidents: incidents.NewService(sched),
+		Pool: pool, Scheduler: sched, Incidents: incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg)),
 		Prober: checks.Mux{HTTP: checks.NewHTTPSProber(client), TCP: checks.NewTCPProber(dial)}, RequestKeys: requestKeys, Metrics: worker.NewMetrics(reg), Log: log,
 	})
 

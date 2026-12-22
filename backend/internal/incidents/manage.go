@@ -110,6 +110,8 @@ type Actor struct {
 	UserID   uuid.UUID
 	IP       netip.Addr
 	Access   authz.Actor
+	// APIToken: the request carries an API token instead of a session (metrics only).
+	APIToken bool
 }
 
 // can reports whether the actor holds a project-scope permission for an incident. A Specula
@@ -150,13 +152,20 @@ func (a Actor) orgSecurity() bool { return a.Access.HoldsOrgSecurity("security.r
 // Manager handles manual and security incidents and everything people add to any incident. All
 // reads of restricted rows go through it: nothing outside this module reads them.
 type Manager struct {
-	pool *db.Pool
-	now  func() time.Time
+	pool    *db.Pool
+	now     func() time.Time
+	metrics *Metrics
 }
 
 // NewManager returns a Manager.
 func NewManager(pool *db.Pool) *Manager {
 	return &Manager{pool: pool, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// WithMetrics makes the manager count the incidents and findings it creates in mt.
+func (m *Manager) WithMetrics(mt *Metrics) *Manager {
+	m.metrics = mt
+	return m
 }
 
 // Incident is one incident as a person sees it.
@@ -408,6 +417,9 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 		out, err = m.createIn(ctx, q, tx, a, in, tags, started, now)
 		return err
 	})
+	if err == nil {
+		m.metrics.createdBy(a, in.Source)
+	}
 	return out, err
 }
 

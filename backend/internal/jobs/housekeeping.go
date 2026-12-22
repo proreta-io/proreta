@@ -30,6 +30,8 @@ type Task struct {
 	// RunOutsideTx, when set, replaces Run for tasks whose steps need their own transactions. It
 	// runs on other pool connections while the session-level advisory lock is held.
 	RunOutsideTx func(ctx context.Context, pool *db.Pool, now time.Time) (int, error)
+	// Committed, when set, is called after the transaction of a successful Run has committed.
+	Committed func()
 }
 
 // Advisory lock keys of the tasks. 64-bit constants ("proret" plus a task number) above the int4
@@ -80,6 +82,7 @@ const RollupMaxHoursPerRun = 48
 // DefaultTasks are the housekeeping tasks, the heartbeat evaluation (through mon, a
 // monitors service on the jobs pool) and the incident reminders. Partitions that retention keeps back are counted in m and logged to log.
 func DefaultTasks(m *Metrics, log *slog.Logger, mon *monitors.Service) []Task {
+	offline := &speculaOffline{m: m}
 	r := retention{metrics: m, log: log}
 	return []Task{
 		{Name: "evaluate_heartbeats", Every: HeartbeatEvery, LockKey: lockHeartbeats, RunOutsideTx: evaluateHeartbeats(mon, m)},
@@ -93,7 +96,7 @@ func DefaultTasks(m *Metrics, log *slog.Logger, mon *monitors.Service) []Task {
 		{Name: "purge_specula_slot_losses", Every: 6 * time.Hour, LockKey: lockPurgeSlotLosses, Run: purgeSlotLosses(m)},
 		{Name: "purge_email_verifications", Every: 24 * time.Hour, LockKey: lockPurgeVerifs, Run: scalar(`SELECT purge_email_verifications()`)},
 		{Name: "purge_password_resets", Every: 24 * time.Hour, LockKey: lockPurgeResets, Run: scalar(`SELECT purge_password_resets()`)},
-		{Name: "specula_mark_unreachable", Every: time.Minute, LockKey: lockSpeculaGone, Run: speculaOffline(m)},
+		{Name: "specula_mark_unreachable", Every: time.Minute, LockKey: lockSpeculaGone, Run: offline.run, Committed: offline.committed},
 		{Name: "enqueue_incident_reminders", Every: ReminderEvery, LockKey: lockReminders, Run: enqueueReminders},
 	}
 }
@@ -127,39 +130,48 @@ const SpeculaOfflineAfter = 3 * time.Minute
 
 // speculaOffline marks the monitors of silent Specula unknown, opens and resolves the Specula
 // incidents (queueing agent_offline / agent_online in the same transaction), and refreshes the
-// Specula status gauge. The result is the number of monitors marked unknown.
-func speculaOffline(m *Metrics) func(context.Context, pgx.Tx, time.Time) (int, error) {
-	return func(ctx context.Context, tx pgx.Tx, _ time.Time) (int, error) {
-		secs := SpeculaOfflineAfter.Seconds()
-		var marked int32
-		if err := tx.QueryRow(ctx, `SELECT specula_mark_unreachable(make_interval(secs => $1))`, secs).Scan(&marked); err != nil {
-			return 0, err
-		}
-		var opened, resolved int32
-		if err := tx.QueryRow(ctx, `SELECT opened, resolved FROM specula_sync_offline(make_interval(secs => $1))`, secs).Scan(&opened, &resolved); err != nil {
-			return 0, err
-		}
-		m.speculaIncidents.WithLabelValues("offline").Add(float64(opened))
-		m.speculaIncidents.WithLabelValues("online").Add(float64(resolved))
-		rows, err := tx.Query(ctx, `SELECT status, n FROM specula_status_counts(make_interval(secs => $1))`, secs)
-		if err != nil {
-			return 0, err
-		}
-		counts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct {
-			Status string
-			N      int64
-		}])
-		if err != nil {
-			return 0, err
-		}
-		for _, s := range speculaStatuses {
-			m.speculaAgents.WithLabelValues(s).Set(0)
-		}
-		for _, c := range counts {
-			m.speculaAgents.WithLabelValues(c.Status).Set(float64(c.N))
-		}
-		return int(marked), nil
+// Specula status gauge. The task has one goroutine, so the counts pass from run to committed
+// without a lock.
+type speculaOffline struct {
+	m                *Metrics
+	opened, resolved int32
+}
+
+// run returns the number of monitors marked unknown.
+func (s *speculaOffline) run(ctx context.Context, tx pgx.Tx, _ time.Time) (int, error) {
+	secs := SpeculaOfflineAfter.Seconds()
+	var marked int32
+	if err := tx.QueryRow(ctx, `SELECT specula_mark_unreachable(make_interval(secs => $1))`, secs).Scan(&marked); err != nil {
+		return 0, err
 	}
+	if err := tx.QueryRow(ctx, `SELECT opened, resolved FROM specula_sync_offline(make_interval(secs => $1))`, secs).Scan(&s.opened, &s.resolved); err != nil {
+		return 0, err
+	}
+	rows, err := tx.Query(ctx, `SELECT status, n FROM specula_status_counts(make_interval(secs => $1))`, secs)
+	if err != nil {
+		return 0, err
+	}
+	counts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct {
+		Status string
+		N      int64
+	}])
+	if err != nil {
+		return 0, err
+	}
+	for _, st := range speculaStatuses {
+		s.m.speculaAgents.WithLabelValues(st).Set(0)
+	}
+	for _, c := range counts {
+		s.m.speculaAgents.WithLabelValues(c.Status).Set(float64(c.N))
+	}
+	return int(marked), nil
+}
+
+// committed counts the incidents of the last run.
+func (s *speculaOffline) committed() {
+	s.m.speculaIncidents.WithLabelValues("offline").Add(float64(s.opened))
+	s.m.speculaIncidents.WithLabelValues("online").Add(float64(s.resolved))
+	s.m.Incidents.SpeculaOpened(int(s.opened))
 }
 
 func scalar(sql string) func(context.Context, pgx.Tx, time.Time) (int, error) {
@@ -480,6 +492,9 @@ func (h *Housekeeper) RunTask(parent context.Context, t Task) string {
 			n, err = t.Run(ctx, tx, start)
 			return err
 		})
+	}
+	if err == nil && locked && t.Committed != nil {
+		t.Committed()
 	}
 	result := resultOK
 	switch {

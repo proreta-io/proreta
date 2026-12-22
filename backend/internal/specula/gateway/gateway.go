@@ -333,12 +333,18 @@ func (g *Handler) claim(w http.ResponseWriter, r *http.Request) {
 // recordUnsent stores a failed check for a job that cannot be sent.
 func (g *Handler) recordUnsent(ctx context.Context, j scheduler.Job) {
 	now := g.d.Clock.Now().UTC()
+	opened := false
 	err := db.WithTenantTx(ctx, g.d.Pool, j.TenantID, func(tx pgx.Tx) error {
-		_, _, err := g.d.Recorder.Write(ctx, tx, j.Lease, j.Interval, checks.Result{CheckedAt: now, ErrorKind: checks.KindOther})
+		var err error
+		_, opened, _, err = g.d.Recorder.Write(ctx, tx, j.Lease, j.Interval, checks.Result{CheckedAt: now, ErrorKind: checks.KindOther})
 		return err
 	})
 	if err != nil {
 		g.d.Log.ErrorContext(ctx, "recording an unsent check failed", "monitor_id", j.MonitorID, "error", err)
+		return
+	}
+	if opened {
+		g.d.Recorder.Incidents.CountOpened(1)
 	}
 }
 
@@ -381,6 +387,7 @@ func (g *Handler) results(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	now := g.d.Clock.Now().UTC()
 	outcomes := make([]wire.ResultOutcome, len(in.Results))
+	opened := 0
 	err := db.WithTenantTx(ctx, g.d.Pool, id.TenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+lockTimeout+"'"); err != nil {
 			return err
@@ -394,7 +401,7 @@ func (g *Handler) results(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			ok, err := g.record(ctx, sp, id, x)
+			ok, created, err := g.record(ctx, sp, id, x)
 			switch {
 			case err != nil:
 				_ = sp.Rollback(ctx)
@@ -414,6 +421,9 @@ func (g *Handler) results(w http.ResponseWriter, r *http.Request) {
 				if err := sp.Commit(ctx); err != nil {
 					return err
 				}
+				if created {
+					opened++
+				}
 			}
 		}
 		return nil
@@ -428,6 +438,7 @@ func (g *Handler) results(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, r, "results", err)
 		return
 	}
+	g.d.Recorder.Incidents.CountOpened(opened)
 	for _, o := range outcomes {
 		g.metrics.results.WithLabelValues(o.Outcome).Inc()
 	}
@@ -444,32 +455,32 @@ func permanentItemError(err error) bool {
 
 // record stores one result of the Specula's own location. The lease is looked up by monitor, tenant
 // and location from the token, never from the request, so a Specula can only complete leases it
-// was handed.
-func (g *Handler) record(ctx context.Context, tx pgx.Tx, id specula.Identity, x wire.Result) (bool, error) {
+// was handed. opened says the result created an incident.
+func (g *Handler) record(ctx context.Context, tx pgx.Tx, id specula.Identity, x wire.Result) (ok, opened bool, err error) {
 	var interval int32
-	err := tx.QueryRow(ctx, `SELECT interval_seconds FROM monitors WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`, id.TenantID, x.MonitorID).Scan(&interval)
+	err = tx.QueryRow(ctx, `SELECT interval_seconds FROM monitors WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`, id.TenantID, x.MonitorID).Scan(&interval)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	lease := scheduler.Lease{TenantID: id.TenantID, MonitorID: x.MonitorID, LocationID: id.LocationID, Token: x.LeaseToken}
 	res := checks.Result{
 		OK: x.OK, StatusCode: x.StatusCode, LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
 		TLSNotAfter: x.TLSNotAfter, CheckedAt: x.CheckedAt.UTC(),
 	}
-	ok, permanent, err := g.d.Recorder.Write(ctx, tx, lease, time.Duration(interval)*time.Second, res)
+	ok, opened, permanent, err := g.d.Recorder.Write(ctx, tx, lease, time.Duration(interval)*time.Second, res)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		// The same result again (a retry after a lost answer): already stored, nothing to do.
-		return false, nil
+		return false, false, nil
 	}
 	if permanent != "" {
 		g.d.Log.ErrorContext(ctx, "applying a Specula result failed permanently; result kept, lease completed",
 			"monitor_id", x.MonitorID, "error_kind", permanent)
 	}
-	return ok, err
+	return ok, opened, err
 }
 
 func (g *Handler) fail(w http.ResponseWriter, r *http.Request, op string, err error) {

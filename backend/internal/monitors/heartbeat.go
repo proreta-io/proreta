@@ -219,7 +219,7 @@ func (s *Service) EvaluateHeartbeats(ctx context.Context) (int, error) {
 // evaluateHeartbeat applies what is due for one heartbeat and reports whether a missed deadline
 // changed the monitor's state.
 func (s *Service) evaluateHeartbeat(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {
-	missed := false
+	missed, opened := false, false
 	err := db.WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		q := monitorsdb.New(tx)
 		hb, err := q.LockHeartbeat(ctx, monitorsdb.LockHeartbeatParams{TenantID: tenantID, MonitorID: id})
@@ -283,6 +283,7 @@ func (s *Service) evaluateHeartbeat(ctx context.Context, tenantID, id uuid.UUID)
 				return err
 			}
 			missed = step.Missed != nil && !out.Ignored
+			opened = out.IncidentCreated
 		}
 		if step.Ping != nil {
 			applied = step.Ping
@@ -296,6 +297,9 @@ func (s *Service) evaluateHeartbeat(ctx context.Context, tenantID, id uuid.UUID)
 	})
 	if err != nil {
 		return false, err
+	}
+	if opened {
+		s.incidents.CountOpened(1)
 	}
 	return missed, nil
 }

@@ -23,6 +23,16 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 | `proreta_build_info` | gauge (1) | `service`, `version`, `commit` (constant) | Which binary runs |
 | `go_*`, `process_*` | various | | Go runtime and process collectors |
 
+### Created incidents and findings
+`api`, `worker`, `jobs` and `speculagw` register both counters, and each process counts only the rows that it creates itself: always `sum` over the processes. A row counts once, after its transaction has committed. Every series starts at 0 when the process starts, so `increase()` sees the first event.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `proreta_incidents_created_total` | counter | `kind` (`operational`, `security`), `source` (`monitor`, `specula`, `manual`, `api`) | Incidents created. `monitor`: a failed check or a missed heartbeat. `specula`: a Specula that went offline. `manual`: a person in the web app. `api`: a request with an API token, MCP included. `kind="security"` exists only for `manual` and `api`. A merge into an automatic incident creates a new manual incident and counts. A failure that reopens the last incident does not count |
+| `proreta_security_findings_created_total` | counter | `source` (`manual`, `api`) | Security findings added to the register |
+
+`proreta_incidents_created_total{source="specula"}` and `proreta_jobs_specula_incidents_total{event="offline"}` count the same incidents. Do not add them. The second metric also has the resolved ones (`event="online"`).
+
 ### api
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
@@ -71,7 +81,7 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 | `proreta_jobs_rollup_dirty_hours` | gauge | | Hours that late results (replayed by a Specula) marked for recomputation and the rollup task has not yet recomputed; normally 0 |
 | `proreta_jobs_rollup_dirty_hours_processed_total` | counter | | Marked hours recomputed by the `compute_rollups` task (six per run); retention keeps a month with a marked hour until it is recomputed |
 | `proreta_jobs_specula_agents` | gauge | `status` | Specula by status: `pending`, `online`, `offline`, `revoked`, all organizations |
-| `proreta_jobs_specula_incidents_total` | counter | `event` | Specula incidents opened (`offline`) and resolved (`online`) by `specula_mark_unreachable` |
+| `proreta_jobs_specula_incidents_total` | counter | `event` | Specula incidents opened (`offline`) and resolved (`online`) by `specula_mark_unreachable`. The opened ones are also in `proreta_incidents_created_total{source="specula"}` |
 | `proreta_jobs_heartbeats_missed_total` | counter | | Missed heartbeat deadlines applied as failures by `evaluate_heartbeats` (one per deadline; a heartbeat that stays silent is not counted again) |
 | `proreta_jobs_status_page_snapshots_total` | counter | | Status page snapshots rebuilt and stored by `rebuild_status_pages` (one per published page and run); a failing page is logged at error level with its organization and page id |
 | `proreta_status_page_domains` | gauge | `state` (`pending`, `verified`, `active`, `failed`) | Status page domains by state, all organizations, released ones excluded; refreshed by every run of `check_status_page_domains` (zero while the feature is off) |
@@ -184,6 +194,7 @@ Written in PromQL for any Prometheus-compatible stack with Alertmanager; thresho
 | DomainChecksStale | `time() - proreta_jobs_housekeeping_last_success_timestamp_seconds{task="check_status_page_domains"} > 3600` (only where custom domains are on) | 0m | Status page domains are not being verified: nothing expires, fails or recovers |
 | DomainChecksDNSErrors | `sum(rate(proreta_status_page_domains_checks_total{result="dns-error"}[30m])) / sum(rate(proreta_status_page_domains_checks_total[30m])) > 0.5` | 30m | Most lookups fail: the resolver (`PRORETA_DNS_RESOLVER` or the system's) is down or blocked from jobs. Failures are not counted meanwhile, so no domain fails because of it |
 | DomainsFailedJump | `delta(proreta_status_page_domains{state="failed"}[1h]) > 5` | 0m | Many domains lost their DNS proof at once: look at the resolver and at the domains before blaming the customers |
+| IncidentCreated | `sum by (kind, source) (increase(proreta_incidents_created_total[5m])) > 0` (findings: `sum by (source) (increase(proreta_security_findings_created_total[5m])) > 0`) | 0m | A new incident or security finding arrived. The labels say which kind and from where; open Proreta for the rest. `increase()` extrapolates, so read the value as "at least one", not as an exact count |
 | OutboxBacklog | `proreta_jobs_outbox_pending > 50` | 10m | Alerts are not leaving: Slack down, rate limits or jobs stuck |
 | MailBacklog | `proreta_jobs_mail_pending > 20` | 10m | Email is not leaving (only once an SMTP server is configured in the admin panel): server down, rate limits or jobs stuck |
 | MailFailing | `increase(proreta_jobs_mail_total{result="failed"}[1h]) > 0` | 0m | A message was given up: rejected recipient, or five failed attempts. See [outgoing email](email.md) |

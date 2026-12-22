@@ -138,3 +138,40 @@ func TestIntegrationPermanentApplyErrorCompletesLease(t *testing.T) {
 		t.Fatalf("logs:\n%s", logs)
 	}
 }
+
+// failingProber answers every check with a timeout.
+type failingProber struct{}
+
+func (failingProber) Probe(context.Context, checks.Request) checks.Result {
+	return checks.Result{ErrorKind: checks.KindTimeout, CheckedAt: time.Now().UTC()}
+}
+
+// A new incident is counted once its batch has committed: not when the commit fails, and not when
+// the next failure reopens it.
+func TestIntegrationWorkerCountsCreatedIncidents(t *testing.T) {
+	e := newEnv(t, "workerincidentmetric")
+	m := e.monitor(tenantA, "https://down.example.com/", 1)
+	w, reg := e.worker(failingProber{}, worker.Config{})
+	const name = "proreta_incidents_created_total"
+	run := func(step string, incidents int, counted float64) {
+		t.Helper()
+		pgtest.MustExec(t, e.admin, `UPDATE monitor_location_state SET next_run_at = now(), lease_token = NULL, lease_until = NULL`)
+		w.RunOnce(e.ctx)
+		if n := e.count(`SELECT count(*) FROM incidents WHERE monitor_id = $1`, m); n != incidents {
+			t.Fatalf("%s: %d incidents, want %d", step, n, incidents)
+		}
+		if got := metric(t, reg, name); got != counted {
+			t.Fatalf("%s: counted %v, want %v", step, got, counted)
+		}
+	}
+	allow := pgtest.RefuseCommit(t, e.admin, "incidents")
+	run("commit refused", 0, 0)
+	allow()
+	run("opened", 1, 1)
+	run("still down", 1, 1)
+	pgtest.MustExec(t, e.admin,
+		`UPDATE incidents SET resolved_at = now(), resolve_reason = 'recovered'`,
+		`UPDATE monitor_state SET status = 'up', current_incident_id = NULL`,
+		`UPDATE monitor_location_state SET status = 'up', consecutive_failures = 0`)
+	run("reopened", 1, 1)
+}

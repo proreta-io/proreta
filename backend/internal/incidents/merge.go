@@ -28,6 +28,7 @@ func (m *Manager) Merge(ctx context.Context, a Actor, id, into uuid.UUID) (Incid
 		return Incident{}, verr
 	}
 	var out Incident
+	created := false
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
 		// Lock in a fixed order so two merges of the same pair cannot deadlock.
 		first, second := id, into
@@ -61,7 +62,7 @@ func (m *Manager) Merge(ctx context.Context, a Actor, id, into uuid.UUID) (Incid
 			if err := m.mergeInto(ctx, q, tx, a, dst, made); err != nil {
 				return err
 			}
-			dst = made
+			dst, created = made, true
 		}
 		if err := m.mergeInto(ctx, q, tx, a, src, dst); err != nil {
 			return err
@@ -70,6 +71,9 @@ func (m *Manager) Merge(ctx context.Context, a Actor, id, into uuid.UUID) (Incid
 		out, err = m.get(ctx, q, a, dst.ID)
 		return err
 	})
+	if err == nil && created {
+		m.metrics.createdBy(a, SourceManual)
+	}
 	return out, err
 }
 

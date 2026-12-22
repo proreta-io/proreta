@@ -78,7 +78,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Log:      log,
 	})
 	sched := scheduler.New()
-	mon := monitors.NewService(pool, sched, incidents.NewService(sched))
+	mon := monitors.NewService(pool, sched, incidents.NewService(sched).WithMetrics(m.Incidents))
 	domainChecks := jobs.StatusDomainsConfig{Enabled: cfg.DomainChecks.Enabled, CNAMETarget: cfg.DomainChecks.CNAMETarget, Log: log}
 	if domainChecks.Enabled {
 		if domainChecks.Resolver, err = domains.NewNetResolver(domains.NetResolverConfig{Server: cfg.DomainChecks.Resolver, Timeout: cfg.DomainChecks.Timeout}); err != nil {

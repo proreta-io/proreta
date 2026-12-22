@@ -378,6 +378,19 @@ func MustExec(t testing.TB, conn *pgx.Conn, stmts ...string) {
 	}
 }
 
+// RefuseCommit makes every transaction that inserts into table fail at its COMMIT, after all its
+// statements succeeded. It returns the function that ends this.
+func RefuseCommit(t testing.TB, conn *pgx.Conn, table string) func() {
+	t.Helper()
+	MustExec(t, conn,
+		`CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'commit refused'; END $$`,
+		`CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT ON `+table+` DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_commit()`)
+	return func() {
+		t.Helper()
+		MustExec(t, conn, `DROP FUNCTION refuse_commit() CASCADE`)
+	}
+}
+
 // DBName returns a per-package database name.
 func DBName(suffix string) string { return fmt.Sprintf("proreta_it_%s", suffix) }
 

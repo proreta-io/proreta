@@ -297,6 +297,9 @@ func (m *Manager) CreateFinding(ctx context.Context, a Actor, in FindingInput) (
 		out, err = m.findingFor(ctx, q, a, id)
 		return err
 	})
+	if err == nil {
+		m.metrics.findingCreatedBy(a)
+	}
 	return out, err
 }
 

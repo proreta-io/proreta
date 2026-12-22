@@ -359,9 +359,9 @@ func (w *Worker) flushTenant(ctx context.Context, tenant uuid.UUID, items []outc
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
 	ctx, _ = logging.WithFields(ctx)
-	var stale, failed int
+	var stale, failed, opened int
 	err := db.WithTenantTx(ctx, w.d.Pool, tenant, func(tx pgx.Tx) error {
-		stale, failed = 0, 0
+		stale, failed, opened = 0, 0, 0
 		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+resultLockTimeout+"'"); err != nil {
 			return err
 		}
@@ -370,7 +370,7 @@ func (w *Worker) flushTenant(ctx context.Context, tenant uuid.UUID, items []outc
 			if err != nil {
 				return err
 			}
-			ok, err := w.write(ctx, sp, o)
+			ok, created, err := w.write(ctx, sp, o)
 			switch {
 			case isLockTimeout(err):
 				return errLockTimeout
@@ -382,6 +382,9 @@ func (w *Worker) flushTenant(ctx context.Context, tenant uuid.UUID, items []outc
 				stale++
 				err = sp.Rollback(ctx)
 			default:
+				if created {
+					opened++
+				}
 				err = sp.Commit(ctx)
 			}
 			if err != nil {
@@ -404,18 +407,20 @@ func (w *Worker) flushTenant(ctx context.Context, tenant uuid.UUID, items []outc
 	}
 	w.d.Metrics.stale.Add(float64(stale))
 	w.d.Metrics.writeErrors.Add(float64(failed))
+	w.d.Incidents.CountOpened(opened)
 }
 
-// write records one outcome and reports false when the lease was stale.
-func (w *Worker) write(ctx context.Context, tx pgx.Tx, o outcome) (bool, error) {
+// write records one outcome and reports ok false when the lease was stale, and whether the result
+// created an incident.
+func (w *Worker) write(ctx context.Context, tx pgx.Tx, o outcome) (ok, opened bool, err error) {
 	j := o.job
-	ok, permanent, err := w.recorder.Write(ctx, tx, j.Lease, j.Interval, o.res)
+	ok, opened, permanent, err := w.recorder.Write(ctx, tx, j.Lease, j.Interval, o.res)
 	if permanent != "" {
 		w.d.Metrics.applyErrors.Inc()
 		w.d.Log.ErrorContext(ctx, "applying a result failed permanently; result kept, lease completed",
 			"monitor_id", j.MonitorID, "location_id", j.LocationID, "error_kind", permanent)
 	}
-	return ok, err
+	return ok, opened, err
 }
 
 func isLockTimeout(err error) bool {
