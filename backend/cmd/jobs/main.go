@@ -74,6 +74,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Channels: notify.NewService(pool, keys, nil, cfg.PublicURL),
 		Notifier: notify.NewSlackNotifier(notifyClient),
 		Webhook:  notify.NewWebhookNotifier(notifyClient),
+		Telegram: notify.NewTelegramNotifier(notifyClient),
 		Metrics:  m,
 		Log:      log,
 	})

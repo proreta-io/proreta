@@ -300,6 +300,7 @@ const channels: (S["Channel"] & { orgId: string })[] = [
     "active",
   ],
   ["Opsgenie webhook (EU)", "webhook", "p-pay", ["down", "recovered"], [], 0, "failed"],
+  ["Ops Telegram", "telegram", "p-pay", allEvents, [], 30, "active"],
   ["#node-team", "slack_webhook", "p-node", ["down"], ["@here"], 0, "active"],
   ["#internal", "slack_webhook", "p-int", allEvents, [], 60, "active"],
 ].map(([name, type, projectId, events, mention, reminderMinutes, status]) => ({
@@ -312,6 +313,7 @@ const channels: (S["Channel"] & { orgId: string })[] = [
   allowRestricted: false,
   events: events as S["ChannelEvents"],
   mention: mention as string[],
+  ...(type === "telegram" ? { chatId: "-1001234567890" } : {}),
   reminderMinutes: reminderMinutes as number,
   status: status as "active" | "failed",
   createdAt: day(10),

@@ -38,7 +38,8 @@ type outcome struct {
 	// errKind is stored in last_error; never a raw error text.
 	errKind string
 	retryAt time.Time
-	// failChannel marks the channel failed: the webhook was revoked or the stored URL is invalid,
+	// failChannel marks the channel failed: the webhook or the bot token was revoked, the stored URL
+	// is invalid, or the Telegram chat is closed to the bot,
 	// so every later delivery to it would fail the same way.
 	failChannel bool
 }
@@ -61,7 +62,12 @@ func decide(attempts int, sendErr error, now time.Time) outcome {
 		kind = se.Kind + " " + strconv.Itoa(se.Status)
 	}
 	if se.Permanent {
-		return outcome{status: statusFailed, errKind: kind, failChannel: se.Kind == notify.KindNotFound || se.Kind == notify.KindInvalidURL}
+		fail := false
+		switch se.Kind {
+		case notify.KindNotFound, notify.KindInvalidURL, notify.KindBadToken, notify.KindChatNotFound, notify.KindBotBlocked:
+			fail = true
+		}
+		return outcome{status: statusFailed, errKind: kind, failChannel: fail}
 	}
 	if se.Kind == notify.KindRateLimited {
 		// 30 s (without a Retry-After; the row keeps no throttle count, and one second would mean

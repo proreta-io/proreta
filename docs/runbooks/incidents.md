@@ -234,7 +234,7 @@ Severity: sev2 · Status: investigating
 <https://proreta.example.org/incidents/0190a8d0-0000-7000-8000-000000000002|Open in Proreta>
 ```
 
-`incident_updated` reads `:memo: Incident *#12 ...* updated` and `incident_resolved` reads `:large_green_circle: Incident *#12 ...* resolved`; both add the text of the public update when there is one.
+`incident_updated` reads `:memo: Incident *#12 ...* updated` and `incident_resolved` reads `:large_green_circle: Incident *#12 ...* resolved`; both add the text of the public update when there is one. A Telegram channel gets the same text with a character in place of the emoji name.
 
 A webhook channel gets the same events through its template. The placeholders for incident events are `event` (`incident_opened`, `incident_updated` or `incident_resolved`), `status` (the incident status), `incident.id`, `incident.title`, `incident.severity`, `incident.status`, `incident.url`, `update.body`, `incident.startedAt`, `incident.resolvedAt`, `incident.duration` (resolved only), `project.name`, `organization.name` and `link` (the incident); `monitor.*` is empty. Example JSON template:
 
@@ -325,7 +325,7 @@ A reached cap is 409 `incident-limit`.
 ## Plan feature, limits and caps
 Incident management is the plan feature `incident_management`. Every plan has it, and so does every plan created later, until an operator removes it from `plans.features` (paid features are not edited in the admin panel, see the [admin panel runbook](admin-panel.md)). For an organization on a plan without it, every operation of the `incidents` tag answers 403 `feature-unavailable`.
 
-**Self-hosted:** the single plan `internal` has every feature, so nothing needs to be turned on. No outgoing email is needed: people are told through Slack and webhook channels and the dashboard. Sign-in with Google or a password works the same as elsewhere.
+**Self-hosted:** the single plan `internal` has every feature, so nothing needs to be turned on. No outgoing email is needed: people are told through Slack, Telegram and webhook channels and the dashboard. Sign-in with Google or a password works the same as elsewhere.
 
 **Hosted:** the plan of the organization decides; the feature is part of the default plans.
 

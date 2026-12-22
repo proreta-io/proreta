@@ -66,8 +66,9 @@ func newSlackServer(t *testing.T, env *pgtest.Env, sender *fakeSlack, logs *lock
 	return newChannelServer(t, env, sender, nil, logs, clk)
 }
 
-// newChannelServer is newSlackServer with the sender of webhook channels given too.
-func newChannelServer(t *testing.T, env *pgtest.Env, sender *fakeSlack, hook *fakeWebhook, logs *lockedBuffer, clk clock.Clock) *client {
+// newChannelServer is newSlackServer with the sender of webhook channels given too; configure adds
+// other senders.
+func newChannelServer(t *testing.T, env *pgtest.Env, sender *fakeSlack, hook *fakeWebhook, logs *lockedBuffer, clk clock.Clock, configure ...func(*notify.Service)) *client {
 	t.Helper()
 	ctx := context.Background()
 	pool := env.Pool(t, env.APIURL, 4)
@@ -92,6 +93,9 @@ func newChannelServer(t *testing.T, env *pgtest.Env, sender *fakeSlack, hook *fa
 	channels := notify.NewService(pool, keys, sender, "https://proreta.example.com")
 	if hook != nil {
 		channels.WithWebhook(hook)
+	}
+	for _, f := range configure {
+		f(channels)
 	}
 	h, err := api.NewHandler(api.Config{Version: "test", Commit: "test", CookieSecure: true, TrustedProxyHops: 1}, api.Deps{
 		Auth: svc, Monitors: monitors.NewService(pool, sched, incidents.NewService(sched)),
@@ -161,7 +165,6 @@ func TestIntegrationChannelsAPI(t *testing.T) {
 		`{"name":"x","webhookUrl":"` + slackURL + `","reminderMinutes":1441}`,
 		`{"name":"x","webhookUrl":"` + slackURL + `","mention":["<https://evil.example|click>"]}`,
 		`{"name":"x","webhookUrl":"` + slackURL + `","mention":["@everyone"]}`,
-		`{"name":"x"}`,
 	} {
 		if r := record(c.do(http.MethodPost, "/api/v1/channels", body, unsafe)); r.code != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", body, r.code, r.raw)

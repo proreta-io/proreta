@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/google/uuid"
 )
@@ -37,6 +39,10 @@ func IncidentKind(kind string) bool {
 // MaxUpdateBody is how much of an update's text a message carries (a webhook body has at most
 // MaxRenderedBytes); the rest stays in Proreta.
 const MaxUpdateBody = 3000
+
+// maxTelegramURL is how much of a monitor URL a Telegram message shows: percent-encoding can make a
+// URL longer than a whole message.
+const maxTelegramURL = 1000
 
 // Payload is the outbox payload written by internal/incidents and enqueue_incident_reminders.
 // It holds what a message needs and no secret.
@@ -77,38 +83,90 @@ type Payload struct {
 // ErrBadPayload means an outbox row cannot be turned into a message; retrying will not help.
 var ErrBadPayload = errors.New("notify: unusable delivery payload")
 
+// markup is how a chat service writes a message: Slack mrkdwn, or the HTML of the Telegram Bot API.
+// Both treat only &, < and > as control characters in text, so Escape serves both.
+type markup struct{ html bool }
+
+var (
+	slackMarkup    = markup{}
+	telegramMarkup = markup{html: true}
+)
+
+// telegramIcons are the characters of the Slack emoji names the messages use.
+var telegramIcons = map[string]string{
+	":red_circle:": "🔴", ":large_green_circle:": "🟢", ":warning:": "⚠️", ":bell:": "🔔",
+	":rotating_light:": "🚨", ":memo:": "📝", ":white_check_mark:": "✅",
+}
+
+func (m markup) icon(name string) string {
+	if m.html {
+		return telegramIcons[name]
+	}
+	return name
+}
+
+// bold escapes text and makes it bold.
+func (m markup) bold(text string) string {
+	if m.html {
+		return "<b>" + Escape(text) + "</b>"
+	}
+	return "*" + Escape(text) + "*"
+}
+
+// link escapes u; label is a constant of this package.
+func (m markup) link(u, label string) string {
+	if m.html {
+		return `<a href="` + html.EscapeString(u) + `">` + label + "</a>"
+	}
+	return "<" + Escape(u) + "|" + label + ">"
+}
+
 // Format renders the Slack mrkdwn text of an outbox delivery.
 // publicURL is PRORETA_PUBLIC_URL without a trailing slash.
 func Format(kind string, raw []byte, publicURL string) (string, error) {
+	return slackMarkup.format(kind, raw, publicURL)
+}
+
+// TelegramMessage is Format in the HTML of the Telegram Bot API. The text of an update and
+// the monitor URL are the parts that can pass Telegram's limit of 4096 characters, so they are cut,
+// before they are escaped.
+func TelegramMessage(kind string, raw []byte, publicURL string) (string, error) {
+	return telegramMarkup.format(kind, raw, publicURL)
+}
+
+func (m markup) format(kind string, raw []byte, publicURL string) (string, error) {
 	var p Payload
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return "", ErrBadPayload
 	}
+	if m.html {
+		p.Body = cutUTF16(p.Body, MaxUpdateBody)
+	}
 	switch kind {
 	case DeliveryOpened:
-		return FormatOpened(p, publicURL), nil
+		return m.opened(p, publicURL), nil
 	case DeliveryResolved:
-		return FormatResolved(p), nil
+		return m.resolved(p), nil
 	case DeliveryTLSExpiring:
 		if p.TLSNotAfter == nil || p.DaysLeft == nil {
 			return "", ErrBadPayload
 		}
-		return FormatTLSExpiring(p), nil
+		return m.tlsExpiring(p), nil
 	case DeliveryReminder:
-		return FormatReminder(p), nil
+		return m.reminder(p), nil
 	case DeliveryAgentOffline, DeliveryAgentOnline:
 		if p.SpeculaID == nil {
 			return "", ErrBadPayload
 		}
 		if kind == DeliveryAgentOnline {
-			return FormatAgentOnline(p, publicURL), nil
+			return m.agentOnline(p, publicURL), nil
 		}
-		return FormatAgentOffline(p, publicURL), nil
+		return m.agentOffline(p, publicURL), nil
 	case DeliveryIncidentOpened, DeliveryIncidentUpdated, DeliveryIncidentResolved:
 		if p.IncidentID == nil {
 			return "", ErrBadPayload
 		}
-		return FormatIncident(kind, p, publicURL), nil
+		return m.incident(kind, p, publicURL), nil
 	}
 	return "", ErrBadPayload
 }
@@ -132,10 +190,10 @@ func Message(kind string, raw []byte, publicURL string, mention []string) (strin
 	return strings.Join(parts, " ") + " " + text, nil
 }
 
-// FormatOpened: the headline, then the URL, the reason, the start time in UTC and a link.
-func FormatOpened(p Payload, publicURL string) string {
+// opened: the headline, then the URL, the reason, the start time in UTC and a link.
+func (m markup) opened(p Payload, publicURL string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, ":red_circle: *%s* is down", Escape(p.MonitorName))
+	fmt.Fprintf(&b, "%s %s is down", m.icon(":red_circle:"), m.bold(p.MonitorName))
 	if p.Reopened {
 		b.WriteString(" again")
 	}
@@ -143,13 +201,16 @@ func FormatOpened(p Payload, publicURL string) string {
 		b.WriteString(" (reported late)")
 	}
 	if u := DisplayURL(p.URL); u != "" {
+		if m.html {
+			u = cutUTF16(u, maxTelegramURL)
+		}
 		b.WriteString("\n" + Escape(u))
 	}
 	b.WriteString("\nReason: " + Escape(reasonText(p.Reason)))
 	if p.StartedAt != nil {
 		b.WriteString("\nSince: " + p.StartedAt.UTC().Format("2006-01-02 15:04:05") + " UTC")
 	}
-	fmt.Fprintf(&b, "\n<%s/monitors/%s|Open in Proreta>", Escape(publicURL), p.MonitorID)
+	b.WriteString("\n" + m.link(publicURL+"/monitors/"+p.MonitorID.String(), "Open in Proreta"))
 	return b.String()
 }
 
@@ -166,17 +227,17 @@ func incidentName(p Payload) string {
 	return fmt.Sprintf("#%d %s", p.IncidentNumber, p.Title)
 }
 
-// FormatIncident renders the lifecycle messages of a manual or security incident: the name, the
+// incident renders the lifecycle messages of a manual or security incident: the name, the
 // severity and status, the text of a public update and a link. Everything from people is escaped.
-func FormatIncident(kind string, p Payload, publicURL string) string {
+func (m markup) incident(kind string, p Payload, publicURL string) string {
 	var b strings.Builder
 	switch kind {
 	case DeliveryIncidentOpened:
-		fmt.Fprintf(&b, ":rotating_light: Incident *%s* opened", Escape(incidentName(p)))
+		fmt.Fprintf(&b, "%s Incident %s opened", m.icon(":rotating_light:"), m.bold(incidentName(p)))
 	case DeliveryIncidentResolved:
-		fmt.Fprintf(&b, ":large_green_circle: Incident *%s* resolved", Escape(incidentName(p)))
+		fmt.Fprintf(&b, "%s Incident %s resolved", m.icon(":large_green_circle:"), m.bold(incidentName(p)))
 	default:
-		fmt.Fprintf(&b, ":memo: Incident *%s* updated", Escape(incidentName(p)))
+		fmt.Fprintf(&b, "%s Incident %s updated", m.icon(":memo:"), m.bold(incidentName(p)))
 	}
 	var facts []string
 	if p.Severity != "" {
@@ -192,15 +253,15 @@ func FormatIncident(kind string, p Payload, publicURL string) string {
 		b.WriteString("\n" + Escape(p.Body))
 	}
 	if p.IncidentID != nil {
-		fmt.Fprintf(&b, "\n<%s|Open in Proreta>", Escape(IncidentURL(publicURL, *p.IncidentID)))
+		b.WriteString("\n" + m.link(IncidentURL(publicURL, *p.IncidentID), "Open in Proreta"))
 	}
 	return b.String()
 }
 
-// FormatAgentOffline: the Specula went silent; its monitors show unknown meanwhile.
-func FormatAgentOffline(p Payload, publicURL string) string {
+// agentOffline: the Specula went silent; its monitors show unknown meanwhile.
+func (m markup) agentOffline(p Payload, publicURL string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, ":red_circle: Specula *%s* is offline", Escape(p.SpeculaName))
+	fmt.Fprintf(&b, "%s Specula %s is offline", m.icon(":red_circle:"), m.bold(p.SpeculaName))
 	if p.MonitorCount > 0 {
 		unit := "monitors show"
 		if p.MonitorCount == 1 {
@@ -211,14 +272,14 @@ func FormatAgentOffline(p Payload, publicURL string) string {
 	if p.StartedAt != nil {
 		b.WriteString("\nSince: " + p.StartedAt.UTC().Format("2006-01-02 15:04:05") + " UTC")
 	}
-	fmt.Fprintf(&b, "\n<%s/specula|Open in Proreta>", Escape(publicURL))
+	b.WriteString("\n" + m.link(publicURL+"/specula", "Open in Proreta"))
 	return b.String()
 }
 
-// FormatAgentOnline: `:large_green_circle: Specula *{name}* is back online after {duration}`.
-func FormatAgentOnline(p Payload, publicURL string) string {
-	return fmt.Sprintf(":large_green_circle: Specula *%s* is back online after %s\n<%s/specula|Open in Proreta>",
-		Escape(p.SpeculaName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second), Escape(publicURL))
+// agentOnline: `:large_green_circle: Specula *{name}* is back online after {duration}`.
+func (m markup) agentOnline(p Payload, publicURL string) string {
+	return fmt.Sprintf("%s Specula %s is back online after %s\n%s", m.icon(":large_green_circle:"), m.bold(p.SpeculaName),
+		HumanDuration(time.Duration(p.DurationSeconds)*time.Second), m.link(publicURL+"/specula", "Open in Proreta"))
 }
 
 // reasonText is the Reason line of an opened message: the error kind, with an explanation for
@@ -247,10 +308,10 @@ func DisplayURL(raw string) string {
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
 }
 
-// FormatResolved: `:large_green_circle: *{name}* is back up after {duration}`.
+// resolved: `:large_green_circle: *{name}* is back up after {duration}`.
 // A late one says it was reported late and when the outage really was.
-func FormatResolved(p Payload) string {
-	text := fmt.Sprintf(":large_green_circle: *%s* is back up after %s", Escape(p.MonitorName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second))
+func (m markup) resolved(p Payload) string {
+	text := fmt.Sprintf("%s %s is back up after %s", m.icon(":large_green_circle:"), m.bold(p.MonitorName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second))
 	if !p.Late {
 		return text
 	}
@@ -262,29 +323,47 @@ func FormatResolved(p Payload) string {
 	return text
 }
 
-// FormatTLSExpiring: `:warning: TLS certificate for *{name}* expires in {n} days ({date})`.
+// tlsExpiring: `:warning: TLS certificate for *{name}* expires in {n} days ({date})`.
 // One day reads "1 day".
-func FormatTLSExpiring(p Payload) string {
+func (m markup) tlsExpiring(p Payload) string {
 	n := *p.DaysLeft
 	unit := "days"
 	if n == 1 {
 		unit = "day"
 	}
-	return fmt.Sprintf(":warning: TLS certificate for *%s* expires in %d %s (%s)",
-		Escape(p.MonitorName), n, unit, p.TLSNotAfter.UTC().Format("2006-01-02"))
+	return fmt.Sprintf("%s TLS certificate for %s expires in %d %s (%s)",
+		m.icon(":warning:"), m.bold(p.MonitorName), n, unit, p.TLSNotAfter.UTC().Format("2006-01-02"))
 }
 
-// FormatReminder: `:bell: *{name}* is still down ({duration})`.
-func FormatReminder(p Payload) string {
-	return fmt.Sprintf(":bell: *%s* is still down (%s)", Escape(p.MonitorName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second))
+// reminder: `:bell: *{name}* is still down ({duration})`.
+func (m markup) reminder(p Payload) string {
+	return fmt.Sprintf("%s %s is still down (%s)", m.icon(":bell:"), m.bold(p.MonitorName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second))
 }
 
-// TestMessage is the text of POST /channels/{id}/test.
-func TestMessage(publicURL string) string {
-	return fmt.Sprintf(":white_check_mark: Test message from Proreta: alerts will be posted here. <%s|Open Proreta>", Escape(publicURL))
+// TestMessage is the Slack text of POST /channels/{id}/test.
+func TestMessage(publicURL string) string { return slackMarkup.test(publicURL) }
+
+func (m markup) test(publicURL string) string {
+	return m.icon(":white_check_mark:") + " Test message from Proreta: alerts will be posted here. " + m.link(publicURL, "Open Proreta")
 }
 
-// Escape replaces the characters Slack mrkdwn treats as control characters (&, <, >), so a
+// cutUTF16 cuts s at a character boundary, with an ellipsis, to at most n UTF-16 code units. The
+// Bot API documents its limit in "characters" only; UTF-16 units are the strictest reading.
+func cutUTF16(s string, n int) string {
+	total, cut := 0, 0
+	for i, r := range s {
+		if total < n { // room for the ellipsis
+			cut = i
+		}
+		total += utf16.RuneLen(r)
+	}
+	if total <= n {
+		return s
+	}
+	return s[:cut] + "…"
+}
+
+// Escape replaces the characters Slack mrkdwn and Telegram HTML treat as control characters (&, <, >), so a
 // monitor name or URL cannot inject links or mentions.
 func Escape(s string) string {
 	return mrkdwnEscaper.Replace(s)

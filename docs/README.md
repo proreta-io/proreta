@@ -24,6 +24,7 @@ Operator and contributor documentation for Proreta.
 | [Members, roles and invitations](runbooks/invitations.md) | Roles, invitation links, organization switcher, recovery |
 | [Sign-in with Google and GitHub](runbooks/oauth.md) | OAuth clients, redirect URIs, Workspace domains, OAuth-only mode |
 | [Outgoing email](runbooks/email.md) | Optional SMTP, set up in Admin → Email: settings, what is sent, delivery and troubleshooting |
+| [Telegram alert channels](runbooks/alerts-telegram.md) | Creating the bot, finding the chat ID, what is sent, retries, troubleshooting |
 | [Webhook alert channels](runbooks/alerts-webhook.md) | What a webhook channel sends, message templates and placeholders, JSON escaping, SSRF limits, retries |
 | [Specula executors](runbooks/specula.md) | Checking services inside your own network: registering, running the executor, sharing with projects, revoking |
 | [Public status page](runbooks/status-page.md) | Enabling the renderer, caching, protected pages, abuse |

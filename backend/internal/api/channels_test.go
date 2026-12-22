@@ -28,6 +28,13 @@ func TestWriteErrorChannels(t *testing.T) {
 		{&notify.SendError{Kind: notify.KindHTTPStatus, Status: 500}, 502, problemChannelFailed, "", "HTTP 500"},
 		{&notify.SendError{Kind: notify.KindTimeout}, 502, problemChannelFailed, "", "in time"},
 		{&notify.SendError{Kind: notify.KindDNS}, 502, problemChannelFailed, "", "(dns)"},
+		{&notify.SendError{Kind: notify.KindRateLimited, Status: 429, RetryAfter: 17 * time.Second, Telegram: true}, 429, problemRateLimited, "17", ""},
+		{&notify.SendError{Kind: notify.KindBadToken, Status: 401, Permanent: true, Telegram: true}, 502, problemChannelFailed, "", "bot token"},
+		{&notify.SendError{Kind: notify.KindChatNotFound, Status: 400, Permanent: true, Telegram: true}, 502, problemChannelFailed, "", "chat id"},
+		{&notify.SendError{Kind: notify.KindBotBlocked, Status: 403, Permanent: true, Telegram: true}, 502, problemChannelFailed, "", "may not write"},
+		{&notify.SendError{Kind: notify.KindHTTPStatus, Status: 500, Telegram: true}, 502, problemChannelFailed, "", "Telegram answered with error 500"},
+		{&notify.SendError{Kind: notify.KindTimeout, Telegram: true}, 502, problemChannelFailed, "", "Telegram did not answer"},
+		{&notify.SendError{Kind: notify.KindDNS, Telegram: true}, 502, problemChannelFailed, "", "Telegram could not be reached (dns)"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()

@@ -328,12 +328,16 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status = problemRateLimited, "Slack is rate-limiting this webhook, try again later", http.StatusTooManyRequests
 		if sendErr.Generic {
 			p.Title = "The webhook endpoint is rate-limiting requests, try again later"
+		} else if sendErr.Telegram {
+			p.Title = "Telegram is rate-limiting this bot, try again later"
 		}
 	case errors.As(err, &sendErr):
-		// Only the kind is shown: Slack's answer and transport errors are never echoed.
+		// Only the kind is shown: the service's answer and transport errors are never echoed.
 		p.Type, p.Title, p.Status, p.Detail = problemChannelFailed, "Slack did not accept the message", http.StatusBadGateway, slackFailureDetail(sendErr)
 		if sendErr.Generic {
 			p.Title, p.Detail = "The webhook endpoint did not accept the message", webhookFailureDetail(sendErr)
+		} else if sendErr.Telegram {
+			p.Title, p.Detail = "Telegram did not accept the message", telegramFailureDetail(sendErr)
 		}
 	case errors.Is(err, scheduler.ErrNoLocation):
 		// Operational, not the caller's fault: the location that runs new monitors is missing or
@@ -424,6 +428,25 @@ func webhookFailureDetail(e *notify.SendError) string {
 		return "The endpoint resolves to an address Proreta does not connect to."
 	}
 	return "The endpoint could not be reached (" + e.Kind + ")."
+}
+
+func telegramFailureDetail(e *notify.SendError) string {
+	switch e.Kind {
+	case notify.KindBadToken:
+		return "Telegram does not know this bot token any more; store a new token from @BotFather."
+	case notify.KindChatNotFound:
+		return "Telegram does not find this chat; check the chat id and that the bot is in the chat."
+	case notify.KindBotBlocked:
+		return "The bot may not write to this chat; add or unblock it in Telegram, then save the chat id again."
+	case notify.KindHTTPStatus:
+		if e.Status == http.StatusBadRequest {
+			return "Telegram refused the message (error 400); check that the bot may post in this chat."
+		}
+		return fmt.Sprintf("Telegram answered with error %d.", e.Status)
+	case notify.KindTimeout:
+		return "Telegram did not answer in time."
+	}
+	return "Telegram could not be reached (" + e.Kind + ")."
 }
 
 func slackFailureDetail(e *notify.SendError) string {

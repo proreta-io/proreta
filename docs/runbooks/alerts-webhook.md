@@ -1,11 +1,11 @@
 # Runbook: webhook alert channels
 
-A webhook channel sends every alert of its events to an `https` endpoint you choose, as the body of a `POST` that you write yourself with a small template. Use it for tools that accept a generic JSON or plain text call. Slack has its own channel type with a fixed message.
+A webhook channel sends every alert of its events to an `https` endpoint you choose, as the body of a `POST` that you write yourself with a small template. Use it for tools that accept a generic JSON or plain text call. Slack and [Telegram](alerts-telegram.md) have their own channel types with a fixed message.
 
 Owners and maintainers of a project (or of the organization, for an organization-wide channel) create channels under **Settings → Notification channels → Add channel → Webhook**. The permission is the same as for Slack channels (`channel.manage`, see [Roles and permissions](../roles.md)).
 
 ## Which channels get an alert
-This applies to Slack and webhook channels alike.
+This applies to Slack, Telegram and webhook channels alike.
 - A monitor can select up to 10 channels (`channelIds`), each a channel of the monitor's own project or an organization-wide one. Selected channels get the monitor's incidents.
 - With no channel selected, the monitor notifies the **active channels of its own project only**; organization-wide channels are not included unless selected.
 - With `notificationsEnabled: false` (the "notify" switch of the monitor) no channel is notified.
@@ -84,7 +84,7 @@ The same guard as for monitors applies on every delivery, not only at save time.
 Webhook deliveries use the same queue as Slack (`notification_deliveries`), written in the same transaction as the incident change.
 
 - A network error, timeout, `5xx` or other non-2xx status is retried up to 5 attempts, waiting 1 s, 5 s, 30 s and 2 minutes between them, then the delivery is `failed` (the last reason is in `last_error`). The whole retry window is about 2.6 minutes: an endpoint that is down for longer loses the message, and a later `recovered` may arrive for an outage the endpoint never saw.
-- `429` does not use up an attempt. It is retried after the `Retry-After` delay, kept between 1 second and 10 minutes (2 minutes without the header) plus up to 25% jitter. A throttled delivery that is older than one hour ends `failed`; the one-hour limit is the age of the delivery, not the delay.
+- `429` does not use up an attempt. It is retried after the `Retry-After` delay, kept between 1 second and 10 minutes (30 seconds without the header) plus up to 25% jitter. A throttled delivery that is older than one hour ends `failed`; the one-hour limit is the age of the delivery, not the delay.
 - `404` or `410` marks the channel `failed`: nothing more is sent until you store a new URL (which makes it `active` again). Every queued message to that channel ends `failed` with `channel_failed`. This also hits an endpoint that returns 404 only for a short time, such as a receiver in the middle of a deploy, so fix and re-save the URL when that happens.
 - A delivery is not sent, and ends `failed`, with one of these reasons in `last_error`: `channel_deleted`; `channel_missing`; `channel_undecryptable` (the encryption key no longer opens the stored URL); `channel_failed` (see above); `route_changed` (the monitor or the channel moved to another project so that the channel no longer serves the monitor); `incident_resolved` (the incident was resolved before a reminder was due); `late_incident_resolved` (a late "down" for an incident that was already over); or `bad_template` (the template no longer renders). Alerts of a suspended organization wait as described in the [admin panel runbook](admin-panel.md).
 - Only channels that were sent the `down` message of an incident get its reminders and its `recovered` message: a channel created, selected or moved into the monitor's route while the incident is open gets neither, and a channel that moved out of the route still gets the `recovered`.

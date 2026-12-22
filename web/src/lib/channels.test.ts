@@ -66,6 +66,42 @@ describe("channel form", () => {
     expect(validateChannelForm({ ...valid, name: "x".repeat(61) }, true)).toHaveProperty("name");
   });
 
+  it("handles a Telegram channel", () => {
+    const telegram: ChannelFormValues = {
+      ...emptyChannelForm,
+      type: "telegram",
+      name: "ops",
+      botToken: " 123456:TESTsecretTESTsecret ",
+      chatId: " -1001234567890 ",
+      // Left over from another type: not checked and not sent.
+      webhookUrl: "nonsense",
+      mention: "@everyone",
+    };
+    expect(validateChannelForm(telegram, true)).toEqual({});
+    expect(toChannelCreate(telegram)).toEqual({
+      type: "telegram",
+      name: "ops",
+      botToken: "123456:TESTsecretTESTsecret",
+      chatId: "-1001234567890",
+      events: ["down", "recovered", "tls_expiring"],
+      reminderMinutes: 0,
+      allowRestricted: false,
+    });
+    expect(validateChannelForm({ ...telegram, chatId: "@ops_alerts" }, true)).toEqual({});
+    expect(
+      Object.keys(validateChannelForm({ ...telegram, botToken: "", chatId: "" }, true)).sort(),
+    ).toEqual(["botToken", "chatId"]);
+    expect(
+      Object.keys(validateChannelForm({ ...telegram, botToken: "x", chatId: "ops" }, false)).sort(),
+    ).toEqual(["botToken", "chatId"]);
+    // Editing without a new token keeps the stored one.
+    const edited = { ...telegram, botToken: "" };
+    expect(validateChannelForm(edited, false)).toEqual({});
+    expect(toChannelUpdate(edited)).not.toHaveProperty("botToken");
+    expect(toChannelUpdate(edited)).toMatchObject({ chatId: "-1001234567890" });
+    expect(toChannelUpdate(telegram)).toMatchObject({ botToken: "123456:TESTsecretTESTsecret" });
+  });
+
   it("labels events and reminders", () => {
     expect(eventsLabel(["tls_expiring", "down"])).toBe("Down, TLS certificate expiring");
     expect(reminderLabel(0)).toBe("Off");

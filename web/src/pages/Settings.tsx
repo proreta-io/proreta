@@ -335,9 +335,9 @@ export function NotificationChannels() {
                     <Td className="font-mono text-caption">
                       {c.mention.length > 0
                         ? c.mention.join(" ")
-                        : c.type === "webhook"
-                          ? "n/a"
-                          : "None"}
+                        : c.type === "slack_webhook"
+                          ? "None"
+                          : "n/a"}
                     </Td>
                     <Td className="text-caption whitespace-nowrap">
                       {reminderLabel(c.reminderMinutes)}
@@ -397,8 +397,10 @@ export function NotificationChannels() {
 
       {items.some((c) => c.status === "failed") && (
         <p className="text-caption text-down">
-          A failed channel&apos;s webhook was refused by the service behind it (probably removed
-          there). Nothing is sent to it until you edit it and store a new webhook URL.
+          A failed channel was refused by the service behind it: its webhook or bot token was
+          probably removed there, or the Telegram bot cannot write to the chat. Nothing is sent to
+          it until you edit it: store a new webhook URL or bot token, or, once the bot can write to
+          the chat, save the Telegram channel again.
         </p>
       )}
 
@@ -406,9 +408,7 @@ export function NotificationChannels() {
         <span role="status" className="flex items-center gap-2 text-[13px]">
           <DotShape size="large" className="text-success" />
           Test message sent to {result.channel.name} at {formatClock(result.at)}.{" "}
-          {result.channel.type === "webhook"
-            ? "Check what your endpoint received."
-            : "Look for it in your Slack channel."}
+          {testHint[result.channel.type]}
         </span>
       )}
       {result && !result.ok && (
@@ -457,8 +457,8 @@ export function NotificationChannels() {
           onCancel={() => setDeleting(undefined)}
         >
           <p>
-            Its webhook URL is removed and alerts still queued for it are not sent. Monitors that
-            selected only this channel then notify every active channel.
+            Its webhook URL or bot token is removed and alerts still queued for it are not sent.
+            Monitors that selected only this channel then notify every active channel.
           </p>
         </ConfirmDialog>
       )}
@@ -466,7 +466,57 @@ export function NotificationChannels() {
   );
 }
 
-/** Creates a channel, or edits one (the stored webhook is kept unless a new URL is typed). */
+/** What to look for after a test message. */
+const testHint: Record<Channel["type"], string> = {
+  slack_webhook: "Look for it in your Slack channel.",
+  webhook: "Check what your endpoint received.",
+  telegram: "Look for it in your Telegram chat.",
+};
+
+/** The write-only field of each channel type: the webhook URL, or the bot token of Telegram. */
+const secretFields = {
+  slack_webhook: {
+    field: "webhookUrl",
+    label: "Slack webhook URL",
+    newLabel: "New Slack webhook URL",
+    storedLabel: "Webhook URL",
+    hint: "Create an Incoming Webhook in Slack and paste its URL. It is stored encrypted and never shown again after saving.",
+    newHint: "Replaces the stored webhook and reactivates a failed channel.",
+    placeholder: "https://hooks.slack.com/services/…",
+  },
+  webhook: {
+    field: "webhookUrl",
+    label: "Webhook URL",
+    newLabel: "New webhook URL",
+    storedLabel: "Webhook URL",
+    hint: "An https URL on a public host (port 443). It is stored encrypted and never shown again after saving.",
+    newHint: "Replaces the stored URL and reactivates a failed channel.",
+    placeholder: "https://example.com/hooks/…",
+  },
+  telegram: {
+    field: "botToken",
+    label: "Bot token",
+    newLabel: "New bot token",
+    storedLabel: "Bot token",
+    hint: "In Telegram, send /newbot to @BotFather and paste the token it returns. It is stored encrypted and never shown again after saving.",
+    newHint: "Replaces the stored token and reactivates a failed channel.",
+    placeholder: "123456:ABC-DEF…",
+  },
+} as const;
+
+const nameFields: Record<Channel["type"], { hint: string; placeholder: string }> = {
+  slack_webhook: {
+    hint: "Usually the Slack channel, such as #ops-alerts.",
+    placeholder: "#ops-alerts",
+  },
+  webhook: {
+    hint: "A label for this endpoint, such as Incident tool.",
+    placeholder: "Incident tool",
+  },
+  telegram: { hint: "Usually the Telegram chat, such as Ops alerts.", placeholder: "Ops alerts" },
+};
+
+/** Creates a channel, or edits one (the stored secret is kept unless a new one is typed). */
 function ChannelForm({
   channel,
   onDone,
@@ -499,15 +549,15 @@ function ChannelForm({
   );
   const [errors, setErrors] = useState<ChannelFormErrors>({});
   const [general, setGeneral] = useState<string | undefined>();
-  // Editing keeps the stored webhook until the user asks to replace it.
+  // Editing keeps the stored webhook or bot token until the user asks to replace it.
   const [replacing, setReplacing] = useState(creating);
-  const webhookInput = useRef<HTMLInputElement>(null);
+  const secretInput = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     nameInput.current?.focus();
   }, []);
   useEffect(() => {
-    if (replacing && !creating) webhookInput.current?.focus();
+    if (replacing && !creating) secretInput.current?.focus();
   }, [replacing, creating]);
 
   const save = useMutation({
@@ -519,8 +569,8 @@ function ChannelForm({
       return updateChannel(channel.id, toChannelUpdate(unchanged ? { ...v, project: "" } : v));
     },
     onSuccess: (saved) => {
-      // The URL is a secret: it is never shown again after saving.
-      setValues((v) => ({ ...v, webhookUrl: "" }));
+      // The URL and the token are secrets: they are never shown again after saving.
+      setValues((v) => ({ ...v, webhookUrl: "", botToken: "" }));
       save.reset();
       toast(creating ? `Channel ${saved.name} added` : "Changes saved");
       onDone();
@@ -554,7 +604,7 @@ function ChannelForm({
     });
   }
 
-  const webhook = values.type === "webhook";
+  const secret = secretFields[values.type];
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -581,23 +631,16 @@ function ChannelForm({
             label="Channel type"
             name="type"
             value={values.type}
-            onChange={(type) => patch({ type, webhookUrl: "" })}
+            onChange={(type) => patch({ type, webhookUrl: "", botToken: "" })}
             options={[
               { value: "slack_webhook", label: "Slack" },
+              { value: "telegram", label: "Telegram" },
               { value: "webhook", label: "Webhook" },
             ]}
           />
         )}
 
-        <Field
-          label="Name"
-          hint={
-            webhook
-              ? "A label for this endpoint, such as Incident tool."
-              : "Usually the Slack channel, such as #ops-alerts."
-          }
-          error={errors.name}
-        >
+        <Field label="Name" hint={nameFields[values.type].hint} error={errors.name}>
           {(c) => (
             <Input
               {...c}
@@ -605,7 +648,7 @@ function ChannelForm({
               name="name"
               autoComplete="off"
               maxLength={CHANNEL_NAME_MAX * 2}
-              placeholder={webhook ? "Incident tool" : "#ops-alerts"}
+              placeholder={nameFields[values.type].placeholder}
               value={values.name}
               onChange={(e) => update("name", e.target.value)}
             />
@@ -614,54 +657,60 @@ function ChannelForm({
 
         {replacing ? (
           <Field
-            label={
-              webhook
-                ? creating
-                  ? "Webhook URL"
-                  : "New webhook URL"
-                : creating
-                  ? "Slack webhook URL"
-                  : "New Slack webhook URL"
-            }
-            hint={
-              webhook
-                ? creating
-                  ? "An https URL on a public host (port 443). It is stored encrypted and never shown again after saving."
-                  : "Replaces the stored URL and reactivates a failed channel."
-                : creating
-                  ? "Create an Incoming Webhook in Slack and paste its URL. It is stored encrypted and never shown again after saving."
-                  : "Replaces the stored webhook and reactivates a failed channel."
-            }
-            error={errors.webhookUrl}
+            label={creating ? secret.label : secret.newLabel}
+            hint={creating ? secret.hint : secret.newHint}
+            error={errors[secret.field]}
           >
             {(c) => (
               <Input
                 {...c}
-                ref={webhookInput}
-                name="webhookUrl"
+                ref={secretInput}
+                name={secret.field}
                 type="text"
                 mono
                 secret
                 autoComplete="off"
                 spellCheck={false}
                 autoCapitalize="off"
-                placeholder={
-                  webhook ? "https://example.com/hooks/…" : "https://hooks.slack.com/services/…"
-                }
-                value={values.webhookUrl}
-                onChange={(e) => update("webhookUrl", e.target.value)}
+                placeholder={secret.placeholder}
+                value={values[secret.field]}
+                onChange={(e) => update(secret.field, e.target.value)}
               />
             )}
           </Field>
         ) : (
           <WriteOnlyValue
-            label="Webhook URL"
+            label={secret.storedLabel}
             hint="Stored encrypted. It cannot be shown again, only replaced."
             onReplace={() => setReplacing(true)}
           />
         )}
 
-        {webhook && <WebhookFields values={values} errors={errors} onChange={patch} />}
+        {values.type === "telegram" && (
+          <Field
+            label="Chat ID"
+            hint="Add the bot to the group or channel, or press Start in a private chat with it. The chat ID is then the chat.id value in the answer of the Bot API method getUpdates; a group ID starts with a minus sign. A public channel or group also works as @name."
+            error={errors.chatId}
+          >
+            {(c) => (
+              <Input
+                {...c}
+                name="chatId"
+                mono
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="off"
+                placeholder="-1001234567890"
+                value={values.chatId}
+                onChange={(e) => update("chatId", e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+
+        {values.type === "webhook" && (
+          <WebhookFields values={values} errors={errors} onChange={patch} />
+        )}
 
         <fieldset className="flex flex-col gap-1">
           <legend className="pb-1.5 text-caption font-medium">Events</legend>
@@ -730,7 +779,7 @@ function ChannelForm({
           </Field>
         )}
 
-        {!webhook && (
+        {values.type === "slack_webhook" && (
           <Field
             label="Mention (optional)"
             hint="Up to 3 of @here, @channel, <!subteam^ID> (a user group) or <@UID> (a user), separated by spaces. Used in down alerts and reminders only."
