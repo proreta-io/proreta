@@ -38,7 +38,8 @@ func TestIntegrationReports(t *testing.T) {
 	pgtest.MustExec(t, admin, `UPDATE tenants SET plan_key = 'internal'`)
 	apiPool, worker := pg.Pool(t, pg.APIURL, 4), pg.Pool(t, pg.WorkerURL, 4)
 	sched := scheduler.New()
-	inc := incidents.NewService(sched)
+	reg := prometheus.NewRegistry()
+	inc := incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg))
 	mon := monitors.NewService(apiPool, sched, inc)
 	svc := specula.NewService(apiPool)
 	actor := specula.Actor{TenantID: uuid.MustParse(tenantA), UserID: user}
@@ -62,6 +63,10 @@ func TestIntegrationReports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	counted, err := mon.Create(ctx, macts(tenantA), monitors.CreateInput{Name: "Counted", SpeculaID: &s.ID, HTTP: &monitors.HTTPSettings{URL: &url, FailureThreshold: &one}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	pgtest.MustExec(t, admin, `INSERT INTO notification_channels (id, tenant_id, type, config_encrypted, project_id)
 		VALUES (gen_random_uuid(), '`+tenantA+`', 'slack_webhook', '\x01', (SELECT id FROM projects WHERE tenant_id = '`+tenantA+`' AND is_default))`)
 	tolerant, err := mon.Create(ctx, macts(tenantA), monitors.CreateInput{Name: "Tolerant", SpeculaID: &s.ID, HTTP: &monitors.HTTPSettings{URL: &url, FailureThreshold: &one}})
@@ -79,7 +84,6 @@ func TestIntegrationReports(t *testing.T) {
 	// The epochs start 72 hours ago, so the 24 hour backlog is what limits old slots.
 	pgtest.MustExec(t, admin, `UPDATE monitor_schedule_epochs SET active_from = now() - interval '72 hours', anchor = floor(extract(epoch FROM now() - interval '72 hours'))::bigint + 7`)
 
-	reg := prometheus.NewRegistry()
 	srv := httptest.NewServer(gateway.New(gateway.Deps{
 		Limits: openLimits,
 		Pool:   worker, Scheduler: sched, Recorder: checkresult.Recorder{Scheduler: sched, Incidents: inc, Clock: clock.System{}},
@@ -133,6 +137,23 @@ func TestIntegrationReports(t *testing.T) {
 		}
 		return n
 	}
+
+	t.Run("a report that creates an incident is counted after the commit", func(t *testing.T) {
+		created := func() float64 {
+			return metricValue(t, reg, "proreta_incidents_created_total", "source", "monitor")
+		}
+		down := report(counted, 1, slot(counted, 1), false)
+		allow := pgtest.RefuseCommit(t, admin, "incidents")
+		if code, _ := call(t, srv, token, "/reports", wire.ReportsRequest{Results: []wire.Report{down}}); code != http.StatusInternalServerError || created() != 0 {
+			t.Fatalf("refused commit: %d, counted %v", code, created())
+		}
+		allow()
+		want("first", send(down), "recorded")
+		want("again", send(down), "duplicate")
+		if got := created(); got != 1 {
+			t.Fatalf("counted %v, want 1", got)
+		}
+	})
 
 	t.Run("recorded at the slot, applied, replay changes nothing", func(t *testing.T) {
 		var batch []wire.Report

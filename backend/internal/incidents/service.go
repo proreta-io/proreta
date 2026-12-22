@@ -53,13 +53,24 @@ const openIncidentIndex = "incidents_one_open_per_monitor_idx"
 
 // Service applies check results to incident state.
 type Service struct {
-	sched *scheduler.Service
+	sched   *scheduler.Service
+	metrics *Metrics
 }
 
 // NewService returns a Service.
 func NewService(sched *scheduler.Service) *Service {
 	return &Service{sched: sched}
 }
+
+// WithMetrics makes CountOpened count in m.
+func (s *Service) WithMetrics(m *Metrics) *Service {
+	s.metrics = m
+	return s
+}
+
+// CountOpened counts n incidents that ApplyResult created (Output.IncidentCreated). The owner of
+// the transaction calls it after the commit.
+func (s *Service) CountOpened(n int) { s.metrics.opened(SourceMonitor, n) }
 
 // ResultInput is one check result of a (monitor, location).
 type ResultInput struct {
@@ -179,6 +190,7 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 		if err := systemEvent(ctx, tx, in.TenantID, id, startedAt, "created", map[string]any{"reason": in.Result.ErrorKind}); err != nil {
 			return machine.Output{}, err
 		}
+		out.IncidentCreated = true
 	case machine.Resolved:
 		if incidentID != nil {
 			res, err := q.ResolveIncident(ctx, incidentsdb.ResolveIncidentParams{

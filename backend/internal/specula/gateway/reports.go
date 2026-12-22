@@ -52,6 +52,7 @@ func (g *Handler) reports(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	now := g.d.Clock.Now().UTC()
 	outcomes := make([]wire.ReportOutcome, len(in.Results))
+	opened := 0
 	err := db.WithTenantTx(ctx, g.d.Pool, id.TenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+lockTimeout+"'"); err != nil {
 			return err
@@ -62,9 +63,13 @@ func (g *Handler) reports(w http.ResponseWriter, r *http.Request) {
 		}
 		for i, x := range in.Results {
 			outcomes[i] = wire.ReportOutcome{MonitorID: x.MonitorID, Slot: x.Slot}
-			outcomes[i].Outcome, err = g.recordReport(ctx, tx, id, x, epochs, now)
+			var created bool
+			outcomes[i].Outcome, created, err = g.recordReport(ctx, tx, id, x, epochs, now)
 			if err != nil {
 				return err
+			}
+			if created {
+				opened++
 			}
 		}
 		return nil
@@ -79,6 +84,7 @@ func (g *Handler) reports(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, r, "reports", err)
 		return
 	}
+	g.d.Recorder.Incidents.CountOpened(opened)
 	for _, o := range outcomes {
 		g.metrics.reports.WithLabelValues(o.Outcome).Inc()
 		if o.Outcome == wire.OutcomeRecorded {
@@ -99,47 +105,48 @@ func (g *Handler) reports(w http.ResponseWriter, r *http.Request) {
 }
 
 // recordReport decides one report and stores it in its own savepoint. A returned error fails the
-// whole batch (nothing is kept); every per-report refusal is an outcome.
-func (g *Handler) recordReport(ctx context.Context, tx pgx.Tx, id specula.Identity, x wire.Report, epochs map[uuid.UUID]map[int]epoch, now time.Time) (string, error) {
+// whole batch (nothing is kept); every per-report refusal is an outcome. opened says the
+// report created an incident.
+func (g *Handler) recordReport(ctx context.Context, tx pgx.Tx, id specula.Identity, x wire.Report, epochs map[uuid.UUID]map[int]epoch, now time.Time) (outcome string, opened bool, err error) {
 	if !validReport(x) {
-		return wire.OutcomeRejected, nil
+		return wire.OutcomeRejected, false, nil
 	}
 	byEpoch, known := epochs[x.MonitorID]
 	if !known {
-		return wire.OutcomeRejected, nil // not this Specula's monitor: no hint of whether it exists elsewhere
+		return wire.OutcomeRejected, false, nil // not this Specula's monitor: no hint of whether it exists elsewhere
 	}
 	e, ok := byEpoch[x.Epoch]
 	if !ok {
-		return wire.OutcomeSuperseded, nil
+		return wire.OutcomeSuperseded, false, nil
 	}
 	if o := slotOutcome(e, x.Slot, now); o != wire.OutcomeRecorded {
-		return o, nil
+		return o, false, nil
 	}
 	sp, err := tx.Begin(ctx)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	res := checks.Result{
 		OK: x.OK, StatusCode: x.StatusCode, LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
 		TLSNotAfter: x.TLSNotAfter, CheckedAt: time.Unix(x.Slot, 0).UTC(),
 	}
-	permanent, err := g.d.Recorder.WriteSlot(ctx, sp, id.TenantID, x.MonitorID, id.LocationID, res, now.Sub(res.CheckedAt) > g.d.LateAlertAfter)
+	opened, permanent, err := g.d.Recorder.WriteSlot(ctx, sp, id.TenantID, x.MonitorID, id.LocationID, res, now.Sub(res.CheckedAt) > g.d.LateAlertAfter)
 	switch {
 	case errors.Is(err, checkresult.ErrDuplicate):
-		return wire.OutcomeDuplicate, sp.Rollback(ctx)
+		return wire.OutcomeDuplicate, false, sp.Rollback(ctx)
 	case err != nil:
 		_ = sp.Rollback(ctx)
 		if !permanentItemError(err) {
-			return "", err
+			return "", false, err
 		}
 		g.d.Log.ErrorContext(ctx, "specula report rejected: the database refused it", "monitor_id", x.MonitorID, "error", err)
-		return wire.OutcomeRejected, nil
+		return wire.OutcomeRejected, false, nil
 	}
 	if permanent != "" {
 		g.d.Log.ErrorContext(ctx, "applying a Specula report failed permanently; result kept",
 			"monitor_id", x.MonitorID, "error_kind", permanent)
 	}
-	return wire.OutcomeRecorded, sp.Commit(ctx)
+	return wire.OutcomeRecorded, opened, sp.Commit(ctx)
 }
 
 func validReport(x wire.Report) bool {

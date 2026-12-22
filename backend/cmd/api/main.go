@@ -157,7 +157,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Auth:      authSvc,
 		Monitors:  monitorSvc,
 		Specula:   speculaSvc,
-		Incidents: incidents.NewManager(pool),
+		Incidents: incidents.NewManager(pool).WithMetrics(incidents.NewMetrics(reg)),
 		Queries:   queries.New(pool, nil),
 		Channels:  channelsSvc,
 		Plans:     plansSvc, Projects: projectsSvc,

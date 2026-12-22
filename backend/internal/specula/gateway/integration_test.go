@@ -64,7 +64,11 @@ func TestIntegrationGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	sched := scheduler.New()
-	inc := incidents.NewService(sched)
+	reg := prometheus.NewRegistry()
+	inc := incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg))
+	counted := func() float64 {
+		return metricValue(t, reg, "proreta_incidents_created_total", "source", "monitor")
+	}
 	mon := monitors.NewService(apiPool, sched, inc).WithRequestKeys(keys)
 	svc := specula.NewService(apiPool)
 	actorA := specula.Actor{TenantID: uuid.MustParse(tenantA), UserID: user}
@@ -94,6 +98,11 @@ func TestIntegrationGateway(t *testing.T) {
 			`INSERT INTO monitor_location_state (tenant_id, monitor_id, location_id, next_run_at) VALUES ('`+tenant+`', '`+monitor.ID.String()+`', '`+s.LocationID.String()+`', now() - interval '1 minute')`)
 	}
 	assign(m, tenantA)
+	// failsAlone makes one failed result of the Specula open an incident of the monitor.
+	failsAlone := func(id uuid.UUID) {
+		pgtest.MustExec(t, admin, `UPDATE monitors SET failure_threshold = 1 WHERE id = '`+id.String()+`'`,
+			`DELETE FROM monitor_location_state WHERE monitor_id = '`+id.String()+`' AND location_id <> '`+s.LocationID.String()+`'`)
+	}
 
 	build := func(k *crypto.Keyring) *httptest.Server {
 		h := gateway.New(gateway.Deps{
@@ -246,6 +255,30 @@ func TestIntegrationGateway(t *testing.T) {
 		pgtest.MustExec(t, admin, `DROP TRIGGER refuse_seven ON check_results`)
 	})
 
+	t.Run("a result that creates an incident is counted after the commit", func(t *testing.T) {
+		mm := newMonitor(tenantA, "Counted", "https://counted.example.com/", &monitors.HTTPSettings{})
+		assign(mm, tenantA)
+		var lease uuid.UUID
+		if err := admin.QueryRow(ctx, `UPDATE monitor_location_state SET lease_token = gen_random_uuid(), lease_until = now() + interval '30 seconds'
+			WHERE monitor_id = $1 AND location_id = $2 RETURNING lease_token`, mm.ID, s.LocationID).Scan(&lease); err != nil {
+			t.Fatal(err)
+		}
+		failsAlone(mm.ID)
+		send := func() int {
+			code, _ := call(t, srv, token, "/results", wire.ResultsRequest{Results: []wire.Result{
+				{MonitorID: mm.ID, LeaseToken: lease, CheckedAt: time.Now().UTC(), ErrorKind: "timeout"}}})
+			return code
+		}
+		allow := pgtest.RefuseCommit(t, admin, "incidents")
+		if code := send(); code != http.StatusInternalServerError || counted() != 0 {
+			t.Fatalf("refused commit: %d, counted %v", code, counted())
+		}
+		allow()
+		if code := send(); code != http.StatusOK || counted() != 1 {
+			t.Fatalf("recorded: %d, counted %v", code, counted())
+		}
+	})
+
 	t.Run("a Specula cannot report on another organization's monitor", func(t *testing.T) {
 		assign(other, tenantB)
 		// Even with a valid lease token of the other monitor (which the Specula cannot get), the
@@ -311,7 +344,15 @@ func TestIntegrationGateway(t *testing.T) {
 
 	t.Run("without request keys a job with a sealed request fails visibly instead of being sent", func(t *testing.T) {
 		pgtest.MustExec(t, admin, `UPDATE monitor_location_state SET next_run_at = now() - interval '1 minute', lease_token = NULL, lease_until = NULL WHERE monitor_id = '`+m.ID.String()+`'`)
-		plain := build(nil)
+		failsAlone(m.ID)
+		plain, before := build(nil), counted()
+		allow := pgtest.RefuseCommit(t, admin, "incidents")
+		call(t, plain, token, "/claim", wire.ClaimRequest{Max: 10})
+		allow()
+		if got := counted(); got != before {
+			t.Fatalf("counted a rolled back incident: %v, was %v", got, before)
+		}
+		pgtest.MustExec(t, admin, `UPDATE monitor_location_state SET lease_token = NULL, lease_until = NULL WHERE monitor_id = '`+m.ID.String()+`'`)
 		code, b := call(t, plain, token, "/claim", wire.ClaimRequest{Max: 10})
 		if code != http.StatusOK || !strings.Contains(string(b), `"jobs":[]`) {
 			t.Fatalf("claim without keys: %d %s", code, b)
@@ -319,6 +360,9 @@ func TestIntegrationGateway(t *testing.T) {
 		var kind *string
 		if err := admin.QueryRow(ctx, `SELECT error_kind FROM check_results WHERE monitor_id = $1 ORDER BY checked_at DESC LIMIT 1`, m.ID).Scan(&kind); err != nil || kind == nil || *kind != "other" {
 			t.Fatalf("recorded failure: %v %v", kind, err)
+		}
+		if got := counted(); got != before+1 {
+			t.Fatalf("counted %v incidents, want %v", got, before+1)
 		}
 	})
 

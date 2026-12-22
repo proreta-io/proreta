@@ -96,7 +96,7 @@ func (e *env) worker(p checks.Prober, cfg worker.Config) (*worker.Worker, *prome
 			PollInterval: 50 * time.Millisecond, FlushInterval: 20 * time.Millisecond}
 	}
 	return worker.New(cfg, worker.Deps{
-		Pool: e.Pool(e.t, e.WorkerURL, 4), Scheduler: sched, Incidents: incidents.NewService(sched),
+		Pool: e.Pool(e.t, e.WorkerURL, 4), Scheduler: sched, Incidents: incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg)),
 		Prober: p, Metrics: worker.NewMetrics(reg), Log: slog.New(slog.NewTextHandler(&e.logs, nil)),
 		Jitter: func() time.Duration { return 0 },
 	}), reg

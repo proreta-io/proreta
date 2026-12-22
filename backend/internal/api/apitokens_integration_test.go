@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/proreta-io/proreta/backend/internal/auth"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
@@ -130,5 +132,37 @@ func TestIntegrationAPITokenRateLimitOverHTTP(t *testing.T) {
 	}
 	if limited.code != http.StatusTooManyRequests || limited.header.Get("Retry-After") == "" || limited.body["type"] != "urn:proreta:problem:rate-limited" {
 		t.Fatalf("after 130 requests: %d %v %s, want 429 rate-limited with Retry-After", limited.code, limited.header, limited.raw)
+	}
+}
+
+// The created-incident metric tells an API token from a session.
+func TestIntegrationCreatedIncidentMetricSource(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("apitokenmetric"))
+	reg := prometheus.NewRegistry()
+	c := newRegistrationServer(t, env, auth.Options{Registerer: reg}, true, &lockedBuffer{})
+	cookie, csrf, _ := c.register("metric@example.com")
+	sess := map[string]string{"Cookie": cookie["Cookie"], "X-CSRF-Token": csrf, "X-Forwarded-For": "198.51.100.43"}
+	r := c.do(http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"ci","scope":"write"}`, sess)
+	want(t, "create token", r, http.StatusCreated, "")
+	token := map[string]string{"Authorization": "Bearer " + r.body["token"].(string), "X-Forwarded-For": "198.51.100.43"}
+	const path, body = "/api/v1/incidents", `{"title":"x","severity":"sev2"}`
+	want(t, "with the session", c.do(http.MethodPost, path, body, sess), http.StatusCreated, "")
+	for range 2 {
+		want(t, "with the token", c.do(http.MethodPost, path, body, token), http.StatusCreated, "")
+	}
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, mf := range mfs {
+		for _, m := range mf.GetMetric() {
+			if mf.GetName() == "proreta_incidents_created_total" && m.GetLabel()[0].GetValue() == "operational" {
+				got[m.GetLabel()[1].GetValue()] = m.GetCounter().GetValue()
+			}
+		}
+	}
+	if got["manual"] != 1 || got["api"] != 2 {
+		t.Fatalf("counted %v, want manual 1 and api 2", got)
 	}
 }

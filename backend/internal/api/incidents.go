@@ -30,7 +30,8 @@ func (s *server) incidentActor(ctx context.Context) (incidents.Actor, error) {
 	if err != nil {
 		return incidents.Actor{}, err
 	}
-	return incidents.Actor{TenantID: p.TenantID, UserID: p.UserID, IP: httpx.ClientIP(httpRequest(ctx), s.cfg.TrustedProxyHops), Access: access}, nil
+	return incidents.Actor{TenantID: p.TenantID, UserID: p.UserID, IP: httpx.ClientIP(httpRequest(ctx), s.cfg.TrustedProxyHops), Access: access,
+		APIToken: p.APITokenID != uuid.Nil}, nil
 }
 
 // seeProject answers 404 (projects.ErrNotFound) unless the caller sees the project of this

@@ -103,6 +103,9 @@ type Output struct {
 	// TLSWarning is true when a tls_expiring warning was decided for Result.TLSNotAfter; the
 	// certificate counts as warned even when no notification is emitted.
 	TLSWarning bool
+	// IncidentCreated is set by the incidents service, not by Apply: Opened inserted a new incident
+	// (false when it reopened the last one).
+	IncidentCreated bool
 }
 
 // Apply computes one step.

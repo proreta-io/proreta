@@ -65,7 +65,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 	sched := scheduler.New()
 	handler := gateway.New(gateway.Deps{
 		Pool: pool, Scheduler: sched,
-		Recorder:    checkresult.Recorder{Scheduler: sched, Incidents: incidents.NewService(sched), Clock: clock.System{}},
+		Recorder:    checkresult.Recorder{Scheduler: sched, Incidents: incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg)), Clock: clock.System{}},
 		RequestKeys: requestKeys, Log: log, Registerer: reg, TrustedProxyHops: cfg.TrustedProxyHops, LateAlertAfter: cfg.LateAlertAfter,
 	})
 	return httpx.Serve(ctx, log, cfg.ShutdownTimeout,

@@ -68,6 +68,14 @@ func TestIntegrationSpeculaOffline(t *testing.T) {
 	}
 
 	seen("10 minutes")
+	allow := pgtest.RefuseCommit(t, e.admin, "incidents")
+	if got := h.RunTask(e.ctx, task); got != "error" {
+		t.Fatalf("task with a refused commit: %s", got)
+	}
+	if a, b := metric(t, reg, "proreta_jobs_specula_incidents_total", "offline"), metric(t, reg, "proreta_incidents_created_total", "operational", "specula"); a != 0 || b != 0 {
+		t.Fatalf("counted a rolled back incident: %v %v", a, b)
+	}
+	allow()
 	run()
 	run() // idempotent: one open incident, one delivery
 	if count(open, s.ID) != 1 || count(`SELECT count(*) FROM notification_deliveries WHERE specula_id = $1 AND kind = 'agent_offline'`, s.ID) != 1 {
@@ -101,6 +109,9 @@ func TestIntegrationSpeculaOffline(t *testing.T) {
 	}
 	if got := metric(t, reg, "proreta_jobs_specula_incidents_total", "offline"); got != 1 {
 		t.Fatalf("offline counter = %v", got)
+	}
+	if got := metric(t, reg, "proreta_incidents_created_total", "operational", "specula"); got != 1 {
+		t.Fatalf("created counter = %v", got)
 	}
 	if got := metric(t, reg, "proreta_jobs_specula_incidents_total", "online"); got != 1 {
 		t.Fatalf("online counter = %v", got)

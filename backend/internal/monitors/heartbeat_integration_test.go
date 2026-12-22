@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/incidents"
@@ -28,8 +29,9 @@ type hbFixture struct {
 	t     *testing.T
 	ctx   context.Context
 	admin *pgx.Conn
-	api   *monitors.Service // as the api runs it (proreta_api)
-	jobs  *monitors.Service // as jobs runs it (proreta_worker)
+	api   *monitors.Service    // as the api runs it (proreta_api)
+	jobs  *monitors.Service    // as jobs runs it (proreta_worker)
+	reg   *prometheus.Registry // the incident metrics of jobs
 	actor monitors.Actor
 }
 
@@ -41,11 +43,11 @@ func newHBFixture(t *testing.T, name string) *hbFixture {
 	pgtest.MustExec(t, admin,
 		`INSERT INTO tenants (id, slug, name, plan_key) VALUES ('`+tenantA+`', 'a', 'A', 'internal'), ('`+tenantB+`', 'b', 'B', 'internal')`,
 		`INSERT INTO users (id, email) VALUES ('`+user.String()+`', 'owner@example.com')`)
-	sched := scheduler.New()
+	sched, reg := scheduler.New(), prometheus.NewRegistry()
 	return &hbFixture{
-		t: t, ctx: context.Background(), admin: admin,
+		t: t, reg: reg, ctx: context.Background(), admin: admin,
 		api:   monitors.NewService(env.Pool(t, env.APIURL, 8), sched, incidents.NewService(sched)),
-		jobs:  monitors.NewService(env.Pool(t, env.WorkerURL, 4), sched, incidents.NewService(sched)),
+		jobs:  monitors.NewService(env.Pool(t, env.WorkerURL, 4), sched, incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg))),
 		actor: monitors.Actor{TenantID: uuid.MustParse(tenantA), UserID: user, Access: authz.Actor{UserID: user, Role: authz.Owner}},
 	}
 }
@@ -489,5 +491,45 @@ func TestIntegrationHeartbeatUpdateTakesRowLock(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("update still blocked after the lock was released")
+	}
+}
+
+// counted is the value of proreta_incidents_created_total{source="monitor"} in jobs.
+func (f *hbFixture) counted() float64 {
+	f.t.Helper()
+	mfs, err := f.reg.Gather()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if mf.GetName() == "proreta_incidents_created_total" && l.GetName() == "source" && l.GetValue() == "monitor" {
+					return m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	f.t.Fatal("no monitor series")
+	return 0
+}
+
+// A missed deadline that creates an incident is counted once its transaction has committed.
+func TestIntegrationHeartbeatCountsCreatedIncidents(t *testing.T) {
+	f := newHBFixture(t, "heartbeatmetric")
+	m, _ := f.create(false)
+	f.age(m.ID, 91*time.Second)
+	allow := pgtest.RefuseCommit(t, f.admin, "incidents")
+	if _, err := f.jobs.EvaluateHeartbeats(f.ctx); err == nil {
+		t.Fatal("the commit was not refused")
+	}
+	if got := f.counted(); got != 0 {
+		t.Fatalf("counted %v after a rollback", got)
+	}
+	allow()
+	f.evaluate()
+	f.evaluate()
+	if s, got := f.state(m.ID), f.counted(); s.incidents != 1 || got != 1 {
+		t.Fatalf("%d incidents, counted %v, want 1 and 1", s.incidents, got)
 	}
 }
