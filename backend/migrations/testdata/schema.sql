@@ -31,7 +31,7 @@ memberships kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/
 monitor_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 monitor_location_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=70 acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
 monitor_locations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-monitor_schedule_epochs kind=r owner=proreta_owner rls=true force=true acl=proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+monitor_schedule_epochs kind=r owner=proreta_owner rls=true force=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 monitor_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=80 acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
 monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner

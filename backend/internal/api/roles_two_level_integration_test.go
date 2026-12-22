@@ -95,6 +95,7 @@ func roleOps() []roleOp {
 		get("get monitor", "/api/v1/monitors/{m}", authz.Viewer),
 		get("monitor stats", "/api/v1/monitors/{m}/stats", authz.Viewer),
 		get("monitor checks", "/api/v1/monitors/{m}/checks", authz.Viewer),
+		get("monitor gaps", "/api/v1/monitors/{m}/gaps", authz.Viewer),
 		get("monitor incidents", "/api/v1/monitors/{m}/incidents", authz.Viewer),
 		get("get channel", "/api/v1/channels/{c}", authz.Viewer),
 		monitorWrite("update monitor", http.MethodPatch, "/api/v1/monitors/{m}", `{"name":"{name}"}`, http.StatusOK),
