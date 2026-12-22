@@ -18,7 +18,8 @@ type Metrics struct {
 	findings  *prometheus.CounterVec
 }
 
-// NewMetrics registers the metrics. Every series starts at 0, so increase() sees the first event.
+// NewMetrics registers the metrics. Every series starts at 0, so increase() sees the first event
+// after the first scrape.
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	m := &Metrics{
 		incidents: prometheus.NewCounterVec(prometheus.CounterOpts{

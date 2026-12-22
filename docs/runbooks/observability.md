@@ -24,7 +24,7 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 | `go_*`, `process_*` | various | | Go runtime and process collectors |
 
 ### Created incidents and findings
-`api`, `worker`, `jobs` and `speculagw` register both counters, and each process counts only the rows that it creates itself: always `sum` over the processes. A row counts once, after its transaction has committed. Every series starts at 0 when the process starts, so `increase()` sees the first event.
+`api`, `worker`, `jobs` and `speculagw` register both counters, and each process counts only the rows that it creates itself: always `sum` over the processes. A row counts once, after its transaction has committed. Every series starts at 0 when the process starts, so `increase()` sees the first event after the first scrape. It misses a row that a process creates before its first scrape or after its last one (a restart).
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
@@ -194,7 +194,7 @@ Written in PromQL for any Prometheus-compatible stack with Alertmanager; thresho
 | DomainChecksStale | `time() - proreta_jobs_housekeeping_last_success_timestamp_seconds{task="check_status_page_domains"} > 3600` (only where custom domains are on) | 0m | Status page domains are not being verified: nothing expires, fails or recovers |
 | DomainChecksDNSErrors | `sum(rate(proreta_status_page_domains_checks_total{result="dns-error"}[30m])) / sum(rate(proreta_status_page_domains_checks_total[30m])) > 0.5` | 30m | Most lookups fail: the resolver (`PRORETA_DNS_RESOLVER` or the system's) is down or blocked from jobs. Failures are not counted meanwhile, so no domain fails because of it |
 | DomainsFailedJump | `delta(proreta_status_page_domains{state="failed"}[1h]) > 5` | 0m | Many domains lost their DNS proof at once: look at the resolver and at the domains before blaming the customers |
-| IncidentCreated | `sum by (kind, source) (increase(proreta_incidents_created_total[5m])) > 0` (findings: `sum by (source) (increase(proreta_security_findings_created_total[5m])) > 0`) | 0m | A new incident or security finding arrived. The labels say which kind and from where; open Proreta for the rest. `increase()` extrapolates, so read the value as "at least one", not as an exact count |
+| IncidentCreated | `sum by (kind, source) (increase(proreta_incidents_created_total[5m])) > 0` (findings: `sum by (source) (increase(proreta_security_findings_created_total[5m])) > 0`) | 0m | A new incident or security finding arrived. The labels say which kind and from where; open Proreta for the rest. `increase()` extrapolates, so read the value as "at least one", not as an exact count. While the alert is active, another incident of the same kind and source usually sends no new notification |
 | OutboxBacklog | `proreta_jobs_outbox_pending > 50` | 10m | Alerts are not leaving: Slack down, rate limits or jobs stuck |
 | MailBacklog | `proreta_jobs_mail_pending > 20` | 10m | Email is not leaving (only once an SMTP server is configured in the admin panel): server down, rate limits or jobs stuck |
 | MailFailing | `increase(proreta_jobs_mail_total{result="failed"}[1h]) > 0` | 0m | A message was given up: rejected recipient, or five failed attempts. See [outgoing email](email.md) |
