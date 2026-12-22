@@ -9,7 +9,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/platform/httpx"
 )
 
-// The destination URL of a channel is write-only: these handlers never return it, and errors from
+// The webhook URL or bot token of a channel is write-only: these handlers never return it, and errors from
 // sending to it reach the client only as a kind (errors.go).
 
 func (s *server) ListChannels(ctx context.Context, req gen.ListChannelsRequestObject) (gen.ListChannelsResponseObject, error) {
@@ -54,7 +54,8 @@ func (s *server) CreateChannel(ctx context.Context, req gen.CreateChannelRequest
 	}
 	c, err := s.channels.Create(ctx, a, notify.CreateInput{
 		Type: channelType, ContentType: contentTypeIn(b.ContentType), BodyTemplate: b.BodyTemplate,
-		Name: b.Name, WebhookURL: b.WebhookUrl, Events: fromEvents(b.Events), Mention: b.Mention, ReminderMinutes: b.ReminderMinutes, AllowRestricted: b.AllowRestricted,
+		Name: b.Name, WebhookURL: deref(b.WebhookUrl), BotToken: b.BotToken, ChatID: b.ChatId,
+		Events: fromEvents(b.Events), Mention: b.Mention, ReminderMinutes: b.ReminderMinutes, AllowRestricted: b.AllowRestricted,
 		ProjectID: b.ProjectId, OrganizationWide: b.OrganizationWide != nil && *b.OrganizationWide,
 	})
 	if err != nil {
@@ -90,7 +91,8 @@ func (s *server) UpdateChannel(ctx context.Context, req gen.UpdateChannelRequest
 	}
 	b := req.Body
 	c, err := s.channels.Update(ctx, a, req.ChannelId, notify.UpdateInput{
-		Name: b.Name, WebhookURL: b.WebhookUrl, Events: fromEvents(b.Events), Mention: b.Mention, ReminderMinutes: b.ReminderMinutes, AllowRestricted: b.AllowRestricted,
+		Name: b.Name, WebhookURL: b.WebhookUrl, BotToken: b.BotToken, ChatID: b.ChatId,
+		Events: fromEvents(b.Events), Mention: b.Mention, ReminderMinutes: b.ReminderMinutes, AllowRestricted: b.AllowRestricted,
 		ContentType: contentTypeIn(b.ContentType), BodyTemplate: b.BodyTemplate,
 		ProjectID: b.ProjectId, OrganizationWide: b.OrganizationWide != nil && *b.OrganizationWide,
 	})
@@ -116,7 +118,7 @@ func (s *server) TestChannel(ctx context.Context, req gen.TestChannelRequestObje
 	if err != nil {
 		return nil, err
 	}
-	// Every call counts, whatever its outcome: the limit protects Slack and the audit log.
+	// Every call counts, whatever its outcome: the limit protects the receiving service and the audit log.
 	if ok, wait := s.channelTests.Reserve(a.TenantID.String()); !ok {
 		return nil, &auth.RateLimitedError{RetryAfter: wait}
 	}
@@ -156,7 +158,7 @@ func toChannel(c notify.Channel) gen.Channel {
 	}
 	return gen.Channel{
 		Id: c.ID, ProjectId: c.ProjectID, Name: c.Name, Type: gen.ChannelType(c.Type), ConfigHidden: c.ConfigHidden, Events: events, Mention: c.Mention,
-		ReminderMinutes: c.ReminderMinutes, AllowRestricted: c.AllowRestricted, ContentType: contentTypeOut(c.ContentType), BodyTemplate: c.BodyTemplate, Status: gen.ChannelStatus(c.Status), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		ReminderMinutes: c.ReminderMinutes, AllowRestricted: c.AllowRestricted, ContentType: contentTypeOut(c.ContentType), BodyTemplate: c.BodyTemplate, ChatId: c.ChatID, Status: gen.ChannelStatus(c.Status), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 

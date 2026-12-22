@@ -88,20 +88,20 @@ func TestFormatTLS(t *testing.T) {
 		t.Fatalf("got %q want %q", got, want)
 	}
 	one := 1
-	if got := FormatTLSExpiring(Payload{MonitorName: "A", TLSNotAfter: &na, DaysLeft: &one}); got != ":warning: TLS certificate for *A* expires in 1 day (2026-11-02)" {
+	if got := slackMarkup.tlsExpiring(Payload{MonitorName: "A", TLSNotAfter: &na, DaysLeft: &one}); got != ":warning: TLS certificate for *A* expires in 1 day (2026-11-02)" {
 		t.Fatalf("one day: %q", got)
 	}
 }
 
 func TestFormatEscapesControlCharacters(t *testing.T) {
 	p := Payload{MonitorID: monitorID, MonitorName: "<!channel> & <https://evil|click>", URL: "https://a.example/a&b/x?a=1&b=<2>", Reason: "a<b"}
-	got := FormatOpened(p, publicURL)
+	got := slackMarkup.opened(p, publicURL)
 	want := ":red_circle: *&lt;!channel&gt; &amp; &lt;https://evil|click&gt;* is down\nhttps://a.example/a&amp;b/x\nReason: a&lt;b\n" +
 		"<https://proreta.example.com/monitors/" + monitorID.String() + "|Open in Proreta>"
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
-	if got := FormatResolved(Payload{MonitorName: "a>b"}); got != ":large_green_circle: *a&gt;b* is back up after 0s" {
+	if got := slackMarkup.resolved(Payload{MonitorName: "a>b"}); got != ":large_green_circle: *a&gt;b* is back up after 0s" {
 		t.Fatalf("resolved: %q", got)
 	}
 	if got := Escape("&amp;"); got != "&amp;amp;" {
@@ -128,7 +128,7 @@ func TestDisplayURLDropsQueryAndFragment(t *testing.T) {
 			t.Errorf("DisplayURL(%q) = %q, want %q", in, got, want)
 		}
 	}
-	got := FormatOpened(Payload{MonitorID: monitorID, MonitorName: "API", URL: "https://api.example.com/h?apikey=s3cr3t#f"}, publicURL)
+	got := slackMarkup.opened(Payload{MonitorID: monitorID, MonitorName: "API", URL: "https://api.example.com/h?apikey=s3cr3t#f"}, publicURL)
 	if strings.Contains(got, "s3cr3t") || strings.Contains(got, "#f") || !strings.Contains(got, "\nhttps://api.example.com/h\n") {
 		t.Fatalf("opened message shows the query or fragment: %q", got)
 	}
@@ -254,11 +254,11 @@ func TestValidateEventsAgent(t *testing.T) {
 
 func TestFormatOpenedAgain(t *testing.T) {
 	p := Payload{MonitorID: uuid.New(), MonitorName: "API", Reason: "timeout"}
-	if got := FormatOpened(p, "https://p.example"); strings.Contains(got, "again") {
+	if got := slackMarkup.opened(p, "https://p.example"); strings.Contains(got, "again") {
 		t.Errorf("first failure says again: %q", got)
 	}
 	p.Reopened = true
-	if got := FormatOpened(p, "https://p.example"); !strings.Contains(got, "*API* is down again") {
+	if got := slackMarkup.opened(p, "https://p.example"); !strings.Contains(got, "*API* is down again") {
 		t.Errorf("reopened: %q", got)
 	}
 }

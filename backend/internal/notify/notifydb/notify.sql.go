@@ -104,7 +104,7 @@ func (q *Queries) FailDeletedChannelDeliveries(ctx context.Context, channelID uu
 }
 
 const getChannel = `-- name: GetChannel :one
-SELECT type, config_encrypted, status, mention, content_type, body_template, (deleted_at IS NOT NULL)::boolean AS deleted
+SELECT type, config_encrypted, status, mention, content_type, body_template, telegram_chat_id, (deleted_at IS NOT NULL)::boolean AS deleted
 FROM notification_channels
 WHERE tenant_id = $1 AND id = $2
 `
@@ -121,6 +121,7 @@ type GetChannelRow struct {
 	Mention         []string
 	ContentType     *string
 	BodyTemplate    *string
+	TelegramChatID  *string
 	Deleted         bool
 }
 
@@ -136,13 +137,14 @@ func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChan
 		&i.Mention,
 		&i.ContentType,
 		&i.BodyTemplate,
+		&i.TelegramChatID,
 		&i.Deleted,
 	)
 	return i, err
 }
 
 const getChannelInfo = `-- name: GetChannelInfo :one
-SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted
+SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted, telegram_chat_id
 FROM notification_channels
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 `
@@ -166,6 +168,7 @@ type GetChannelInfoRow struct {
 	ContentType     *string
 	BodyTemplate    *string
 	AllowRestricted bool
+	TelegramChatID  *string
 }
 
 func (q *Queries) GetChannelInfo(ctx context.Context, arg GetChannelInfoParams) (GetChannelInfoRow, error) {
@@ -185,13 +188,14 @@ func (q *Queries) GetChannelInfo(ctx context.Context, arg GetChannelInfoParams) 
 		&i.ContentType,
 		&i.BodyTemplate,
 		&i.AllowRestricted,
+		&i.TelegramChatID,
 	)
 	return i, err
 }
 
 const insertChannel = `-- name: InsertChannel :exec
-INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted, telegram_chat_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 `
 
 type InsertChannelParams struct {
@@ -207,6 +211,7 @@ type InsertChannelParams struct {
 	ContentType     *string
 	BodyTemplate    *string
 	AllowRestricted bool
+	TelegramChatID  *string
 }
 
 func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) error {
@@ -223,6 +228,7 @@ func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) er
 		arg.ContentType,
 		arg.BodyTemplate,
 		arg.AllowRestricted,
+		arg.TelegramChatID,
 	)
 	return err
 }
@@ -244,7 +250,7 @@ func (q *Queries) InsertMonitorChannel(ctx context.Context, arg InsertMonitorCha
 }
 
 const listChannels = `-- name: ListChannels :many
-SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted
+SELECT id, name, type, events, mention, reminder_minutes, status, created_at, updated_at, project_id, content_type, body_template, allow_restricted, telegram_chat_id
 FROM notification_channels
 WHERE tenant_id = $1 AND deleted_at IS NULL
 ORDER BY created_at, id
@@ -264,6 +270,7 @@ type ListChannelsRow struct {
 	ContentType     *string
 	BodyTemplate    *string
 	AllowRestricted bool
+	TelegramChatID  *string
 }
 
 func (q *Queries) ListChannels(ctx context.Context, tenantID uuid.UUID) ([]ListChannelsRow, error) {
@@ -289,6 +296,7 @@ func (q *Queries) ListChannels(ctx context.Context, tenantID uuid.UUID) ([]ListC
 			&i.ContentType,
 			&i.BodyTemplate,
 			&i.AllowRestricted,
+			&i.TelegramChatID,
 		); err != nil {
 			return nil, err
 		}
@@ -333,7 +341,7 @@ func (q *Queries) ListMonitorChannelIDs(ctx context.Context, arg ListMonitorChan
 }
 
 const lockChannel = `-- name: LockChannel :one
-SELECT id, type, config_encrypted, status, project_id, content_type, body_template
+SELECT id, type, config_encrypted, status, project_id, content_type, body_template, telegram_chat_id
 FROM notification_channels
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR NO KEY UPDATE
@@ -352,6 +360,7 @@ type LockChannelRow struct {
 	ProjectID       *uuid.UUID
 	ContentType     *string
 	BodyTemplate    *string
+	TelegramChatID  *string
 }
 
 // Serialises changes of one channel (patch, delete, test outcome). NO KEY UPDATE: the key never
@@ -368,6 +377,7 @@ func (q *Queries) LockChannel(ctx context.Context, arg LockChannelParams) (LockC
 		&i.ProjectID,
 		&i.ContentType,
 		&i.BodyTemplate,
+		&i.TelegramChatID,
 	)
 	return i, err
 }
@@ -515,8 +525,8 @@ type ReplaceChannelConfigParams struct {
 	ID              uuid.UUID
 }
 
-// A new webhook makes a failed channel active again; the id stays, so queued deliveries go to
-// the new URL.
+// A new webhook or bot token makes a failed channel active again; the id stays, so queued deliveries go to
+// the new target.
 func (q *Queries) ReplaceChannelConfig(ctx context.Context, arg ReplaceChannelConfigParams) error {
 	_, err := q.db.Exec(ctx, replaceChannelConfig, arg.ConfigEncrypted, arg.TenantID, arg.ID)
 	return err
@@ -551,7 +561,7 @@ type SoftDeleteChannelParams struct {
 	ID       uuid.UUID
 }
 
-// The webhook is wiped. status 'failed' keeps any code that still holds the channel id from using it.
+// The webhook or bot token is wiped. status 'failed' keeps any code that still holds the channel id from using it.
 func (q *Queries) SoftDeleteChannel(ctx context.Context, arg SoftDeleteChannelParams) error {
 	_, err := q.db.Exec(ctx, softDeleteChannel, arg.TenantID, arg.ID)
 	return err
@@ -560,8 +570,9 @@ func (q *Queries) SoftDeleteChannel(ctx context.Context, arg SoftDeleteChannelPa
 const updateChannel = `-- name: UpdateChannel :exec
 UPDATE notification_channels
 SET name = $1, events = $2, mention = $3, reminder_minutes = $4, allow_restricted = $5,
-    content_type = $6, body_template = $7, updated_at = now()
-WHERE tenant_id = $8 AND id = $9 AND deleted_at IS NULL
+    content_type = $6, body_template = $7,
+    telegram_chat_id = $8, status = CASE WHEN $9::boolean THEN 'active' ELSE status END, updated_at = now()
+WHERE tenant_id = $10 AND id = $11 AND deleted_at IS NULL
 `
 
 type UpdateChannelParams struct {
@@ -572,6 +583,8 @@ type UpdateChannelParams struct {
 	AllowRestricted bool
 	ContentType     *string
 	BodyTemplate    *string
+	TelegramChatID  *string
+	Reactivate      bool
 	TenantID        uuid.UUID
 	ID              uuid.UUID
 }
@@ -585,6 +598,8 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) er
 		arg.AllowRestricted,
 		arg.ContentType,
 		arg.BodyTemplate,
+		arg.TelegramChatID,
+		arg.Reactivate,
 		arg.TenantID,
 		arg.ID,
 	)

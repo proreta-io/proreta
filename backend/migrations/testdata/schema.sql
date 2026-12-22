@@ -350,6 +350,7 @@ notification_channels.13 project_id uuid
 notification_channels.14 content_type text
 notification_channels.15 body_template text
 notification_channels.16 allow_restricted boolean not null default false
+notification_channels.17 telegram_chat_id text
 notification_deliveries.1 id uuid not null
 notification_deliveries.2 tenant_id uuid not null
 notification_deliveries.3 kind text not null
@@ -824,10 +825,11 @@ notification_channels notification_channels_pkey PRIMARY KEY (id)
 notification_channels notification_channels_project_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
 notification_channels notification_channels_reminder_minutes_check CHECK (((reminder_minutes = 0) OR ((reminder_minutes >= 5) AND (reminder_minutes <= 1440))))
 notification_channels notification_channels_status_check CHECK ((status = ANY (ARRAY['active'::text, 'failed'::text])))
+notification_channels notification_channels_telegram_chat_id_check CHECK ((telegram_chat_id ~ '^(-?[1-9][0-9]{0,15}|@[A-Za-z][A-Za-z0-9_]{3,31})$'::text))
 notification_channels notification_channels_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 notification_channels notification_channels_tenant_id_id_key UNIQUE (tenant_id, id)
-notification_channels notification_channels_type_check CHECK ((type = ANY (ARRAY['slack_webhook'::text, 'webhook'::text])))
-notification_channels notification_channels_webhook_shape CHECK ((((type = 'webhook'::text) AND (content_type IS NOT NULL) AND (body_template IS NOT NULL) AND (mention = '{}'::text[])) OR ((type = 'slack_webhook'::text) AND (content_type IS NULL) AND (body_template IS NULL))))
+notification_channels notification_channels_type_check CHECK ((type = ANY (ARRAY['slack_webhook'::text, 'webhook'::text, 'telegram'::text])))
+notification_channels notification_channels_webhook_shape CHECK ((((type = 'webhook'::text) AND (content_type IS NOT NULL) AND (body_template IS NOT NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NULL)) OR ((type = 'slack_webhook'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (telegram_chat_id IS NULL)) OR ((type = 'telegram'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NOT NULL))))
 notification_deliveries notification_deliveries_attempts_check CHECK ((attempts >= 0))
 notification_deliveries notification_deliveries_check CHECK (((status = 'in_progress'::text) = (lease_until IS NOT NULL)))
 notification_deliveries notification_deliveries_check1 CHECK (((status = 'sent'::text) = (sent_at IS NOT NULL)))

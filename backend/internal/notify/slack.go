@@ -1,6 +1,6 @@
 // Package notify owns notification channels (notification_channels) and the channel selection
-// of monitors (monitor_channels), and sends Slack messages. The webhook URL is a
-// secret: it is stored encrypted (AES-256-GCM, platform/crypto), never returned by the api,
+// of monitors (monitor_channels), and sends the messages. The webhook URL (the
+// bot token of a Telegram channel) is a secret: it is stored encrypted (AES-256-GCM, platform/crypto), never returned by the api,
 // never logged, and errors from sending it are reduced to kinds, because raw errors of the
 // guarded client carry resolved addresses and the URL itself.
 package notify
@@ -72,6 +72,10 @@ const (
 	KindTLS            = "tls"
 	KindBlockedAddress = "blocked_address"
 	KindOther          = "other"
+	// Telegram channels only.
+	KindBadToken     = "bad_token"      // the bot token was revoked or never existed
+	KindChatNotFound = "chat_not_found" // no such chat, or the bot was never in it
+	KindBotBlocked   = "bot_blocked"    // the bot was blocked or removed, or may not write
 )
 
 // SendError is a failed send. It never wraps the underlying error.
@@ -79,11 +83,13 @@ type SendError struct {
 	Kind string
 	// Status is the HTTP status Slack answered with, 0 when no response arrived.
 	Status int
-	// Permanent means retrying cannot help (revoked webhook, invalid URL).
+	// Permanent means retrying cannot help (revoked webhook or token, invalid URL, unknown chat).
 	Permanent bool
 	// Generic is true for a failure of a webhook channel (not Slack), whose wording differs.
 	Generic bool
-	// RetryAfter is Slack's Retry-After on 429, 0 when absent.
+	// Telegram is true for a failure of a Telegram channel.
+	Telegram bool
+	// RetryAfter is how long a 429 asks to wait, 0 when absent.
 	RetryAfter time.Duration
 }
 
@@ -101,7 +107,7 @@ type Doer interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// NewSlackClient returns the SSRF-guarded client for Slack and webhooks: no redirects, no proxy,
+// NewSlackClient returns the SSRF-guarded client for Slack, Telegram and webhooks: no redirects, no proxy,
 // connect-time address validation with the operator's extra blocked ranges.
 func NewSlackClient(blocked []netip.Prefix) *http.Client {
 	return safehttp.NewClient(safehttp.Options{Timeout: SendTimeout, MaxRedirects: 0, BlockedPrefixes: blocked})
@@ -136,31 +142,40 @@ func (n *SlackNotifier) Send(ctx context.Context, webhookURL, text string) error
 // post sends body to rawURL and reduces the answer to a *SendError. The answer's body is never
 // shown or stored; a little of it is read so the connection closes cleanly.
 func post(ctx context.Context, client Doer, now func() time.Time, rawURL, contentType string, body []byte) error {
+	status, header, _, serr := roundTrip(ctx, client, rawURL, contentType, body, 4<<10)
+	if serr != nil {
+		return serr
+	}
+	switch {
+	case status >= 200 && status <= 299:
+		return nil
+	case status == http.StatusNotFound || status == http.StatusGone:
+		return &SendError{Kind: KindNotFound, Status: status, Permanent: true}
+	case status == http.StatusTooManyRequests:
+		return &SendError{Kind: KindRateLimited, Status: status, RetryAfter: parseRetryAfter(header.Get("Retry-After"), now())}
+	}
+	return &SendError{Kind: KindHTTPStatus, Status: status}
+}
+
+// roundTrip posts body to rawURL and returns the status, the headers and at most limit bytes of the
+// answer's body. The error is reduced to a kind: the raw one carries the URL, which is a secret.
+func roundTrip(ctx context.Context, client Doer, rawURL, contentType string, body []byte, limit int64) (status int, header http.Header, answer []byte, _ *SendError) {
 	ctx, cancel := context.WithTimeout(ctx, SendTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(body))
 	if err != nil {
-		return &SendError{Kind: KindInvalidURL, Permanent: true}
+		return 0, nil, nil, &SendError{Kind: KindInvalidURL, Permanent: true}
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", "Proreta/1 (+notifications)")
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return &SendError{Kind: classify(ctx, err)}
+		return 0, nil, nil, &SendError{Kind: classify(ctx, err)}
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	answer, _ = io.ReadAll(io.LimitReader(resp.Body, limit))
 	_ = resp.Body.Close()
-
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode <= 299:
-		return nil
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return &SendError{Kind: KindNotFound, Status: resp.StatusCode, Permanent: true}
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return &SendError{Kind: KindRateLimited, Status: resp.StatusCode, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), now())}
-	}
-	return &SendError{Kind: KindHTTPStatus, Status: resp.StatusCode}
+	return resp.StatusCode, resp.Header, answer, nil
 }
 
 // parseRetryAfter reads delay-seconds or an HTTP date; anything else is 0 (use the backoff).

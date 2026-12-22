@@ -1,11 +1,11 @@
 # Runbook: webhook alert channels
 
-A webhook channel sends every alert of its events to an `https` endpoint you choose, as the body of a `POST` that you write yourself with a small template. Use it for tools that accept a generic JSON or plain text call. Slack has its own channel type with a fixed message.
+A webhook channel sends every alert of its events to an `https` endpoint you choose, as the body of a `POST` that you write yourself with a small template. Use it for tools that accept a generic JSON or plain text call. Slack and [Telegram](alerts-telegram.md) have their own channel types with a fixed message.
 
 Owners and maintainers of a project (or of the organization, for an organization-wide channel) create channels under **Settings → Notification channels → Add channel → Webhook**. The permission is the same as for Slack channels (`channel.manage`, see [Roles and permissions](../roles.md)).
 
 ## Which channels get an alert
-This applies to Slack and webhook channels alike.
+This applies to Slack, Telegram and webhook channels alike.
 - A monitor can select up to 10 channels (`channelIds`), each a channel of the monitor's own project or an organization-wide one. Selected channels get the monitor's incidents.
 - With no channel selected, the monitor notifies the **active channels of its own project only**; organization-wide channels are not included unless selected.
 - With `notificationsEnabled: false` (the "notify" switch of the monitor) no channel is notified.

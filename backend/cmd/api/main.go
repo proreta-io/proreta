@@ -131,7 +131,8 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 	}
 	plansSvc := plans.NewService(pool)
 	speculaSvc := specula.NewService(pool)
-	channelsSvc := notify.NewService(pool, keys, slack, cfg.PublicURL).WithWebhook(notify.NewWebhookNotifier(notifyClient))
+	channelsSvc := notify.NewService(pool, keys, slack, cfg.PublicURL).
+		WithWebhook(notify.NewWebhookNotifier(notifyClient)).WithTelegram(notify.NewTelegramNotifier(notifyClient))
 	dnsResolver, err := domains.NewNetResolver(domains.NetResolverConfig{Server: cfg.DNS.Resolver, Timeout: cfg.DNS.Timeout})
 	if err != nil {
 		return err

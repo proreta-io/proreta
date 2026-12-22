@@ -35,12 +35,14 @@ const (
 	TypeSlack = "slack_webhook"
 	// TypeWebhook posts the message of a template to any https endpoint.
 	TypeWebhook = "webhook"
+	// TypeTelegram is a chat a Telegram bot writes to.
+	TypeTelegram = "telegram"
 )
 
 // ChannelTypes lists every channel type.
-var ChannelTypes = []string{TypeSlack, TypeWebhook}
+var ChannelTypes = []string{TypeSlack, TypeWebhook, TypeTelegram}
 
-// Audit actions written by this module. Their metadata never contains the webhook URL.
+// Audit actions written by this module. Their metadata never contains the webhook URL or the bot token.
 const (
 	ActionChannelCreated = "channel.created"
 	ActionChannelUpdated = "channel.updated"
@@ -66,6 +68,11 @@ type sender interface {
 // webhookSender sends one rendered body to a webhook; *WebhookNotifier implements it.
 type webhookSender interface {
 	Send(ctx context.Context, webhookURL, contentType, body string) error
+}
+
+// telegramSender sends one message to a Telegram chat; *TelegramNotifier implements it.
+type telegramSender interface {
+	Send(ctx context.Context, token, chatID, text string) error
 }
 
 // Actor is who changes channels; it scopes every operation to one tenant, and Access to the
@@ -107,7 +114,7 @@ func (a Actor) canUse(project *uuid.UUID) error {
 	return a.canManage(project)
 }
 
-// Channel is what the api may show about a channel: never the webhook URL.
+// Channel is what the api may show about a channel: never the webhook URL or the bot token.
 type Channel struct {
 	ID              uuid.UUID
 	Name            string
@@ -119,6 +126,8 @@ type Channel struct {
 	// template is not secret.
 	ContentType  *string
 	BodyTemplate *string
+	// ChatID is set on Telegram channels whose settings are visible.
+	ChatID *string
 	// ProjectID is the channel's project; nil for an organization-wide channel.
 	ProjectID *uuid.UUID
 	// ConfigHidden is true when the settings were withheld by ForViewer.
@@ -142,6 +151,9 @@ type CreateInput struct {
 	Type       string
 	Name       string
 	WebhookURL string
+	// BotToken and ChatID are for Telegram channels, which have no WebhookURL.
+	BotToken *string
+	ChatID   *string
 	// ContentType and BodyTemplate are for webhook channels; the defaults are json and its
 	// template.
 	ContentType     *string
@@ -159,6 +171,8 @@ type UpdateInput struct {
 	OrganizationWide bool
 	Name             *string
 	WebhookURL       *string
+	BotToken         *string
+	ChatID           *string
 	ContentType      *string
 	BodyTemplate     *string
 	Events           *[]string
@@ -169,16 +183,19 @@ type UpdateInput struct {
 
 // Target is a channel resolved for delivery.
 type Target struct {
-	// Type is the channel type (TypeSlack), for metrics.
+	// Type is the channel type.
 	Type       string
 	Status     string
 	WebhookURL string
 	Mention    []string
+	// BotToken and ChatID are set for Telegram channels, instead of WebhookURL.
+	BotToken string
+	ChatID   string
 	// ContentType, BodyTemplate and Hook are set for webhook channels.
 	ContentType  string
 	BodyTemplate string
 	Hook         WebhookContext
-	// Deleted channels have no webhook; their deliveries fail.
+	// Deleted channels have no secret; their deliveries fail.
 	Deleted bool
 }
 
@@ -188,6 +205,7 @@ type Service struct {
 	keys      *crypto.Keyring
 	sender    sender
 	webhook   webhookSender
+	telegram  telegramSender
 	publicURL string
 }
 
@@ -200,6 +218,12 @@ func NewService(pool *db.Pool, keys *crypto.Keyring, s sender, publicURL string)
 // WithWebhook sets the sender of test messages to webhook channels and returns s.
 func (s *Service) WithWebhook(w webhookSender) *Service {
 	s.webhook = w
+	return s
+}
+
+// WithTelegram sets the sender of test messages to Telegram channels and returns s.
+func (s *Service) WithTelegram(t telegramSender) *Service {
+	s.telegram = t
 	return s
 }
 
@@ -218,7 +242,7 @@ func (c Channel) ForViewer(a authz.Actor) Channel {
 	}
 	c.ConfigHidden = true
 	c.Events, c.Mention, c.ReminderMinutes, c.AllowRestricted = []string{}, []string{}, 0, false
-	c.ContentType, c.BodyTemplate = nil, nil
+	c.ContentType, c.BodyTemplate, c.ChatID = nil, nil, nil
 	return c
 }
 
@@ -280,7 +304,7 @@ func get(ctx context.Context, q *notifydb.Queries, tenantID, id uuid.UUID) (Chan
 func toChannel(r notifydb.ListChannelsRow) Channel {
 	c := Channel{ID: r.ID, Name: r.Name, Type: r.Type, Events: r.Events, Mention: r.Mention,
 		ReminderMinutes: int(r.ReminderMinutes), Status: r.Status, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ProjectID: r.ProjectID,
-		ContentType: r.ContentType, BodyTemplate: r.BodyTemplate, AllowRestricted: r.AllowRestricted}
+		ContentType: r.ContentType, BodyTemplate: r.BodyTemplate, AllowRestricted: r.AllowRestricted, ChatID: r.TelegramChatID}
 	if c.Events == nil {
 		c.Events = []string{}
 	}
@@ -344,10 +368,34 @@ func checkTarget(verr *validation.Error, channelType, raw string) string {
 	return raw
 }
 
+// checkTelegramFields validates the bot token and the chat id of a channel of channelType; a nil
+// value was not sent.
+func checkTelegramFields(verr *validation.Error, channelType string, token, chatID *string) {
+	for _, f := range []struct {
+		field    string
+		value    *string
+		validate func(string) string
+	}{{"botToken", token, ValidateBotToken}, {"chatId", chatID, ValidateChatID}} {
+		if f.value == nil {
+			continue
+		}
+		msg := "is only for Telegram channels"
+		if channelType == TypeTelegram {
+			msg = f.validate(*f.value)
+		}
+		if msg != "" {
+			verr.Add(f.field, msg)
+		}
+	}
+}
+
 // checkWebhookFields validates the content type, template and mention of a channel of
 // channelType. contentType and tpl are the values after the change; changed says whether the
 // request touched either of them or the mention.
 func checkWebhookFields(verr *validation.Error, channelType string, contentType, tpl *string, mention []string) {
+	if channelType != TypeSlack && len(mention) > 0 {
+		verr.Add("mention", "is only for Slack channels")
+	}
 	if channelType != TypeWebhook {
 		if contentType != nil {
 			verr.Add("contentType", "is only for webhook channels")
@@ -356,9 +404,6 @@ func checkWebhookFields(verr *validation.Error, channelType string, contentType,
 			verr.Add("bodyTemplate", "is only for webhook channels")
 		}
 		return
-	}
-	if len(mention) > 0 {
-		verr.Add("mention", "is only for Slack channels")
 	}
 	if contentType == nil || tpl == nil {
 		return
@@ -373,7 +418,7 @@ func checkWebhookFields(verr *validation.Error, channelType string, contentType,
 }
 
 // Create validates in, checks the tenant's channel quota (a *plans.LimitError when it is used
-// up) and stores the channel with its webhook URL encrypted under the active key.
+// up) and stores the channel with its secret (webhook URL or bot token) encrypted under the active key.
 func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel, error) {
 	f := channelFields{events: DefaultEvents, mention: []string{}}
 	var verr validation.Error
@@ -381,11 +426,26 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel,
 		in.Type = TypeSlack
 	}
 	if !slices.Contains(ChannelTypes, in.Type) {
-		verr.Add("type", `must be "slack_webhook" or "webhook"`)
+		verr.Add("type", `must be "slack_webhook", "webhook" or "telegram"`)
 		return Channel{}, &verr
 	}
 	f.apply(&verr, &in.Name, in.Events, in.Mention, in.ReminderMinutes)
-	target := checkTarget(&verr, in.Type, in.WebhookURL)
+	var secret string
+	if in.Type == TypeTelegram {
+		if in.WebhookURL != "" {
+			verr.Add("webhookUrl", "is not for Telegram channels")
+		}
+		if in.BotToken == nil {
+			in.BotToken = &secret // required
+		}
+		if in.ChatID == nil {
+			in.ChatID = new(string) // required
+		}
+		secret = *in.BotToken
+	} else {
+		secret = checkTarget(&verr, in.Type, in.WebhookURL)
+	}
+	checkTelegramFields(&verr, in.Type, in.BotToken, in.ChatID)
 	contentType, tpl := in.ContentType, in.BodyTemplate
 	if in.Type == TypeWebhook {
 		if contentType == nil {
@@ -403,7 +463,7 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel,
 		return Channel{}, err
 	}
 	id := uuidv7.New()
-	sealed, err := s.keys.Encrypt([]byte(target), channelAAD(id))
+	sealed, err := s.keys.Encrypt([]byte(secret), channelAAD(id))
 	if err != nil {
 		return Channel{}, fmt.Errorf("notify: encrypt: %w", err)
 	}
@@ -424,7 +484,7 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel,
 		}
 		if err := q.InsertChannel(ctx, notifydb.InsertChannelParams{
 			ID: id, TenantID: a.TenantID, Type: in.Type, Name: f.name, ConfigEncrypted: sealed, ProjectID: project,
-			ContentType: contentType, BodyTemplate: tpl,
+			ContentType: contentType, BodyTemplate: tpl, TelegramChatID: in.ChatID,
 			Events: f.events, Mention: f.mention, ReminderMinutes: int32(f.reminder), //nolint:gosec // validated 0..1440
 			AllowRestricted: in.AllowRestricted != nil && *in.AllowRestricted,
 		}); err != nil {
@@ -442,8 +502,9 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel,
 	return out, nil
 }
 
-// Update changes the given fields. A new webhook URL replaces the stored one and makes a failed
-// channel active again; the id stays, so queued deliveries go to the new URL.
+// Update changes the given fields. A new webhook URL or bot token replaces the stored one and makes a
+// failed channel active again, as does a chat id (even the same one: the chat may have been repaired
+// in Telegram); the id stays, so queued deliveries go to the new target.
 func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateInput) (Channel, error) {
 	var verr validation.Error
 	var upd channelFields
@@ -467,7 +528,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		if len(changed) > 0 {
 			if err := q.UpdateChannel(ctx, notifydb.UpdateChannelParams{
 				TenantID: a.TenantID, ID: id, Name: edit.fields.name, Events: edit.fields.events, Mention: edit.fields.mention,
-				ContentType: edit.contentType, BodyTemplate: edit.tpl, AllowRestricted: edit.allowRestricted,
+				ContentType: edit.contentType, BodyTemplate: edit.tpl, TelegramChatID: edit.chatID, Reactivate: in.ChatID != nil, AllowRestricted: edit.allowRestricted,
 				ReminderMinutes: int32(edit.fields.reminder), //nolint:gosec // validated 0..1440
 			}); err != nil {
 				return fmt.Errorf("notify: update channel: %w", err)
@@ -483,15 +544,19 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 				changed = append(changed, "projectId")
 			}
 		}
-		if in.WebhookURL != nil {
+		if in.WebhookURL != nil || in.BotToken != nil {
 			sealed, err := s.keys.Encrypt([]byte(edit.target), channelAAD(id))
 			if err != nil {
 				return fmt.Errorf("notify: encrypt: %w", err)
 			}
 			if err := q.ReplaceChannelConfig(ctx, notifydb.ReplaceChannelConfigParams{TenantID: a.TenantID, ID: id, ConfigEncrypted: sealed}); err != nil {
-				return fmt.Errorf("notify: replace webhook: %w", err)
+				return fmt.Errorf("notify: replace channel secret: %w", err)
 			}
-			changed = append(changed, "webhookUrl")
+			field := "webhookUrl"
+			if in.BotToken != nil {
+				field = "botToken"
+			}
+			changed = append(changed, field)
 			meta["keyId"] = s.keys.ActiveKeyID()
 		}
 		if len(changed) > 0 {
@@ -532,12 +597,13 @@ func lockForUpdate(ctx context.Context, q *notifydb.Queries, a Actor, id uuid.UU
 }
 
 // channelEdit is an update resolved against the stored channel: the settings after the change, the
-// webhook URL to store (when one was sent) and the names of the settings that differ.
+// webhook URL or bot token to store (when one was sent) and the names of the settings that differ.
 type channelEdit struct {
 	fields      channelFields
 	contentType *string
 	tpl         *string
 	target      string
+	chatID      *string
 	changed     []string
 	// allowRestricted is the flag after the change.
 	allowRestricted bool
@@ -548,8 +614,20 @@ type channelEdit struct {
 func planChannelUpdate(cur Channel, in UpdateInput, upd channelFields) (channelEdit, error) {
 	var tv validation.Error
 	var target string
-	if in.WebhookURL != nil {
+	switch {
+	case in.WebhookURL == nil:
+	case cur.Type == TypeTelegram:
+		tv.Add("webhookUrl", "is not for Telegram channels")
+	default:
 		target = checkTarget(&tv, cur.Type, *in.WebhookURL)
+	}
+	checkTelegramFields(&tv, cur.Type, in.BotToken, in.ChatID)
+	if in.BotToken != nil {
+		target = *in.BotToken
+	}
+	chatID := cur.ChatID
+	if in.ChatID != nil {
+		chatID = in.ChatID
 	}
 	contentType, tpl := cur.ContentType, cur.BodyTemplate
 	touched := in.ContentType != nil || in.BodyTemplate != nil
@@ -602,12 +680,15 @@ func planChannelUpdate(cur Channel, in UpdateInput, upd channelFields) (channelE
 	if touched && (!equalPtr(contentType, cur.ContentType) || !equalPtr(tpl, cur.BodyTemplate)) {
 		changed = append(changed, "template")
 	}
+	if in.ChatID != nil && (!equalPtr(chatID, cur.ChatID) || cur.Status == StatusFailed) {
+		changed = append(changed, "chatId")
+	}
 	allow := cur.AllowRestricted
 	if in.AllowRestricted != nil && *in.AllowRestricted != allow {
 		allow = *in.AllowRestricted
 		changed = append(changed, "allowRestricted")
 	}
-	return channelEdit{fields: f, contentType: contentType, tpl: tpl, target: target, changed: changed, allowRestricted: allow}, nil
+	return channelEdit{fields: f, contentType: contentType, tpl: tpl, target: target, chatID: chatID, changed: changed, allowRestricted: allow}, nil
 }
 
 // moveChannel moves the channel to the project (or to the whole organization) the request names,
@@ -637,7 +718,7 @@ func moveChannel(ctx context.Context, tx pgx.Tx, q *notifydb.Queries, a Actor, i
 	return true, nil
 }
 
-// Delete soft-deletes a channel: its webhook URL is wiped, monitors that selected it lose it
+// Delete soft-deletes a channel: its webhook URL or bot token is wiped, monitors that selected it lose it
 // from their selection, and its pending deliveries are failed with last_error channel_deleted.
 // Deliveries already in progress fail in jobs when they find the channel deleted.
 func (s *Service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
@@ -676,13 +757,12 @@ func lock(ctx context.Context, q *notifydb.Queries, tenantID, id uuid.UUID) (not
 	return row, nil
 }
 
-// Test sends a test message to a channel's webhook. It returns ErrChannelNotFound for an unknown
-// channel and a *SendError when Slack does not accept the message; a revoked webhook (404/410)
+// Test sends a test message to a channel. It returns ErrChannelNotFound for an unknown channel and a
+// *SendError when the message is not accepted; a permanent failure (a revoked webhook or bot token)
 // marks the channel failed, like a failed delivery.
 func (s *Service) Test(ctx context.Context, a Actor, id uuid.UUID) error {
 	var target Target
 	var body string
-	isWebhook := false
 	err := db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
 		ch, err := lock(ctx, notifydb.New(tx), a.TenantID, id)
 		if err != nil {
@@ -691,11 +771,11 @@ func (s *Service) Test(ctx context.Context, a Actor, id uuid.UUID) error {
 		if err := a.canManage(ch.ProjectID); err != nil {
 			return err
 		}
-		target, err = s.open(id, ch.Status, ch.ConfigEncrypted)
+		target, err = s.open(id, ch.Type, ch.Status, ch.ConfigEncrypted, ch.TelegramChatID)
 		if err != nil {
 			return err
 		}
-		if isWebhook = ch.Type == TypeWebhook; isWebhook {
+		if ch.Type == TypeWebhook {
 			if ch.ContentType == nil || ch.BodyTemplate == nil {
 				return ErrBadTemplate
 			}
@@ -711,12 +791,18 @@ func (s *Service) Test(ctx context.Context, a Actor, id uuid.UUID) error {
 	}
 
 	var sendErr error
-	if isWebhook {
+	switch target.Type {
+	case TypeWebhook:
 		if s.webhook == nil {
 			return errors.New("notify: no webhook sender configured")
 		}
 		sendErr = s.webhook.Send(ctx, target.WebhookURL, target.ContentType, body)
-	} else {
+	case TypeTelegram:
+		if s.telegram == nil {
+			return errors.New("notify: no Telegram sender configured")
+		}
+		sendErr = s.telegram.Send(ctx, target.BotToken, target.ChatID, telegramMarkup.test(s.publicURL))
+	default:
 		sendErr = s.sender.Send(ctx, target.WebhookURL, TestMessage(s.publicURL))
 	}
 	result := "ok"
@@ -766,7 +852,7 @@ func (s *Service) DeliveryTarget(ctx context.Context, tx pgx.Tx, tenantID, chann
 	if ch.Deleted {
 		return Target{Type: ch.Type, Status: ch.Status, Deleted: true}, nil
 	}
-	t, err := s.open(channelID, ch.Status, ch.ConfigEncrypted)
+	t, err := s.open(channelID, ch.Type, ch.Status, ch.ConfigEncrypted, ch.TelegramChatID)
 	t.Type, t.Mention = ch.Type, ch.Mention
 	if err != nil || ch.Type != TypeWebhook {
 		return t, err
@@ -826,16 +912,25 @@ func (s *Service) PreviewTemplate(contentType, tpl string) (string, error) {
 	return RenderTemplate(contentType, tpl, SampleData(s.publicURL))
 }
 
-func (s *Service) open(id uuid.UUID, status string, sealed []byte) (Target, error) {
+func (s *Service) open(id uuid.UUID, channelType, status string, sealed []byte, chatID *string) (Target, error) {
 	plain, err := s.keys.Decrypt(sealed, channelAAD(id))
 	if err != nil {
 		return Target{}, ErrUndecryptable
 	}
-	return Target{Status: status, WebhookURL: string(plain)}, nil
+	t := Target{Type: channelType, Status: status}
+	if channelType != TypeTelegram {
+		t.WebhookURL = string(plain)
+		return t, nil
+	}
+	t.BotToken = string(plain)
+	if chatID != nil {
+		t.ChatID = *chatID
+	}
+	return t, nil
 }
 
 // MarkFailed flags an active channel as failed after a permanent delivery failure; the api
-// shows the status and a new webhook URL makes it active again. tx must be a tenant transaction
+// shows the status and a new webhook URL, bot token or chat id makes it active again. tx must be a tenant transaction
 // of tenantID. It reports whether the status changed.
 func (s *Service) MarkFailed(ctx context.Context, tx pgx.Tx, tenantID, channelID uuid.UUID) (bool, error) {
 	n, err := notifydb.New(tx).MarkChannelFailed(ctx, notifydb.MarkChannelFailedParams{TenantID: tenantID, ID: channelID})

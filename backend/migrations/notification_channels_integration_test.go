@@ -73,6 +73,25 @@ func TestIntegrationNotificationChannels(t *testing.T) {
 		if _, err := admin.Exec(ctx, `INSERT INTO notification_channels (id, tenant_id, type) VALUES (gen_random_uuid(), '`+tenantA+`', 'slack_webhook')`); err == nil {
 			t.Fatal("live channel without config accepted")
 		}
+		// The columns of a type: Telegram has a chat and nothing of the others, the others have no chat.
+		for vals, ok := range map[string]bool{
+			`'telegram', '-1001234567890', NULL, NULL, '{}'`: true,
+			`'telegram', '@ops_alerts', NULL, NULL, '{}'`:    true,
+			`'telegram', NULL, NULL, NULL, '{}'`:             false,
+			`'telegram', 'ops', NULL, NULL, '{}'`:            false,
+			`'telegram', '42', 'text', 'x', '{}'`:            false,
+			`'telegram', '42', NULL, NULL, '{@here}'`:        false,
+			`'slack_webhook', '42', NULL, NULL, '{}'`:        false,
+			`'webhook', '42', 'text', 'x', '{}'`:             false,
+			`'webhook', NULL, 'text', 'x', '{}'`:             true,
+			`'pager', NULL, NULL, NULL, '{}'`:                false,
+		} {
+			_, err := admin.Exec(ctx, `INSERT INTO notification_channels (id, tenant_id, config_encrypted, type, telegram_chat_id, content_type, body_template, mention)
+				VALUES (gen_random_uuid(), '`+tenantA+`', '\x01', `+vals+`)`)
+			if (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "check constraint") {
+				t.Errorf("%s: err = %v, want ok=%v", vals, err, ok)
+			}
+		}
 		pgtest.MustExec(t, admin, `INSERT INTO notification_channels (id, tenant_id, type, deleted_at) VALUES (gen_random_uuid(), '`+tenantA+`', 'slack_webhook', now())`,
 			`DELETE FROM notification_channels`)
 	})

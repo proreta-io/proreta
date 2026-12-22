@@ -1,5 +1,5 @@
 // Package jobs is cmd/jobs: it delivers the notification outbox (claim_deliveries /
-// finish_delivery) through the Slack notifier, and runs the singleton housekeeping tasks
+// finish_delivery) through the notifier of the channel type, and runs the singleton housekeeping tasks
 // (partitions, rollups, retention, session purge, heartbeat evaluation, incident reminders)
 // under Postgres advisory locks.
 package jobs
@@ -34,6 +34,12 @@ type Notifier interface {
 // with the same rules for failures as Notifier.
 type WebhookNotifier interface {
 	Send(ctx context.Context, webhookURL, contentType, body string) error
+}
+
+// TelegramNotifier is the seam of the channel type telegram; *notify.TelegramNotifier implements it,
+// with the same rules for failures as Notifier.
+type TelegramNotifier interface {
+	Send(ctx context.Context, token, chatID, text string) error
 }
 
 // Defaults of DeliveryConfig.
@@ -72,9 +78,11 @@ type DeliveryDeps struct {
 	Notifier Notifier
 	// Webhook sends to channels of type webhook; deliveries to them fail while it is nil.
 	Webhook WebhookNotifier
-	Metrics *Metrics
-	Log     *slog.Logger
-	Clock   clock.Clock
+	// Telegram sends to channels of type telegram; deliveries to them fail while it is nil.
+	Telegram TelegramNotifier
+	Metrics  *Metrics
+	Log      *slog.Logger
+	Clock    clock.Clock
 	// Sleep waits d or until ctx ends; tests replace it.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -219,7 +227,7 @@ func (r *Deliverer) claim(ctx context.Context, n int) ([]delivery, error) {
 }
 
 // deliver resolves the channel, sends and records the outcome. Nothing it logs or stores
-// contains the webhook URL or a raw transport error.
+// contains the webhook URL, the bot token or a raw transport error.
 func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	ctx, _ = logging.WithFields(ctx)
 	log := r.d.Log.With("delivery_id", dl.ID, "monitor_id", dl.MonitorID, "specula_id", dl.SpeculaID, "incident_id", dl.IncidentID, "kind", dl.Kind)
@@ -311,15 +319,17 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 		r.finish(ctx, log, dl, channelType, outcome{status: statusFailed, errKind: reason})
 		return
 	}
-	var text, body string
-	isWebhook := target.Type == notify.TypeWebhook
-	if isWebhook {
-		if r.d.Webhook == nil {
-			r.finish(ctx, log, dl, channelType, outcome{status: statusFailed, errKind: "channel_unsupported"})
-			return
-		}
-		body, err = target.WebhookBody(dl.Kind, dl.Payload, r.cfg.PublicURL)
-	} else {
+	if target.Type == notify.TypeWebhook && r.d.Webhook == nil || target.Type == notify.TypeTelegram && r.d.Telegram == nil {
+		r.finish(ctx, log, dl, channelType, outcome{status: statusFailed, errKind: "channel_unsupported"})
+		return
+	}
+	var text string
+	switch target.Type {
+	case notify.TypeWebhook:
+		text, err = target.WebhookBody(dl.Kind, dl.Payload, r.cfg.PublicURL)
+	case notify.TypeTelegram:
+		text, err = notify.TelegramMessage(dl.Kind, dl.Payload, r.cfg.PublicURL)
+	default:
 		text, err = notify.Message(dl.Kind, dl.Payload, r.cfg.PublicURL, target.Mention)
 	}
 	if err != nil {
@@ -338,9 +348,12 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	}
 	start := time.Now()
 	var sendErr error
-	if isWebhook {
-		sendErr = r.d.Webhook.Send(ctx, target.WebhookURL, target.ContentType, body)
-	} else {
+	switch target.Type {
+	case notify.TypeWebhook:
+		sendErr = r.d.Webhook.Send(ctx, target.WebhookURL, target.ContentType, text)
+	case notify.TypeTelegram:
+		sendErr = r.d.Telegram.Send(ctx, target.BotToken, target.ChatID, text)
+	default:
 		sendErr = r.d.Notifier.Send(ctx, target.WebhookURL, text)
 	}
 	r.d.Metrics.duration.WithLabelValues(channelType).Observe(time.Since(start).Seconds())
@@ -350,7 +363,7 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	r.finish(ctx, log, dl, channelType, decide(dl.Attempts, sendErr, r.d.Clock.Now()))
 }
 
-// finish records the outcome with finish_delivery and, for a revoked webhook, flags the channel,
+// finish records the outcome with finish_delivery and, for a target that is gone, flags the channel,
 // in one tenant transaction. It runs even if the send context was cancelled meanwhile.
 func (r *Deliverer) finish(ctx context.Context, log *slog.Logger, dl delivery, channelType string, o outcome) {
 	ctx = context.WithoutCancel(ctx)
@@ -370,7 +383,7 @@ func (r *Deliverer) finish(ctx context.Context, log *slog.Logger, dl delivery, c
 		if recorded && o.failChannel {
 			changed, err := r.d.Channels.MarkFailed(ctx, tx, dl.TenantID, dl.ChannelID)
 			if changed {
-				log.WarnContext(ctx, "webhook revoked; channel marked failed", "channel_id", dl.ChannelID)
+				log.WarnContext(ctx, "the channel's target refused for good; channel marked failed", "channel_id", dl.ChannelID, "error_kind", o.errKind)
 			}
 			return err
 		}
