@@ -88,7 +88,7 @@ func (n *TelegramNotifier) sendMessage(ctx context.Context, token, chatID, text 
 	if err != nil {
 		return 0, &SendError{Kind: KindOther, Telegram: true}
 	}
-	status, _, raw, serr := roundTrip(ctx, n.client, "https://"+TelegramHost+"/bot"+token+"/sendMessage", "application/json", body, maxTelegramAnswer)
+	status, header, raw, serr := roundTrip(ctx, n.client, "https://"+TelegramHost+"/bot"+token+"/sendMessage", "application/json", body, maxTelegramAnswer)
 	if serr != nil {
 		serr.Telegram = true
 		return 0, serr
@@ -108,6 +108,9 @@ func (n *TelegramNotifier) sendMessage(ctx context.Context, token, chatID, text 
 			return 0, nil
 		}
 		// Not an answer of the Bot API (a proxy or an outage page): never permanent.
+		if status == http.StatusTooManyRequests {
+			return 0, &SendError{Kind: KindRateLimited, Status: status, Telegram: true, RetryAfter: parseRetryAfter(header.Get("Retry-After"), n.now())}
+		}
 		return 0, &SendError{Kind: KindHTTPStatus, Status: status, Telegram: true}
 	}
 	if success && answer.OK {

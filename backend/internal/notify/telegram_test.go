@@ -79,12 +79,14 @@ func TestTelegramSendErrors(t *testing.T) {
 		{"500", 500, `{"ok":false,"error_code":500}`, KindHTTPStatus, false, 0},
 		{"not ok in a 200", 200, `{"ok":false,"error_code":403,"description":"Forbidden"}`, KindBotBlocked, true, 0},
 		// A page of something in between says nothing about the token or the chat.
+		{"429 page", 429, `<html>slow down</html>`, KindRateLimited, false, 3 * time.Second},
 		{"404 page", 404, `<html>not found</html>`, KindHTTPStatus, false, 0},
 		{"403 page", 403, `<html>forbidden</html>`, KindHTTPStatus, false, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := newRewrite(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "3") // used only when the body is not an answer of the Bot API
 				w.WriteHeader(c.status)
 				_, _ = io.WriteString(w, c.body)
 			}, time.Second)

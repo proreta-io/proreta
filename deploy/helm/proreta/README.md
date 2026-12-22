@@ -250,7 +250,7 @@ Workloads always read `<fullname>-admin` (`login`, `password_hash`), `<fullname>
     (`login`, `password`). Read it and log in: the first sign-in asks for a new password. Then delete
     `<fullname>-admin-initial` (always safe, nothing reads it; its password no longer works). It is never recreated.
   - crypto: one random 32-byte key with id `secrets.crypto.keyId` (default `k1`). It lives only in the cluster;
-    deleting the namespace loses it (it encrypts the Slack webhook URLs and the SMTP password, which can be re-entered, and the queued emails, which are lost with it). Export it first: [docs/install.md](../../../docs/install.md#back-up-the-secrets).
+    deleting the namespace loses it (it encrypts the Slack webhook URLs, the Telegram bot tokens and the SMTP password, which can be re-entered, and the queued emails, which are lost with it). Export it first: [docs/install.md](../../../docs/install.md#back-up-the-secrets).
   - request: one random 32-byte key with id `secrets.request.keyId` (default `r1`) in `<fullname>-request`. The api
     seals the header values and bodies of monitor requests with it and the worker opens them; the worker holds no
     other key. Losing it loses those stored values (they can be entered again).

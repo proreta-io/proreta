@@ -504,7 +504,7 @@
         "crypto": {
           "type": "object",
           "title": "encryption key Secret",
-          "description": "Secret <fullname>-crypto (keys, active_key_id) that encrypts the Slack webhook URLs",
+          "description": "Secret <fullname>-crypto (keys, active_key_id) that encrypts the Slack webhook URLs and the Telegram bot tokens",
           "additionalProperties": false,
           "properties": {
             "source": {

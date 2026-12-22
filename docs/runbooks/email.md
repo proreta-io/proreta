@@ -132,4 +132,4 @@ Other symptoms:
 ## Not covered
 - Bounce and complaint handling (an SMTP server that accepts and bounces later is invisible to Proreta).
 - Per-organization sender addresses and branding, and translations: one sender and English only.
-- Email notifications for monitor alerts: alerts still go to Slack channels only.
+- Email notifications for monitor alerts: alerts go to Slack, Telegram and webhook channels only.

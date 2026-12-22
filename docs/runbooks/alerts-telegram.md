@@ -50,7 +50,7 @@ Telegram deliveries use the same queue and the same retry rules as the other cha
 
 | Answer of Telegram | What Proreta does | `last_error` |
 |---|---|---|
-| `429` | Waits for `retry_after` of the answer, between 1 second and 10 minutes plus up to 25%. No attempt is used up. Telegram limits a bot to about 20 messages per minute in one group | `rate_limited` |
+| `429` | Waits for `retry_after` of the answer, between 1 second and 10 minutes plus up to 25%. Without `retry_after` it waits 30 seconds. No attempt is used up. Telegram limits a bot to about 20 messages per minute in one group | `rate_limited` |
 | `401` or `404` | The token is not valid. The delivery and the channel become `failed` | `bad_token` |
 | `400` "chat not found" | The delivery and the channel become `failed` | `chat_not_found` |
 | `403` | The bot was blocked or removed, or it may not write. The delivery and the channel become `failed` | `bot_blocked` |
@@ -68,5 +68,6 @@ During the rollout of the first version with Telegram channels, a `jobs` process
 | Test fails with "does not know this bot token" | Copy the token from `@BotFather` again. `/revoke` makes the old token invalid |
 | Test fails with "does not find this chat" | Check the chat ID, with its minus sign, and that the bot is in the chat. In a private chat, press **Start** first |
 | Test fails with "may not write to this chat" | Add or unblock the bot. In a channel it must be an administrator that may post messages |
+| Test fails with "refused the message (error 400)" | The bot is in the chat, but it may not post there. Allow the members of the group to send messages, or make the bot an administrator. The channel stays `active`, because Telegram also uses this code for other errors |
 | Test fails with "could not be reached" | The process cannot connect to `api.telegram.org`. The kind in brackets says why, for example `dns` or `connect` |
 | Alerts arrive late in a busy group | Telegram rate-limits the bot (`rate_limited`). Use fewer events or a longer reminder interval |

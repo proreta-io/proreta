@@ -118,6 +118,10 @@ func TestIntegrationTelegramChannelAPI(t *testing.T) {
 	if r := do(http.MethodPost, path+"/test", ""); r.code != http.StatusTooManyRequests || r.header.Get("Retry-After") != "9" {
 		t.Fatalf("429: %d %q %s", r.code, r.header.Get("Retry-After"), r.raw)
 	}
+	stub.status, stub.body = 400, `{"ok":false,"error_code":400,"description":"Bad Request: not enough rights to send text messages to the chat"}`
+	if r := do(http.MethodPost, path+"/test", ""); r.code != http.StatusBadGateway || !strings.Contains(r.raw, "may post in this chat") || status() != "active" {
+		t.Fatalf("400: %d %s", r.code, r.raw)
+	}
 	stub.status = 0
 	if r := do(http.MethodPost, path+"/test", ""); r.code != http.StatusBadGateway || !strings.Contains(r.raw, "Telegram") || status() != "active" {
 		t.Fatalf("transport error: %d %s", r.code, r.raw)
@@ -136,6 +140,13 @@ func TestIntegrationTelegramChannelAPI(t *testing.T) {
 	do(http.MethodPost, path+"/test", "")
 	if n := len(stub.paths); stub.paths[n-1] != "/bot"+token2+"/sendMessage" {
 		t.Fatal("the new token was not used")
+	}
+	if r := do(http.MethodPatch, path, `{"botToken":"`+token+`","chatId":"77"}`); r.code != 200 || r.body["chatId"] != "77" {
+		t.Fatalf("token and chat together: %d %s", r.code, r.raw)
+	}
+	do(http.MethodPost, path+"/test", "")
+	if n := len(stub.paths); stub.paths[n-1] != "/bot"+token+"/sendMessage" || !strings.Contains(stub.bodies[n-1], `"77"`) {
+		t.Fatal("the new token and chat were not used together")
 	}
 	do(http.MethodGet, channels, "")
 

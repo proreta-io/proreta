@@ -439,6 +439,9 @@ func telegramFailureDetail(e *notify.SendError) string {
 	case notify.KindBotBlocked:
 		return "The bot may not write to this chat; add or unblock it in Telegram, then save the chat id again."
 	case notify.KindHTTPStatus:
+		if e.Status == http.StatusBadRequest {
+			return "Telegram refused the message (error 400); check that the bot may post in this chat."
+		}
 		return fmt.Sprintf("Telegram answered with error %d.", e.Status)
 	case notify.KindTimeout:
 		return "Telegram did not answer in time."

@@ -118,7 +118,8 @@ database:
 #                   never overwrites it. The admin password is generated and readable ONCE from the
 #                   Secret `<fullname>-admin-initial` (delete it after the first login). A generated
 #                   key exists only in the cluster: losing the namespace loses it (it only encrypts the
-#                   Slack webhook URLs, which can be re-entered, and the queued emails).
+#                   Slack webhook URLs and Telegram bot tokens, which can be re-entered, and the
+#                   queued emails).
 #   externalSecret  an ExternalSecret reads it from the secret store (`remoteKey`, wave -2).
 secrets:
   admin:
