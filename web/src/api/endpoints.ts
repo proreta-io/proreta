@@ -174,10 +174,11 @@ export async function register(
 
 /**
  * Changes the signed-in user's password. The server ends every session and answers with a new one
- * in the same organization (new cookie, new CSRF token).
+ * in the same organization (new cookie, new CSRF token). `currentPassword` is undefined
+ * when the session does not need it (`currentPasswordRequired`).
  */
 export async function changePassword(
-  currentPassword: string,
+  currentPassword: string | undefined,
   newPassword: string,
 ): Promise<SessionInfo> {
   const session = await unwrap(

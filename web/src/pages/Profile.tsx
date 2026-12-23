@@ -58,6 +58,10 @@ export default function Profile() {
       ? (param as OAuthProvider)
       : undefined;
   const passwordUsable = identities.data?.passwordSet && identities.data.passwordLoginEnabled;
+  // Only a provider account with the address of this account replaces the current password.
+  const matchingProvider = identities.data?.items.find(
+    (i) => i.email.toLowerCase() === auth.session?.user.login.toLowerCase(),
+  );
   return (
     <section className="flex max-w-[960px] flex-col gap-6">
       <h1 className="pt-6 text-headline leading-[1.1] font-semibold tracking-[-0.02em] sm:pt-10 sm:text-display">
@@ -99,6 +103,10 @@ export default function Profile() {
           </h2>
           <p className="max-w-[60ch] text-muted-foreground">
             Your other devices are signed out when the password changes.
+            {auth.session?.currentPasswordRequired === false
+              ? " You have just signed in with a provider, so you do not need the current password for the first 10 minutes."
+              : matchingProvider &&
+                ` If you do not know the current password, sign out, sign in with ${PROVIDER_NAMES[matchingProvider.provider]} and set a new one within 10 minutes.`}
           </p>
           <ChangePasswordForm />
         </section>

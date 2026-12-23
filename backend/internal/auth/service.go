@@ -454,6 +454,9 @@ type SessionInfo struct {
 	// LinkedBySignIn is set by Me only: the sign-in that opened the session linked a provider to an
 	// existing account with a password.
 	LinkedBySignIn bool
+	// CurrentPasswordOptional is set by Me only: ChangePassword accepts this session without the
+	// current password for now.
+	CurrentPasswordOptional bool
 }
 
 // LoginResult is a successful login. Token goes into the cookie and is never stored.
@@ -752,6 +755,7 @@ type session struct {
 	id        uuid.UUID
 	token     string
 	csrf      string
+	createdAt time.Time
 	expiresAt time.Time
 }
 
@@ -785,7 +789,7 @@ func (s *Service) insertSession(ctx context.Context, q *authdb.Queries, tenantID
 	if err := q.TouchMembership(ctx, authdb.TouchMembershipParams{UsedAt: &now, TenantID: tenantID, UserID: userID}); err != nil {
 		return session{}, fmt.Errorf("touch membership: %w", err)
 	}
-	return session{id: params.ID, token: token, csrf: csrf, expiresAt: params.ExpiresAt}, nil
+	return session{id: params.ID, token: token, csrf: csrf, createdAt: now, expiresAt: params.ExpiresAt}, nil
 }
 
 func (s *Service) auditFailure(ctx context.Context, tenantID uuid.UUID, actor *uuid.UUID, ip netip.Addr, reason string) error {
@@ -892,9 +896,13 @@ func (s *Service) Me(ctx context.Context, p Principal) (SessionInfo, error) {
 		if err != nil {
 			return fmt.Errorf("get link notice: %w", err)
 		}
+		fresh, err := s.freshFromProvider(ctx, q, p)
+		if err != nil {
+			return err
+		}
 		info = SessionInfo{
 			User:   User{ID: u.ID, Login: u.Email, DisplayName: u.DisplayName, IsPlatformAdmin: u.IsPlatformAdmin, IsSystemAdmin: u.IsSystemAdmin, MustChangePassword: u.PasswordMustChange, EmailVerified: u.EmailVerifiedAt != nil},
-			Tenant: t, Role: role, CSRFToken: p.CSRFToken, ExpiresAt: p.ExpiresAt, LinkedBySignIn: linked,
+			Tenant: t, Role: role, CSRFToken: p.CSRFToken, ExpiresAt: p.ExpiresAt, LinkedBySignIn: linked, CurrentPasswordOptional: fresh,
 		}
 		return nil
 	})

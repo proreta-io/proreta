@@ -470,6 +470,7 @@ function sessionInfo(): S["SessionInfo"] {
     role: roleIn(o.id, u.id),
     emailInvitations: false,
     linkedBySignIn: false,
+    currentPasswordRequired: true,
     csrfToken: "mock-csrf",
     expiresAt: day(-7),
     features: ["incident_management"],

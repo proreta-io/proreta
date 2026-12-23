@@ -38,6 +38,19 @@ SELECT EXISTS (
       AND NOT EXISTS (SELECT 1 FROM auth_identities AS o WHERE o.user_id = i.user_id AND o.created_at < i.created_at)
 );
 
+-- name: SessionFreshFromProvider :one
+-- Whether the session was opened by a provider sign-in after @not_before, with a provider account that
+-- has the address of the user. That sign-in writes one time to both rows (oauthSession), so the equality
+-- names the session itself: not one that replaced it, and not one of a user who linked a provider later.
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions AS s
+    JOIN users AS u ON u.id = s.user_id
+    JOIN auth_identities AS i ON i.user_id = s.user_id
+    WHERE s.id = @session_id AND NOT s.opened_with_password AND s.created_at > @not_before
+      AND i.last_login_at = s.created_at AND i.email = u.email
+);
+
 -- name: DeleteIdentity :execrows
 DELETE FROM auth_identities
 WHERE user_id = @user_id AND provider = @provider;
