@@ -365,6 +365,9 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
       tlsExpiresAt: day(-40 + i * 9),
       lastResponseMs: paused ? null : 80 + i * 37,
     },
+    ...(name === "Grafana" && {
+      location: { type: "specula", speculaId: "office-network", speculaName: "Office network" },
+    }),
   }),
 );
 
@@ -951,6 +954,19 @@ const routes: Route[] = [
       }),
   ],
   ["GET", "/api/v1/monitors/:id/checks", () => ok({ items: [] })],
+  [
+    "GET",
+    "/api/v1/monitors/:id/gaps",
+    () =>
+      ok({
+        items: [
+          { from: ago(42), to: ago(38), skippedSlots: 5, reason: "busy" },
+          { from: ago(200), to: ago(200), skippedSlots: 1, reason: "unknown" },
+          { from: ago(700), to: ago(580), skippedSlots: 121, reason: "scheduleExpired" },
+          { from: ago(1300), to: ago(1298), skippedSlots: 3, reason: "late" },
+        ],
+      }),
+  ],
   [
     "GET",
     "/api/v1/monitors/:id/stats",

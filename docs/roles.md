@@ -203,6 +203,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `GetMonitor` | `GET /api/v1/monitors/{monitorId}` | `monitor.read` |
 | `UpdateMonitor` | `PATCH /api/v1/monitors/{monitorId}` | `monitor.update` |
 | `ListMonitorChecks` | `GET /api/v1/monitors/{monitorId}/checks` | `monitor.read` |
+| `ListMonitorGaps` | `GET /api/v1/monitors/{monitorId}/gaps` | `monitor.read` |
 | `RegenerateHeartbeatToken` | `POST /api/v1/monitors/{monitorId}/heartbeat-token` | `heartbeat.manage` |
 | `ListMonitorIncidents` | `GET /api/v1/monitors/{monitorId}/incidents` | `incident.read` |
 | `PauseMonitor` | `POST /api/v1/monitors/{monitorId}/pause` | `monitor.update` |

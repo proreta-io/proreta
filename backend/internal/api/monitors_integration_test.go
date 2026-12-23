@@ -478,13 +478,13 @@ func TestIntegrationMonitorReadEndpoints(t *testing.T) {
 	if inc := c.do(http.MethodGet, "/api/v1/monitors/"+id+"/incidents", "", cookie); inc.code != http.StatusOK || !strings.Contains(inc.raw, `"items":[]`) {
 		t.Fatalf("incidents: %d %s", inc.code, inc.raw)
 	}
-	for _, q := range []string{"/stats?range=1y", "/checks?limit=0", "/checks?limit=201"} {
+	for _, q := range []string{"/stats?range=1y", "/gaps?range=30d", "/checks?limit=0", "/checks?limit=201"} {
 		if r := c.do(http.MethodGet, "/api/v1/monitors/"+id+q, "", cookie); r.code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", q, r.code, r.raw)
 		}
 	}
 	other, _ := otherTenantSession(t, env)
-	for _, p := range []string{"", "/stats", "/checks", "/incidents"} {
+	for _, p := range []string{"", "/stats", "/checks", "/gaps", "/incidents"} {
 		if r := c.do(http.MethodGet, "/api/v1/monitors/"+id+p, "", other); r.code != http.StatusNotFound {
 			t.Errorf("other tenant %s: %d %s", p, r.code, r.raw)
 		}

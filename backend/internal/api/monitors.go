@@ -228,6 +228,33 @@ func (s *server) GetMonitorStats(ctx context.Context, req gen.GetMonitorStatsReq
 	return gen.GetMonitorStats200JSONResponse{Range: rng, AvgMs: st.AvgMs, P95Ms: st.P95Ms, Series: series}, nil
 }
 
+func (s *server) ListMonitorGaps(ctx context.Context, req gen.ListMonitorGapsRequestObject) (gen.ListMonitorGapsResponseObject, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rng := queries.Range24h
+	if req.Params.Range != nil {
+		rng = string(*req.Params.Range)
+	}
+	if !queries.ValidGapsRange(rng) {
+		return nil, &badRequestError{detail: "range must be 24h or 7d"}
+	}
+	sc, err := s.scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.queries.Gaps(ctx, p.TenantID, sc, req.MonitorId, rng)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]gen.MonitorGap, len(list))
+	for i, g := range list {
+		items[i] = gen.MonitorGap{From: g.From, To: g.To, SkippedSlots: g.Skipped, Reason: gen.MonitorGapReason(g.Reason)}
+	}
+	return gen.ListMonitorGaps200JSONResponse{Items: items}, nil
+}
+
 func (s *server) ListMonitorChecks(ctx context.Context, req gen.ListMonitorChecksRequestObject) (gen.ListMonitorChecksResponseObject, error) {
 	p, err := s.principal(ctx)
 	if err != nil {

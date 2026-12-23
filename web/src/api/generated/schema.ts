@@ -834,6 +834,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/monitors/{monitorId}/gaps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Checks a Specula skipped for a monitor
+     * @description The gaps in the history of a monitor that runs at a Specula: runs of checks its schedule
+     *     expected in the range ending now and that have no result, newest first, at most 100. A
+     *     pause ends a gap, an edit of the monitor does not. A monitor that never ran at a Specula
+     *     has none.
+     *
+     *     A gap of the last 24 hours can still fill: a Specula that was offline sends its results up
+     *     to 24 hours late. Checks of the last three minutes are not listed yet, and neither is a gap
+     *     that lies wholly in the first three minutes after the monitor was created, resumed or edited:
+     *     the Specula learns the new schedule in that time. For an older executor that does not run
+     *     from a schedule the numbers are approximate, and a single skipped check is not listed.
+     *
+     *     `reason` is a best effort: the reason the Specula reported most in the UTC hours of the
+     *     gap, for all its monitors together. Proreta counts a loss in the hour it was told about it,
+     *     which after an outage is later than the skipped check. `unknown` means that the Specula
+     *     reported nothing in those hours. The other values are explained in `getSpeculaSlotLosses`.
+     */
+    get: operations["listMonitorGaps"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/monitors/{monitorId}/incidents": {
     parameters: {
       query?: never;
@@ -4819,6 +4856,39 @@ export interface components {
       p95Ms: number | null;
       series: components["schemas"]["LatencyPoint"][];
     };
+    /**
+     * @description A `SlotLossReason`, or `unknown`
+     * @enum {string}
+     */
+    MonitorGapReason:
+      | "busy"
+      | "late"
+      | "scheduleExpired"
+      | "bufferSize"
+      | "bufferAge"
+      | "rejected"
+      | "superseded"
+      | "tooOld"
+      | "unreadable"
+      | "unknown";
+    MonitorGap: {
+      /**
+       * Format: date-time
+       * @description Scheduled time of the first skipped check
+       */
+      from: string;
+      /**
+       * Format: date-time
+       * @description Scheduled time of the last skipped check; equal to `from` when one was skipped
+       */
+      to: string;
+      /** @description How many checks were skipped */
+      skippedSlots: number;
+      reason: components["schemas"]["MonitorGapReason"];
+    };
+    MonitorGapList: {
+      items: components["schemas"]["MonitorGap"][];
+    };
     Check: {
       /** Format: date-time */
       checkedAt: string;
@@ -8207,6 +8277,36 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CheckList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listMonitorGaps: {
+    parameters: {
+      query?: {
+        /** @description Time range ending now, at most 7 days */
+        range?: "24h" | "7d";
+      };
+      header?: never;
+      path: {
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The gaps in the range */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MonitorGapList"];
         };
       };
       400: components["responses"]["BadRequest"];

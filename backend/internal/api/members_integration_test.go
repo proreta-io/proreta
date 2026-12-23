@@ -121,6 +121,7 @@ var roleCalls = map[string]struct {
 	"regenerateHeartbeatToken":   {authz.Member, http.MethodPost, "/api/v1/monitors/{id}/heartbeat-token", ""},
 	"getMonitorStats":            {authz.Viewer, http.MethodGet, "/api/v1/monitors/{id}/stats", ""},
 	"listMonitorChecks":          {authz.Viewer, http.MethodGet, "/api/v1/monitors/{id}/checks", ""},
+	"listMonitorGaps":            {authz.Viewer, http.MethodGet, "/api/v1/monitors/{id}/gaps", ""},
 	"listMonitorIncidents":       {authz.Viewer, http.MethodGet, "/api/v1/monitors/{id}/incidents", ""},
 	"getUsage":                   {authz.Maintainer, http.MethodGet, "/api/v1/usage", ""},
 	"listChannels":               {authz.Viewer, http.MethodGet, "/api/v1/channels", ""},

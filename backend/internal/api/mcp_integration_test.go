@@ -118,10 +118,10 @@ func TestIntegrationMCP(t *testing.T) {
 	}
 	ws, rs := mcpSession(t, c.srv.URL, write), mcpSession(t, c.srv.URL, read)
 	wn, rn := names(ws), names(rs)
-	if len(wn) != 93 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
+	if len(wn) != 94 || !slices.Contains(wn, "createMonitor") || !slices.Contains(wn, "pauseMonitor") {
 		t.Errorf("write tools = %v", wn)
 	}
-	if len(rn) != 34 || slices.Contains(rn, "createMonitor") {
+	if len(rn) != 35 || slices.Contains(rn, "createMonitor") {
 		t.Errorf("read tools = %v", rn)
 	}
 	// Deleting is announced as destructive so a client asks before running it.

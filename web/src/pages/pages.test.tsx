@@ -1220,6 +1220,75 @@ describe("monitor details", () => {
     expect(screen.getByText(/arrive late and fill the gap/)).toBeInTheDocument();
   });
 
+  const atSpecula = () =>
+    json(detail({ location: { type: "specula", speculaId: "s1", speculaName: "Prod" } }));
+  const gap = (from: string, to: string, skippedSlots: number, reason: string) => ({
+    from: `2026-10-20T${from}:00Z`,
+    to: `2026-10-20T${to}:00Z`,
+    skippedSlots,
+    reason,
+  });
+
+  it("lists the checks a Specula skipped, at most 7 days back", async () => {
+    const ranges: (string | null)[] = [];
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/monitors/m1": atSpecula,
+      "GET /api/v1/monitors/m1/gaps": (req) => {
+        ranges.push(new URL(req.url).searchParams.get("range"));
+        return json({
+          items: [
+            gap("11:00", "11:04", 5, "busy"),
+            gap("10:00", "10:00", 1, "unknown"),
+            gap("09:00", "09:01", 2, "late"),
+            gap("08:00", "08:01", 2, "tooOld"),
+          ],
+        });
+      },
+    });
+    renderApp("/monitors/m1");
+    const list = await screen.findByRole("group", { name: "Skipped checks, last 24 hours" });
+    expect(
+      within(list).getByText(/^5 checks skipped between .+ and .+: Still busy$/),
+    ).toBeVisible();
+    expect(within(list).getByText(/^1 check skipped at .+: Reason unknown$/)).toBeVisible();
+    expect(list).toHaveTextContent("what the Specula reported for that hour");
+    expect(list).toHaveTextContent("can still fill");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    await userEvent.click(within(list).getByRole("button", { name: "Show all 4" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+
+    await userEvent.click(screen.getByRole("radio", { name: "30d" }));
+    expect(
+      await screen.findByRole("group", { name: "Skipped checks, last 7 days" }),
+    ).toBeInTheDocument();
+    expect(ranges).toEqual(["24h", "7d"]);
+  });
+
+  it("shows no skipped checks when there are none, and an error when they cannot be loaded", async () => {
+    let fail = false;
+    const fetchMock = mockApi({
+      ...signedIn,
+      "GET /api/v1/monitors/m1": atSpecula,
+      "GET /api/v1/monitors/m1/gaps": () => (fail ? problem(500, "boom") : json({ items: [] })),
+    });
+    renderApp("/monitors/m1");
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([r]) => (r as Request).url.includes("/gaps"))).toBe(true),
+    );
+    expect(screen.queryByText(/Skipped checks/)).not.toBeInTheDocument();
+    fail = true;
+    await userEvent.click(screen.getByRole("radio", { name: "7d" }));
+    expect(await screen.findByText("Cannot load skipped checks")).toBeInTheDocument();
+  });
+
+  it("does not ask for skipped checks of a monitor that runs in the cloud", async () => {
+    const fetchMock = mockApi({ ...signedIn, "GET /api/v1/monitors/m1": () => json(detail()) });
+    renderApp("/monitors/m1");
+    expect(await screen.findByText("Cannot load checks")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([r]) => (r as Request).url.includes("/gaps"))).toBe(false);
+  });
+
   it("keeps the labels of the shown range until the new range arrives", async () => {
     let release: (() => void) | undefined;
     const stats = (range: string) => ({
