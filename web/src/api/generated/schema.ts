@@ -974,7 +974,7 @@ export interface paths {
      *     holds at most three of `@here`, `@channel`, `<!subteam^ID>` (a user group) and `<@UID>` (a
      *     user), case-sensitive, and is used only in `down` and reminder messages.
      *     `reminderMinutes` is 0 (no reminders, the default) or 5 to 1440: while an incident stays
-     *     open, the channel gets a reminder every that many minutes. Business-rule failures are 422
+     *     open and nobody acknowledged it, the channel gets a reminder every that many minutes. Business-rule failures are 422
      *     with `fieldErrors`. Fails with 409 `urn:proreta:problem:plan-limit-reached` (`limit` is
      *     `channels`) when the organization already has as many channels as its plan allows (deleted
      *     channels do not count). The channel belongs to `projectId` (the Default project when
@@ -3278,8 +3278,11 @@ export interface paths {
     put?: never;
     /**
      * Acknowledge an incident
-     * @description Records that a person is on it (`incident.update`), on automatic incidents too. An incident
-     *     that is already acknowledged or resolved is returned unchanged.
+     * @description Records that a person is on it (`incident.update`), on automatic incidents too. It stops the
+     *     reminders of the incident and sends one message that names the person: for an automatic
+     *     incident to the channels that got its alert, for a manual or security incident to the
+     *     channels that subscribe to `incident_updated`. An incident that is already acknowledged or
+     *     resolved is returned unchanged and sends nothing.
      */
     post: operations["acknowledgeIncident"];
     delete?: never;
@@ -4987,7 +4990,7 @@ export interface components {
      * @example -1001234567890
      */
     TelegramChatId: string;
-    /** @description 0 for no reminders, otherwise 5 to 1440 minutes between reminders while an incident stays open (1 to 4 is answered with 422) */
+    /** @description 0 for no reminders, otherwise 5 to 1440 minutes between reminders while an incident stays open and nobody acknowledged it (1 to 4 is answered with 422) */
     ReminderMinutes: number;
     /** @description An API token without its secret. */
     ApiToken: {
@@ -5077,17 +5080,18 @@ export interface components {
     WebhookContentType: "json" | "text";
     /**
      * @description The body of the message a `webhook` channel sends, with placeholders written `{{name}}`.
-     *     Known names: `event` (`opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`,
+     *     Known names: `event` (`opened`, `resolved`, `reminder`, `acknowledged`, `tls_expiring`, `agent_offline`,
      *     `agent_online`, `incident_opened`, `incident_updated`, `incident_resolved`, `test`), `status` (`down`, `up`, `offline` or `online`;
      *     the incident status for the `incident_*` events), `monitor.id`, `monitor.name`, `monitor.url`, `monitor.type`,
      *     `project.name`, `organization.name`, `incident.id`, `incident.startedAt` and
      *     `incident.resolvedAt` (RFC 3339, UTC), `incident.duration` (for example `5m`),
-     *     `specula.id` and `specula.name` (the Specula events only; `monitor.*` is empty for them),
+     *     `specula.id` and `specula.name` (Specula incidents only; `monitor.*` is empty for them),
      *     `error.kind`, `tls.expiresAt`, `tls.daysLeft`, `late` (`true` or `false`: the result was replayed late),
      *     `observedAt` (RFC 3339, UTC: when Proreta received a late result, empty otherwise),
      *     `incident.title`, `incident.severity`, `incident.status`, `incident.url` and `update.body`
      *     (the `incident_*` events: the incident's title, severity, status, its page in the dashboard
-     *     and the text of a public update) and `link`
+     *     and the text of a public update), `incident.acknowledgedBy` (who acknowledged the incident:
+     *     `acknowledged`, and the `incident_updated` that an acknowledge sends) and `link`
      *     (the monitor in the dashboard, the Specula page for the Specula events, the incident for the
      *     `incident_*` events). A
      *     value that does not exist for the event is empty. An unknown name is 422. With `json` the

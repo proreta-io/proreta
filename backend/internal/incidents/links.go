@@ -128,7 +128,7 @@ func (m *Manager) projectLink(ctx context.Context, a Actor, id, project uuid.UUI
 		}
 		if link {
 			// The teams linked later get the same opening message the first channels got.
-			return m.notifyChannels(ctx, q, a, out, notify.EventIncidentOpened, "", &project)
+			return m.notifyChannels(ctx, q, a, out, notify.EventIncidentOpened, "", "", &project)
 		}
 		return nil
 	})
