@@ -36,6 +36,10 @@ monitor_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=
 monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_deliveries kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
+on_call_overrides kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+on_call_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+on_call_rotations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+on_call_schedules kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 org_auth_domains kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 password_resets kind=r owner=proreta_owner rls=false force=false acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 plans kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
@@ -367,6 +371,25 @@ notification_deliveries.13 created_at timestamp with time zone not null default 
 notification_deliveries.14 sent_at timestamp with time zone
 notification_deliveries.15 claim_token uuid
 notification_deliveries.16 specula_id uuid
+on_call_overrides.1 tenant_id uuid not null
+on_call_overrides.2 id uuid not null
+on_call_overrides.3 schedule_id uuid not null
+on_call_overrides.4 user_id uuid not null
+on_call_overrides.5 starts_at timestamp with time zone not null
+on_call_overrides.6 ends_at timestamp with time zone not null
+on_call_overrides.7 created_at timestamp with time zone not null default now()
+on_call_projects.1 tenant_id uuid not null
+on_call_projects.2 project_id uuid not null
+on_call_projects.3 schedule_id uuid not null acl=proreta_api=w/proreta_owner
+on_call_rotations.1 tenant_id uuid not null
+on_call_rotations.2 schedule_id uuid not null
+on_call_rotations.3 starts_at timestamp with time zone not null
+on_call_rotations.4 time_zone text not null
+on_call_rotations.5 shifts jsonb not null
+on_call_schedules.1 tenant_id uuid not null
+on_call_schedules.2 id uuid not null
+on_call_schedules.3 name text not null acl=proreta_api=w/proreta_owner
+on_call_schedules.4 created_at timestamp with time zone not null default now()
 org_auth_domains.1 id uuid not null
 org_auth_domains.2 tenant_id uuid not null
 org_auth_domains.3 domain text not null
@@ -849,6 +872,20 @@ END)
 notification_deliveries notification_deliveries_tenant_id_channel_id_fkey FOREIGN KEY (tenant_id, channel_id) REFERENCES notification_channels(tenant_id, id)
 notification_deliveries notification_deliveries_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
 notification_deliveries notification_deliveries_tenant_id_monitor_id_fkey FOREIGN KEY (tenant_id, monitor_id) REFERENCES monitors(tenant_id, id)
+on_call_overrides on_call_overrides_check CHECK ((starts_at < ends_at))
+on_call_overrides on_call_overrides_pkey PRIMARY KEY (tenant_id, id)
+on_call_overrides on_call_overrides_tenant_id_schedule_id_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE CASCADE
+on_call_overrides on_call_overrides_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+on_call_projects on_call_projects_pkey PRIMARY KEY (tenant_id, project_id)
+on_call_projects on_call_projects_tenant_id_project_id_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id)
+on_call_projects on_call_projects_tenant_id_schedule_id_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE CASCADE
+on_call_rotations on_call_rotations_pkey PRIMARY KEY (tenant_id, schedule_id, starts_at)
+on_call_rotations on_call_rotations_shifts_check CHECK ((jsonb_typeof(shifts) = 'array'::text))
+on_call_rotations on_call_rotations_tenant_id_schedule_id_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE CASCADE
+on_call_rotations on_call_rotations_time_zone_check CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 64)))
+on_call_schedules on_call_schedules_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 80)))
+on_call_schedules on_call_schedules_pkey PRIMARY KEY (tenant_id, id)
+on_call_schedules on_call_schedules_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 org_auth_domains org_auth_domains_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id)
 org_auth_domains org_auth_domains_default_role_check CHECK ((default_role = ANY (ARRAY['maintainer'::text, 'member'::text, 'viewer'::text])))
 org_auth_domains org_auth_domains_domain_check CHECK ((((length(domain) >= 3) AND (length(domain) <= 253)) AND (domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'::text)))
@@ -1107,6 +1144,13 @@ CREATE UNIQUE INDEX notification_deliveries_pkey ON public.notification_deliveri
 CREATE INDEX notification_deliveries_ready_idx ON public.notification_deliveries USING btree (next_attempt_at) WHERE (status = 'pending'::text)
 CREATE INDEX notification_deliveries_specula_open_idx ON public.notification_deliveries USING btree (specula_id, created_at, id) WHERE ((specula_id IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'in_progress'::text])))
 CREATE INDEX notification_deliveries_tenant_created_idx ON public.notification_deliveries USING btree (tenant_id, created_at DESC)
+CREATE UNIQUE INDEX on_call_overrides_pkey ON public.on_call_overrides USING btree (tenant_id, id)
+CREATE INDEX on_call_overrides_schedule_idx ON public.on_call_overrides USING btree (tenant_id, schedule_id, ends_at)
+CREATE UNIQUE INDEX on_call_projects_pkey ON public.on_call_projects USING btree (tenant_id, project_id)
+CREATE INDEX on_call_projects_schedule_idx ON public.on_call_projects USING btree (tenant_id, schedule_id)
+CREATE UNIQUE INDEX on_call_rotations_pkey ON public.on_call_rotations USING btree (tenant_id, schedule_id, starts_at)
+CREATE UNIQUE INDEX on_call_schedules_name_idx ON public.on_call_schedules USING btree (tenant_id, lower(name))
+CREATE UNIQUE INDEX on_call_schedules_pkey ON public.on_call_schedules USING btree (tenant_id, id)
 CREATE UNIQUE INDEX org_auth_domains_domain_key ON public.org_auth_domains USING btree (domain)
 CREATE UNIQUE INDEX org_auth_domains_pkey ON public.org_auth_domains USING btree (id)
 CREATE UNIQUE INDEX org_auth_domains_tenant_id_id_key ON public.org_auth_domains USING btree (tenant_id, id)
@@ -1226,6 +1270,10 @@ notification_deliveries owner_delivery_read cmd=r permissive=true to=proreta_own
 notification_deliveries owner_delivery_update cmd=w permissive=true to=proreta_owner using true check true
 notification_deliveries owner_reminder_insert cmd=a permissive=true to=proreta_owner check true
 notification_deliveries tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+on_call_overrides tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+on_call_projects tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+on_call_rotations tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+on_call_schedules tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 org_auth_domains owner_domain_lookup cmd=r permissive=true to=proreta_owner using true
 org_auth_domains tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 postmortems tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
