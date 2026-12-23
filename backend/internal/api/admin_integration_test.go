@@ -143,8 +143,8 @@ func adminCalls(t *testing.T, tenantID, userID string) []struct{ method, path, b
 				strings.NewReplacer("{tenantId}", tenantID, "{organizationId}", tenantID, "{userId}", userID, "{invitationId}", userID, "{projectId}", userID, "{domainId}", userID, "{speculaId}", userID, "{key}", "capped").Replace(path), body})
 		}
 	}
-	if len(out) != 56 {
-		t.Fatalf("%d admin operations in the spec, want 56", len(out))
+	if len(out) != 57 {
+		t.Fatalf("%d admin operations in the spec, want 57", len(out))
 	}
 	return out
 }

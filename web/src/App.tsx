@@ -26,6 +26,7 @@ import IncidentDetails from "./pages/incidents/IncidentDetails";
 import Incidents from "./pages/incidents/Incidents";
 import FindingDetails from "./pages/incidents/FindingDetails";
 import SecurityFindings from "./pages/incidents/SecurityFindings";
+import AdminAuditLog from "./pages/admin/AdminAuditLog";
 import AdminDomains from "./pages/admin/AdminDomains";
 import AdminEmail from "./pages/admin/AdminEmail";
 import AdminRegistration from "./pages/admin/AdminRegistration";
@@ -100,6 +101,7 @@ export default function App() {
             <Route path="email" element={<AdminEmail />} />
             <Route path="registration" element={<AdminRegistration />} />
             <Route path="retention" element={<AdminRetention />} />
+            <Route path="audit-log" element={<AdminAuditLog />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>

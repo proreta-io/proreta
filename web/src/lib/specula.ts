@@ -1,12 +1,13 @@
 import { ApiError, errorMessage } from "../api/client";
 import type {
   Project,
+  MonitorGap,
   SlotLossReason,
   Specula,
   SpeculaCreate,
   SpeculaStatus,
 } from "../api/endpoints";
-import { formatAgo, formatDuration } from "./format";
+import { formatAgo, formatDateTime, formatDuration } from "./format";
 
 export const SPECULA_NAME_MAX = 80;
 
@@ -184,3 +185,14 @@ export const LOSS_REASONS: Record<SlotLossReason, { label: string; hint: string 
     hint: "Results were dropped because part of the buffer could not be read. Check the executor's state directory.",
   },
 };
+
+/** A gap of a monitor in one line, for example "3 checks skipped between … and …: Still busy". */
+export function gapText(gap: MonitorGap): string {
+  const count = `${gap.skippedSlots.toLocaleString("en-US")} ${gap.skippedSlots === 1 ? "check" : "checks"} skipped`;
+  const when =
+    gap.from === gap.to
+      ? `at ${formatDateTime(gap.from)}`
+      : `between ${formatDateTime(gap.from)} and ${formatDateTime(gap.to)}`;
+  const reason = gap.reason === "unknown" ? "Reason unknown" : LOSS_REASONS[gap.reason].label;
+  return `${count} ${when}: ${reason}`;
+}

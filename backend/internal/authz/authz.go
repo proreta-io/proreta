@@ -411,6 +411,7 @@ var operations = map[string]Permission{
 	"getmonitor":           "monitor.read",
 	"getmonitorstats":      "monitor.read",
 	"listmonitorchecks":    "monitor.read",
+	"listmonitorgaps":      "monitor.read",
 	"listmonitorincidents": "incident.read",
 	"listchannels":         "channel.read",
 	"listspecula":          "specula.read",
@@ -562,6 +563,7 @@ var operations = map[string]Permission{
 
 	// Platform admin panel.
 	"admingetstats":                        PlatformAdmin,
+	"adminlistauditlog":                    PlatformAdmin,
 	"adminlistorganizations":               PlatformAdmin,
 	"admincreateorganization":              PlatformAdmin,
 	"admingetorganization":                 PlatformAdmin,

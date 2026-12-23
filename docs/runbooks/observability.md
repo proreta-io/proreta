@@ -158,7 +158,7 @@ What is deleted, when, and where it is configured. Deletion tasks run in `jobs` 
 | Specula slot loss counts (hourly) | 90 days | `purge_specula_slot_losses` (6 h) | Fixed |
 | Incidents and the audit log | Never purged by a task | | None |
 
-Purge tasks delete in batches of 1000, at most 200 batches per run, and continue at the next run. `audit_log` has no purge and no read API; query it with SQL when you need it.
+Purge tasks delete in batches of 1000, at most 200 batches per run, and continue at the next run. `audit_log` has no purge; a platform admin reads it under **Admin → Audit log** ([admin panel](admin-panel.md#read-the-audit-log)).
 
 ## Logs
 All processes write one JSON object per line to stdout (`log/slog`, level from `PRORETA_LOG_LEVEL`). Every line has `time`, `level`, `msg`, `service` and `version`.

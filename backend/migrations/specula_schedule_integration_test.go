@@ -164,9 +164,9 @@ func TestIntegrationScheduleEpochGrants(t *testing.T) {
 	m := seedMonitor(t, admin, tenantA, "now()", false, false)
 	placeAt(t, admin, tenantA, m, loc)
 
-	worker := env.Conn(t, env.WorkerURL)
-	count := func(tenant string) int {
-		tx, err := worker.Begin(ctx)
+	worker, api := env.Conn(t, env.WorkerURL), env.Conn(t, env.APIURL)
+	count := func(conn *pgx.Conn, tenant string) int {
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,13 +180,13 @@ func TestIntegrationScheduleEpochGrants(t *testing.T) {
 		}
 		return n
 	}
-	if a, b := count(tenantA), count(tenantB); a != 1 || b != 0 {
-		t.Fatalf("worker sees %d epochs of its tenant and %d of the other", a, b)
-	}
 	for _, role := range []struct {
 		name string
 		conn *pgx.Conn
-	}{{"proreta_worker", worker}, {"proreta_api", env.Conn(t, env.APIURL)}} {
+	}{{"proreta_worker", worker}, {"proreta_api", api}} {
+		if a, b := count(role.conn, tenantA), count(role.conn, tenantB); a != 1 || b != 0 {
+			t.Fatalf("%s sees %d epochs of its tenant and %d of the other", role.name, a, b)
+		}
 		for _, stmt := range []string{
 			`DELETE FROM monitor_schedule_epochs`,
 			`UPDATE monitor_schedule_epochs SET active_until = now()`,
@@ -198,9 +198,6 @@ func TestIntegrationScheduleEpochGrants(t *testing.T) {
 				t.Errorf("%s may run %q", role.name, stmt)
 			}
 		}
-	}
-	if _, err := worker.Exec(ctx, `SELECT epoch FROM monitor_schedule_epochs`); err != nil {
-		t.Errorf("the worker cannot read epochs: %v", err)
 	}
 }
 

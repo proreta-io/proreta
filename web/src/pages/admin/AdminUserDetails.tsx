@@ -223,6 +223,12 @@ function UserInfo({ detail }: { detail: AdminUserDetail }) {
       <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[140px_minmax(0,1fr)]">
         <dt className="text-caption text-muted-foreground">User id</dt>
         <dd className="font-mono text-[13px] break-all">{user.id}</dd>
+        <dt className="text-caption text-muted-foreground">Audit log</dt>
+        <dd className="text-[13px]">
+          <Link to={`/admin/audit-log?actorUserId=${user.id}`} className="underline">
+            Actions of this user
+          </Link>
+        </dd>
         {user.mustChangePassword && (
           <>
             <dt className="text-caption text-muted-foreground">Password</dt>

@@ -84,7 +84,7 @@ func concretePath(p string) string {
 // adminOperations are the platform admin operations. Every path under /api/v1/admin/ must be
 // one of them, tagged admin, marked x-experimental and need a session; the integration test
 // TestIntegrationAdminOperationsRefuseNonAdmins checks each answers 403 to a normal user.
-var adminOperations = []string{"adminGetStats", "adminListOrganizations", "adminCreateOrganization", "adminGetOrganization", "adminUpdateOrganization",
+var adminOperations = []string{"adminGetStats", "adminListAuditLog", "adminListOrganizations", "adminCreateOrganization", "adminGetOrganization", "adminUpdateOrganization",
 	"adminDeleteOrganization", "adminListOrganizationUsers", "adminResetUserPassword", "adminGetEmailSettings", "adminUpdateEmailSettings",
 	"adminDeleteEmailSettings", "adminUpdateEmailFeatures", "adminSendTestEmail",
 	"adminGetRegistration", "adminUpdateRegistration", "adminGetRetentionSettings", "adminUpdateRetentionSettings",
@@ -365,7 +365,7 @@ func TestSpecDocumentsEveryProblemType(t *testing.T) {
 // Widening it is a security decision: edit this list in the same change.
 var tokenOperations = []string{
 	"CreateMonitor", "DeleteMonitor", "GetMonitor", "GetMonitorStats", "GetPermissions", "GetProject", "GetStatusPage", "GetUsage",
-	"ListChannels", "ListMonitorChecks", "ListMonitorIncidents", "ListMonitors", "ListProjects", "ListStatusPages",
+	"ListChannels", "ListMonitorChecks", "ListMonitorGaps", "ListMonitorIncidents", "ListMonitors", "ListProjects", "ListStatusPages",
 	"PauseMonitor", "ResumeMonitor", "UpdateMonitor",
 	// Incidents and security findings.
 	"AcknowledgeIncident", "AddIncidentDeadline", "CompleteIncidentDeadline", "CreateFindingFollowup",
@@ -413,5 +413,14 @@ func TestSpecBearerAuthAllowlist(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("operations that accept an API token = %v, want %v", got, want)
+	}
+}
+
+// A gap shows the reasons of the slot losses, so a new one must reach both enums.
+func TestMonitorGapReasonsMatchSlotLossReasons(t *testing.T) {
+	spec, _ := specOperations(t)
+	want := append(slices.Clone(spec.Components.Schemas["SlotLossReason"].Value.Enum), "unknown")
+	if got := spec.Components.Schemas["MonitorGapReason"].Value.Enum; !slices.Equal(got, want) {
+		t.Errorf("MonitorGapReason = %v, want %v", got, want)
 	}
 }

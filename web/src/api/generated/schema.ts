@@ -840,6 +840,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/monitors/{monitorId}/gaps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Checks a Specula skipped for a monitor
+     * @description The gaps in the history of a monitor that runs at a Specula: runs of checks its schedule
+     *     expected in the range ending now and that have no result, newest first, at most 100. A
+     *     pause ends a gap, an edit of the monitor does not. A monitor that never ran at a Specula
+     *     has none.
+     *
+     *     A gap of the last 24 hours can still fill: a Specula that was offline sends its results up
+     *     to 24 hours late. Checks of the last three minutes are not listed yet, and neither is a gap
+     *     that lies wholly in the first three minutes after the monitor was created, resumed or edited:
+     *     the Specula learns the new schedule in that time. For an older executor that does not run
+     *     from a schedule the numbers are approximate, and a single skipped check is not listed.
+     *
+     *     `reason` is a best effort: the reason the Specula reported most in the UTC hours of the
+     *     gap, for all its monitors together. Proreta counts a loss in the hour it was told about it,
+     *     which after an outage is later than the skipped check. `unknown` means that the Specula
+     *     reported nothing in those hours. The other values are explained in `getSpeculaSlotLosses`.
+     */
+    get: operations["listMonitorGaps"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/monitors/{monitorId}/incidents": {
     parameters: {
       query?: never;
@@ -1900,6 +1937,32 @@ export interface paths {
      *     `status_page.domain_activated` or `status_page.domain_failed` when the state changes.
      */
     post: operations["verifyStatusPageDomain"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/audit-log": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the audit log of every organization
+     * @description The audit rows of all organizations, deleted ones included, newest first. Every filter is
+     *     optional and all given filters must match. `from` is inclusive and `to` is exclusive.
+     *     Reading changes nothing and is not audited.
+     *
+     *     The list is paged: at most `limit` items (default 100, at most 200) and `nextCursor`, the
+     *     `cursor` of the next page, null on the last page. Keep the filters the same while paging; a
+     *     `cursor` that this API did not issue is 400. Platform admins only.
+     */
+    get: operations["adminListAuditLog"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4816,6 +4879,39 @@ export interface components {
       p95Ms: number | null;
       series: components["schemas"]["LatencyPoint"][];
     };
+    /**
+     * @description A `SlotLossReason`, or `unknown`
+     * @enum {string}
+     */
+    MonitorGapReason:
+      | "busy"
+      | "late"
+      | "scheduleExpired"
+      | "bufferSize"
+      | "bufferAge"
+      | "rejected"
+      | "superseded"
+      | "tooOld"
+      | "unreadable"
+      | "unknown";
+    MonitorGap: {
+      /**
+       * Format: date-time
+       * @description Scheduled time of the first skipped check
+       */
+      from: string;
+      /**
+       * Format: date-time
+       * @description Scheduled time of the last skipped check; equal to `from` when one was skipped
+       */
+      to: string;
+      /** @description How many checks were skipped */
+      skippedSlots: number;
+      reason: components["schemas"]["MonitorGapReason"];
+    };
+    MonitorGapList: {
+      items: components["schemas"]["MonitorGap"][];
+    };
     Check: {
       /** Format: date-time */
       checkedAt: string;
@@ -5935,6 +6031,40 @@ export interface components {
     StatusPageDomainUpdate: {
       /** @enum {boolean} */
       primary: true;
+    };
+    AdminAuditEntry: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: uuid */
+      organizationId: string;
+      organizationSlug: string;
+      organizationName: string;
+      /**
+       * Format: uuid
+       * @description The user who acted; null when no account is known (a background job, a sign-in with an unknown login). For a failed sign-in it is the account that was tried
+       */
+      actorUserId: string | null;
+      /** @description The user's current login; null without an actor and for a deleted account */
+      actorLogin: string | null;
+      /** @description The user's current display name, empty when none is set; null without an actor and for a deleted account */
+      actorDisplayName: string | null;
+      /** @description The account of the actor was deleted; `actorUserId` still names it */
+      actorDeleted: boolean;
+      action: string;
+      entityType: string;
+      entityId: string | null;
+      /** @description The client address, null when the action had none */
+      ip: string | null;
+      /** @description Details of the action; the keys depend on the action */
+      metadata: {
+        [key: string]: unknown;
+      };
+    };
+    AdminAuditEntryList: {
+      items: components["schemas"]["AdminAuditEntry"][];
+      nextCursor: components["schemas"]["NextCursor"];
     };
     AdminStatusPageDomain: {
       /** Format: uuid */
@@ -8178,6 +8308,36 @@ export interface operations {
       default: components["responses"]["Error"];
     };
   };
+  listMonitorGaps: {
+    parameters: {
+      query?: {
+        /** @description Time range ending now, at most 7 days */
+        range?: "24h" | "7d";
+      };
+      header?: never;
+      path: {
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The gaps in the range */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MonitorGapList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
   listMonitorIncidents: {
     parameters: {
       query?: never;
@@ -9866,6 +10026,49 @@ export interface operations {
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
       429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminListAuditLog: {
+    parameters: {
+      query?: {
+        /** @description Only rows of this organization */
+        organizationId?: string;
+        /** @description Only this action; a value that ends with a dot (`admin.`) matches every action that starts with it */
+        action?: string;
+        /** @description Only rows about this type of entity (for example `monitor`) */
+        entityType?: string;
+        /** @description Only rows about the entity with this id */
+        entityId?: string;
+        /** @description Only rows that name this user as the actor, failed sign-ins to the account included */
+        actorUserId?: string;
+        /** @description Only rows written at this time or later */
+        from?: string;
+        /** @description Only rows written before this time */
+        to?: string;
+        /** @description Page size of a cursor-paged list */
+        limit?: components["parameters"]["PageLimit"];
+        /** @description The `nextCursor` of the previous page; opaque, valid only for the same list */
+        cursor?: components["parameters"]["PageCursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of audit rows */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminAuditEntryList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
       default: components["responses"]["Error"];
     };
   };

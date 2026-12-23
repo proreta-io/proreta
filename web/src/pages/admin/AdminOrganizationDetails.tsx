@@ -231,6 +231,12 @@ function OrganizationInfo({ organization }: { organization: AdminOrganization })
       <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[140px_minmax(0,1fr)]">
         <dt className="text-caption text-muted-foreground">Organization id</dt>
         <dd className="font-mono text-[13px] break-all">{organization.id}</dd>
+        <dt className="text-caption text-muted-foreground">Audit log</dt>
+        <dd className="text-[13px]">
+          <Link to={`/admin/audit-log?organizationId=${organization.id}`} className="underline">
+            Rows of this organization
+          </Link>
+        </dd>
       </dl>
 
       {deleted ? (

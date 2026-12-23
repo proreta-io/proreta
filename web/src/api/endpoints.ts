@@ -19,6 +19,8 @@ export type SpeculaUpdate = Schemas["SpeculaUpdate"];
 export type SpeculaCreated = Schemas["SpeculaCreated"];
 export type SpeculaStatus = Schemas["SpeculaStatus"];
 export type SlotLossReason = Schemas["SlotLossReason"];
+export type MonitorGap = Schemas["MonitorGap"];
+export type GapsRange = Exclude<StatsRange, "30d">;
 export type MonitorLocationInput = Schemas["MonitorLocationInput"];
 export type Channel = Schemas["Channel"];
 export type ChannelCreate = Schemas["ChannelCreate"];
@@ -43,6 +45,7 @@ export type AdminPlan = Schemas["AdminPlan"];
 export type ResourceCounts = Schemas["ResourceCounts"];
 export type AdminProject = Schemas["AdminProject"];
 export type AdminUserSummary = Schemas["AdminUserSummary"];
+export type AdminAuditEntry = Schemas["AdminAuditEntry"];
 export type AdminStatusPageDomain = Schemas["AdminStatusPageDomain"];
 export type StatusPageDomainState = Schemas["StatusPageDomainState"];
 export type AdminUserDetail = Schemas["AdminUserDetail"];
@@ -94,6 +97,7 @@ export const queryKeys = {
   monitor: (id: string) => ["monitors", id] as const,
   stats: (id: string, range: StatsRange) => ["monitors", id, "stats", range] as const,
   checks: (id: string) => ["monitors", id, "checks"] as const,
+  gaps: (id: string, range: GapsRange) => ["monitors", id, "gaps", range] as const,
   incidents: (id: string) => ["monitors", id, "incidents"] as const,
   specula: ["specula"] as const,
   speculaLosses: (id: string, range: StatsRange) => ["specula", id, "slot-losses", range] as const,
@@ -130,6 +134,7 @@ export const queryKeys = {
     ["admin", "all-users", { query, status, offset }] as const,
   adminDomains: (query: string, state: string, offset: number) =>
     ["admin", "domains", { query, state, offset }] as const,
+  adminAuditLog: (filter: AdminAuditFilter) => ["admin", "audit-log", filter] as const,
   adminUser: (id: string) => ["admin", "user", id] as const,
   adminMembers: (id: string) => ["admin", "organization", id, "members"] as const,
   adminInvitations: (id: string) => ["admin", "organization", id, "invitations"] as const,
@@ -278,6 +283,14 @@ export const listChecks = (monitorId: string, limit = 20) =>
   unwrap(
     client.GET("/api/v1/monitors/{monitorId}/checks", {
       params: { path: { monitorId }, query: { limit } },
+    }),
+  );
+
+/** The checks a Specula skipped for the monitor, newest first, at most 100. */
+export const listGaps = (monitorId: string, range: GapsRange) =>
+  unwrap(
+    client.GET("/api/v1/monitors/{monitorId}/gaps", {
+      params: { path: { monitorId }, query: { range } },
     }),
   );
 
@@ -455,6 +468,21 @@ export const listAdminAllUsers = (
       params: {
         query: { query, offset, limit: ADMIN_PAGE_SIZE, ...(status ? { status } : {}) },
       },
+    }),
+  );
+
+/** Filters of the audit log; an absent one matches everything. */
+export type AdminAuditFilter = Partial<
+  Record<
+    "organizationId" | "action" | "entityType" | "entityId" | "actorUserId" | "from" | "to",
+    string
+  >
+>;
+
+export const listAdminAuditLog = (filter: AdminAuditFilter, cursor?: string) =>
+  unwrap(
+    client.GET("/api/v1/admin/audit-log", {
+      params: { query: { ...filter, limit: 50, ...(cursor ? { cursor } : {}) } },
     }),
   );
 

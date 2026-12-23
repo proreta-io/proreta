@@ -31,7 +31,7 @@ memberships kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/
 monitor_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 monitor_location_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=70 acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
 monitor_locations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-monitor_schedule_epochs kind=r owner=proreta_owner rls=true force=true acl=proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+monitor_schedule_epochs kind=r owner=proreta_owner rls=true force=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 monitor_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=80 acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
 monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
@@ -1176,6 +1176,7 @@ CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)
 -- policies
 api_tokens owner_api_token_lookup cmd=r permissive=true to=proreta_owner using true
 api_tokens tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+audit_log owner_audit_read cmd=r permissive=true to=proreta_owner using true
 audit_log tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 check_results owner_rollup_read cmd=r permissive=true to=proreta_owner using true
 check_results tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -1267,6 +1268,7 @@ CREATE TRIGGER users_erase_incident_actor AFTER UPDATE OF status ON public.users
 
 -- function privileges
 admin_audit(uuid,uuid,uuid,text,text,text,jsonb,inet) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
+admin_audit_log_list(uuid,uuid,text,text,text,uuid,timestamp with time zone,timestamp with time zone,timestamp with time zone,uuid,integer) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_create_tenant(uuid,uuid,text,text,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_delete_tenant(uuid,uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_delete_user(uuid,uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -1404,6 +1406,37 @@ BEGIN
     INSERT INTO audit_log (id, tenant_id, actor_user_id, action, entity_type, entity_id, metadata, ip)
     VALUES (p_audit_id, p_tenant_id, p_actor, p_action, p_entity_type, p_entity_id, p_metadata, p_ip);
     PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+END
+$function$
+CREATE OR REPLACE FUNCTION public.admin_audit_log_list(p_actor uuid, p_tenant_id uuid, p_action text, p_entity_type text, p_entity_id text, p_actor_user_id uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_before_at timestamp with time zone, p_before_id uuid, p_limit integer)
+ RETURNS TABLE(id uuid, created_at timestamp with time zone, organization_id uuid, organization_slug text, organization_name text, actor_user_id uuid, actor_login text, actor_display_name text, actor_deleted boolean, action text, entity_type text, entity_id text, ip inet, metadata jsonb)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+ SET plan_cache_mode TO 'force_custom_plan'
+AS $function$
+#variable_conflict use_column
+BEGIN
+    PERFORM admin_require_platform_admin(p_actor);
+    RETURN QUERY
+    SELECT a.id, a.created_at, a.tenant_id, t.slug, t.name, a.actor_user_id,
+           CASE WHEN u.status <> 'deleted' THEN u.email::text END,
+           CASE WHEN u.status <> 'deleted' THEN u.display_name END,
+           COALESCE(u.status = 'deleted', false),
+           a.action, a.entity_type, a.entity_id, a.ip, a.metadata
+    FROM audit_log AS a
+    JOIN tenants AS t ON t.id = a.tenant_id
+    LEFT JOIN users AS u ON u.id = a.actor_user_id
+    WHERE (p_tenant_id IS NULL OR a.tenant_id = p_tenant_id)
+      AND (p_action IS NULL OR a.action = p_action OR (right(p_action, 1) = '.' AND starts_with(a.action, p_action)))
+      AND (p_entity_type IS NULL OR a.entity_type = p_entity_type)
+      AND (p_entity_id IS NULL OR a.entity_id = p_entity_id)
+      AND (p_actor_user_id IS NULL OR a.actor_user_id = p_actor_user_id)
+      AND (p_from IS NULL OR a.created_at >= p_from)
+      AND (p_to IS NULL OR a.created_at < p_to)
+      AND (p_before_at IS NULL OR (a.created_at, a.id) < (p_before_at, p_before_id))
+    ORDER BY a.created_at DESC, a.id DESC
+    LIMIT least(greatest(COALESCE(p_limit, 101), 1), 201);
 END
 $function$
 CREATE OR REPLACE FUNCTION public.admin_create_tenant(p_actor uuid, p_id uuid, p_slug text, p_name text, p_plan_key text, p_audit_id uuid, p_ip inet)
