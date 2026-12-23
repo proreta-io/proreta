@@ -100,7 +100,7 @@ func TestIntegrationOnCallAPI(t *testing.T) {
 
 		// A person with only a project role sees who is on call, and nothing else of the schedule.
 		r := c.do(http.MethodGet, alpha, "", w.hdr("aViewer"))
-		if sc, _ := r.body["schedule"].(map[string]any); r.code != http.StatusOK || sc["name"] != "Backend" || onCallPerson(r)["userId"] != member || len(r.body) != 2 {
+		if sc, _ := r.body["schedule"].(map[string]any); r.code != http.StatusOK || sc["name"] != "Backend" || sc["timeZone"] != "Europe/Kyiv" || onCallPerson(r)["userId"] != member || len(r.body) != 2 {
 			t.Fatalf("on call for a project role: %d %s", r.code, r.raw)
 		}
 		if strings.Contains(r.raw, "@") {

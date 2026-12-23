@@ -219,6 +219,6 @@ func toProjectOnCall(sc *oncall.Schedule) gen.ProjectOnCall {
 	}
 	now := toOnCallNow(sc.Now)
 	out.Now = &now
-	out.Schedule = &gen.OnCallScheduleRef{Id: sc.ID, Name: sc.Name}
+	out.Schedule = &gen.OnCallScheduleRef{Id: sc.ID, Name: sc.Name, TimeZone: sc.Current.Location.String()}
 	return out
 }

@@ -5438,6 +5438,8 @@ export interface components {
       /** Format: uuid */
       id: string;
       name: string;
+      /** @description IANA time zone of the settings in force */
+      timeZone: string;
     };
     ProjectOnCallPut: {
       /** Format: uuid */

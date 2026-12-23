@@ -2,7 +2,16 @@
 
 An on-call schedule says who is on call at each moment. It belongs to the organization, and each project selects one schedule or none. Proreta calculates the person from the schedule each time it is asked. No job switches the shifts.
 
-For now the schedule is available only through the API (tag `on-call` in [`api/openapi.yaml`](../api/openapi.yaml)). It does not send messages or make calls. The operations are [experimental](api.md#experimental-operations): they can change in any release.
+Proreta does not send messages to the on-call person or call them yet.
+
+## Where to find it
+- **Settings → On-call schedules** lists the schedules. Open one to see its shifts, the times without a shift, a planned change and the overrides.
+- **Projects → People** of a project has the choice of its schedule.
+- **Monitors** shows who is on call now, for the projects that have a schedule.
+
+The pages show times in the time zone of the schedule, not of the reader.
+
+The API is the tag `on-call` in [`api/openapi.yaml`](../api/openapi.yaml). Its operations are [experimental](api.md#experimental-operations): they can change in any release. The field names below are those of the API.
 
 ## Shifts
 A schedule has a time zone and 1 to 10 shifts. Each shift has:
@@ -46,7 +55,7 @@ Shifts follow the local time, so a night shift is one hour shorter or longer on 
 An override puts one person on call from `startsAt` to `endsAt`, whatever the shifts say. Use it for a swap, a holiday or a gap. When it ends, the shifts apply again and the turns have not moved. Overrides of one schedule must not overlap. A schedule can have 100 overrides that have not ended.
 
 ## Change a schedule
-A change of the shifts does not take the running shift from the person who has it. Without `startsAt` the change starts when the running shift ends, or at once if nobody has a shift. With `startsAt` it starts exactly then, also in the middle of a shift. A schedule has one planned change at most: a new change replaces it. `planned` shows the change until it starts. To cancel a planned change, send the current shifts again. If a person in them is no longer available, replace that person first.
+A change of the shifts does not take the running shift from the person who has it. Without `startsAt` the change starts when the running shift ends, or at once if nobody has a shift. With `startsAt` it starts exactly then, also in the middle of a shift. A schedule has one planned change at most: a new change replaces it. `planned` shows the change until it starts. To cancel a planned change, use the button on the page of the schedule, or send the current shifts again with `startsAt` set to now. If a person in them is no longer available, replace that person first.
 
 ## Who is on call
 `GET /api/v1/projects/{projectId}/on-call` returns the schedule of the project and `now`: the person, the shift and `until`, the moment at which the person changes. If `now.person` is `null`, nobody is on call, and `until` is when somebody will be. `until` is `null` if nothing changes within a year.

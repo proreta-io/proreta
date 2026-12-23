@@ -10176,13 +10176,16 @@ components:
     OnCallScheduleRef:
       type: object
       additionalProperties: false
-      required: [id, name]
+      required: [id, name, timeZone]
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        timeZone:
+          type: string
+          description: IANA time zone of the settings in force
     ProjectOnCallPut:
       type: object
       additionalProperties: false

@@ -26,6 +26,9 @@ import IncidentDetails from "./pages/incidents/IncidentDetails";
 import Incidents from "./pages/incidents/Incidents";
 import FindingDetails from "./pages/incidents/FindingDetails";
 import SecurityFindings from "./pages/incidents/SecurityFindings";
+import OnCallForm from "./pages/oncall/OnCallForm";
+import OnCallSchedule from "./pages/oncall/OnCallSchedule";
+import OnCallSchedules from "./pages/oncall/OnCallSchedules";
 import AdminAuditLog from "./pages/admin/AdminAuditLog";
 import AdminDomains from "./pages/admin/AdminDomains";
 import AdminEmail from "./pages/admin/AdminEmail";
@@ -81,6 +84,16 @@ export default function App() {
           </Route>
           <Route element={<RequirePermission permission="specula.read" />}>
             <Route path="/specula" element={<SpeculaPage />} />
+          </Route>
+          <Route
+            element={<RequirePermission permission="organization.oncall.manage" organization />}
+          >
+            <Route path="/on-call/new" element={<OnCallForm mode="create" />} />
+            <Route path="/on-call/:id/edit" element={<OnCallForm mode="edit" />} />
+          </Route>
+          <Route element={<RequirePermission permission="organization.oncall.read" organization />}>
+            <Route path="/on-call" element={<OnCallSchedules />} />
+            <Route path="/on-call/:id" element={<OnCallSchedule />} />
           </Route>
           <Route element={<RequirePermission permission="statuspage.read" />}>
             <Route path="/status-page" element={<StatusPageSettings />} />
