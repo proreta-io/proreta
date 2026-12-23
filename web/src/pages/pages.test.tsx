@@ -632,6 +632,90 @@ describe("monitor form", () => {
     ).toBeInTheDocument();
   });
 
+  it("adds a JSON field rule and a response time limit, and shows them on the monitor", async () => {
+    let body: unknown;
+    const created = detail({
+      id: "h9",
+      name: "Orders API",
+      http: httpOf({
+        content: { mode: "json_field", field: "status", value: "ok" },
+        maxResponseMs: 800,
+      }),
+    });
+    mockApi({
+      ...signedIn,
+      "POST /api/v1/monitors": async (req) => {
+        body = await req.json();
+        return json(created, 201);
+      },
+      "GET /api/v1/monitors/h9": () => json(created),
+    });
+    renderApp("/monitors/new");
+    await userEvent.type(await screen.findByLabelText("Name"), "Orders API");
+    await userEvent.type(screen.getByLabelText("URL"), "example.com/health");
+    await userEvent.type(screen.getByLabelText("Response time limit (ms)"), "800");
+    await userEvent.selectOptions(screen.getByLabelText("Answer must"), "Have a JSON field");
+    await userEvent.type(screen.getByLabelText("Expected value"), "ok");
+    await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
+    expect(screen.getByLabelText("JSON field")).toHaveFocus();
+    expect(screen.getByLabelText("JSON field")).toHaveAccessibleDescription(/Enter up to 10 names/);
+    await userEvent.type(screen.getByLabelText("JSON field"), "status");
+    await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Orders API", level: 1 }),
+    ).toBeInTheDocument();
+    expect(body).toMatchObject({
+      http: { content: { mode: "json_field", field: "status", value: "ok" }, maxResponseMs: 800 },
+    });
+    expect(screen.getByText("Check: the JSON field status is ok")).toBeInTheDocument();
+    expect(screen.getByText(/answers within 800 ms/)).toBeInTheDocument();
+  });
+
+  it("warns when the chosen Specula is too old for a content rule", async () => {
+    const specula = (id: string, over: Partial<Specula>): Specula => ({
+      id,
+      name: id,
+      allProjects: true,
+      projectIds: [],
+      status: "online",
+      version: "0.4.0",
+      hostname: "pod-1",
+      lastSeenAt: null,
+      createdAt: "2026-11-01T00:00:00Z",
+      revokedAt: null,
+      capabilities: ["tcp"],
+      scheduleIssuedAt: null,
+      bufferDepth: null,
+      oldestUnsentAt: null,
+      bufferDegraded: false,
+      clockOffsetMs: null,
+      duplicateInstance: false,
+      ...over,
+    });
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/specula": () =>
+        json({
+          items: [
+            specula("old", {}),
+            specula("new", { capabilities: ["http/content"] }),
+            specula("waiting", { status: "pending", capabilities: [] }),
+          ],
+        }),
+    });
+    renderApp("/monitors/new");
+    await userEvent.type(await screen.findByLabelText("Text"), "ok");
+    const notice = "This Specula cannot check the content yet.";
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+    await userEvent.selectOptions(await screen.findByLabelText("Run from"), "old");
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    for (const id of ["new", "waiting"]) {
+      await userEvent.selectOptions(screen.getByLabelText("Run from"), id);
+      expect(screen.queryByText(notice)).not.toBeInTheDocument();
+    }
+  });
+
   it("validates a TCP monitor's host and port on the client", async () => {
     const fetchMock = mockApi({ ...signedIn });
     renderApp("/monitors/new");

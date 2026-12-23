@@ -275,3 +275,53 @@ func TestIntegrationSpeculaUnreachable(t *testing.T) {
 		t.Fatalf("a cloud monitor was touched: %s", state)
 	}
 }
+
+// An executor that went back to a version without http/content no longer gets the monitor with a
+// content rule, so its last status is not kept. The other monitors of that Specula are not touched.
+func TestIntegrationSpeculaWithoutContentCapability(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("speculanocontent"))
+	ctx := context.Background()
+	admin := env.AdminConn(t)
+	user := uuid.New()
+	pgtest.MustExec(t, admin,
+		`INSERT INTO tenants (id, slug, name, plan_key) VALUES ('`+tenantA+`', 'a', 'A', 'internal')`,
+		`INSERT INTO users (id, email) VALUES ('`+user.String()+`', 'owner@example.com')`)
+	apiPool, worker := env.Pool(t, env.APIURL, 4), env.Pool(t, env.WorkerURL, 4)
+	sched := scheduler.New()
+	mon := monitors.NewService(apiPool, sched, incidents.NewService(sched))
+	ma := monitors.Actor{TenantID: uuid.MustParse(tenantA), UserID: user, Access: authz.Actor{UserID: user, Role: authz.Owner}}
+	s, _, err := specula.NewService(apiPool).Create(ctx, specula.Actor{TenantID: ma.TenantID, UserID: user}, specula.CreateInput{Name: "S", AllProjects: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(name string) uuid.UUID {
+		m, err := mon.Create(ctx, ma, monitors.CreateInput{Name: name, SpeculaID: &s.ID, HTTP: &monitors.HTTPSettings{URL: ptr("http://svc.internal/health")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pgtest.MustExec(t, admin,
+			`UPDATE monitor_location_state SET status = 'up' WHERE monitor_id = '`+m.ID.String()+`'`,
+			`UPDATE monitor_state SET status = 'up' WHERE monitor_id = '`+m.ID.String()+`'`)
+		return m.ID
+	}
+	plain, content := add("plain"), add("content")
+	pgtest.MustExec(t, admin, `UPDATE monitors SET config = config || '{"content":{"mode":"contains","value":"ok"}}' WHERE id = '`+content.String()+`'`)
+	for _, step := range []struct {
+		caps    string
+		changed int
+		status  string
+	}{{`{tcp,http/content}`, 0, "up"}, {`{tcp}`, 1, "unknown"}, {`{tcp}`, 0, "unknown"}} {
+		pgtest.MustExec(t, admin, `UPDATE specula_agents SET last_seen_at = now(), capabilities = '`+step.caps+`' WHERE id = '`+s.ID.String()+`'`)
+		var n int
+		if err := db.WithTx(ctx, worker, func(tx pgx.Tx) error { return tx.QueryRow(ctx, `SELECT specula_mark_unreachable()`).Scan(&n) }); err != nil {
+			t.Fatal(err)
+		}
+		var got, other string
+		if err := admin.QueryRow(ctx, `SELECT a.status, b.status FROM monitor_state a, monitor_state b WHERE a.monitor_id = $1 AND b.monitor_id = $2`, content, plain).Scan(&got, &other); err != nil {
+			t.Fatal(err)
+		}
+		if n != step.changed || got != step.status || other != "up" {
+			t.Errorf("capabilities %s: %d changed, status %s, the plain monitor %s", step.caps, n, got, other)
+		}
+	}
+}

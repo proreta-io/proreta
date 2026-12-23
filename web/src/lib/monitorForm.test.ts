@@ -109,6 +109,38 @@ describe("validateMonitorForm", () => {
     });
   });
 
+  it("sends the content rule and the time limit only when set, and their removal", () => {
+    const http = (over: Partial<typeof valid>) => toMonitorRequest({ ...valid, ...over }).http;
+    expect(http({ contentValue: "ok", maxResponseMs: " 800 " })).toMatchObject({
+      content: { mode: "contains", value: "ok" },
+      maxResponseMs: 800,
+    });
+    expect(
+      http({ contentMode: "json_field", contentField: " status ", contentValue: "ok" }),
+    ).toMatchObject({ content: { mode: "json_field", field: "status", value: "ok" } });
+    expect(http({ contentStored: true, maxResponseStored: true })).toMatchObject({
+      content: { mode: "contains", value: "" },
+      maxResponseMs: 0,
+    });
+  });
+
+  it("checks the content rule and the time limit", () => {
+    const errors = (over: Partial<typeof valid>) =>
+      Object.keys(validateMonitorForm({ ...valid, ...over }));
+    const json = { contentMode: "json_field", contentValue: "ok" } as const;
+    expect(errors({ contentValue: "ok", maxResponseMs: "10000" })).toEqual([]);
+    expect(errors({ ...json, contentField: "checks.0.status" })).toEqual([]);
+    expect(errors({ ...json })).toEqual(["contentField"]);
+    expect(errors({ ...json, contentField: "a..b" })).toEqual(["contentField"]);
+    expect(errors({ ...json, contentField: "a.".repeat(10) + "a" })).toEqual(["contentField"]);
+    expect(errors({ ...json, contentField: "a", contentValue: "" })).toEqual(["content"]);
+    expect(errors({ contentValue: "a".repeat(513) })).toEqual(["content"]);
+    expect(errors({ contentValue: "ok", method: "HEAD" })).toEqual(["content"]);
+    for (const maxResponseMs of ["0", "10001", "1.5", "fast"]) {
+      expect(errors({ maxResponseMs })).toEqual(["maxResponseMs"]);
+    }
+  });
+
   it("sends the location: always on edit, only for a Specula on create", () => {
     const atSpecula = { ...valid, speculaId: "s1" };
     expect(toMonitorRequest(atSpecula).location).toEqual({ type: "specula", speculaId: "s1" });

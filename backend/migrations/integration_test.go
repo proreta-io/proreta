@@ -87,6 +87,7 @@ var definerAllowList = map[string][]string{
 	// Specula schedule mode: the schedule of one Specula, the hour marks of late results, and the
 	// epoch functions and triggers that only the monitor and state triggers call.
 	"specula_schedule":                  {"proreta_worker"},
+	"specula_has_capability":            {"proreta_worker"},
 	"rollup_mark_dirty":                 {"proreta_worker"},
 	"rollup_drain_dirty":                {"proreta_worker"},
 	"specula_epoch_open":                {},

@@ -299,7 +299,7 @@ func (w *Worker) check(ctx context.Context, j scheduler.Job, host string) {
 			w.d.Log.Error("cannot open the sealed request of a monitor", "tenant_id", j.TenantID, "monitor_id", j.MonitorID, "error", err)
 			res = checks.Result{CheckedAt: time.Now().UTC(), ErrorKind: checks.KindOther}
 		} else {
-			req.Header, req.Body = sec.HTTPHeader(), []byte(sec.Body)
+			req.Header, req.Body, req.Content = sec.HTTPHeader(), []byte(sec.Body), sec.Content
 			if pr := sec.Probe; pr != nil && j.TCP() {
 				req.Send, req.ExpectMode, req.ExpectValue = pr.Send, pr.ExpectMode, pr.ExpectValue
 				req.ReadTimeout, req.MaxResponse = time.Duration(pr.ReadTimeoutSeconds)*time.Second, pr.MaxResponseBytes

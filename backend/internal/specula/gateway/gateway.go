@@ -322,7 +322,7 @@ func (g *Handler) claim(w http.ResponseWriter, r *http.Request) {
 				job.Headers = append(job.Headers, wire.Header{Name: h.Name, Value: h.Value})
 			}
 			job.Body = sec.Body
-			job.Probe = probeOf(sec.Probe, j.TCP())
+			job.Probe, job.Content = probeOf(sec.Probe, j.TCP()), (*wire.HTTPContent)(sec.Content)
 		}
 		out.Jobs = append(out.Jobs, job)
 	}
@@ -352,6 +352,7 @@ var knownKinds = map[string]bool{
 	checks.KindDNS: true, checks.KindConnect: true, checks.KindTLS: true, checks.KindTimeout: true,
 	checks.KindBlockedAddress: true, checks.KindBadPort: true, checks.KindRedirect: true,
 	checks.KindUnexpectedStatus: true, checks.KindNoResponse: true, checks.KindUnexpectedResponse: true,
+	checks.KindUnexpectedContent: true, checks.KindUnreadableContent: true, checks.KindContentTooLarge: true,
 	checks.KindOther: true,
 }
 

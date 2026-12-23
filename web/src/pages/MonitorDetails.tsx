@@ -71,6 +71,7 @@ import {
 } from "../lib/heartbeat";
 import {
   checkSettings,
+  contentSummary,
   tcpCheckSettings,
   tcpProbeSummary,
   targetText,
@@ -318,6 +319,11 @@ function Header({
           {monitor.http && (
             <span className="text-caption text-muted-foreground">
               {checkSettings(monitor.http)}
+            </span>
+          )}
+          {monitor.http?.content && (
+            <span className="text-caption break-words text-muted-foreground">
+              Check: {contentSummary(monitor.http.content)}
             </span>
           )}
           {monitor.tcp && (

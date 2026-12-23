@@ -205,7 +205,7 @@ components:
           type: array
           maxItems: 16
           items: {type: string, maxLength: 32}
-          description: "What this executor can do: `tcp` (runs tcp checks), `tcp/probe` (runs the send and expect of a tcp check, `probe`; announce it only together with `tcp`; a tcp monitor that has a probe is handed only to an executor that announced it), `schedule/1` (schedule mode), `schedule/2` (schedule/1 plus `slotCounters`; announce it only together with `schedule/1`). Absent means none: pull mode, http jobs only. An older server rejects a `hello` with fields it does not know (400); send them only after a plain `hello` succeeded and `schedule` answered 200."
+          description: "What this executor can do: `tcp` (runs tcp checks), `tcp/probe` (runs the send and expect of a tcp check, `probe`; announce it only together with `tcp`; a tcp monitor that has a probe is handed only to an executor that announced it), `http/content` (checks the body of the answer to an http check, `content`; an http monitor that has a content rule is handed only to an executor that announced it), `schedule/1` (schedule mode), `schedule/2` (schedule/1 plus `slotCounters`; announce it only together with `schedule/1`). Absent means none: pull mode, http jobs only. An older server rejects a `hello` with fields it does not know (400); send them only after a plain `hello` succeeded and `schedule` answered 200."
         instanceId: {type: string, maxLength: 64, description: "Random per process; two ids from one token within minutes mean two executors share it"}
         scheduleIssuedAt: {type: string, format: date-time, description: "`issuedAt` of the schedule in use"}
         bufferDepth: {type: integer, minimum: 0, description: "Results waiting to be sent"}
@@ -271,6 +271,15 @@ components:
         expectValue: {type: string}
         readTimeoutSeconds: {type: integer, minimum: 1, maximum: 10}
         maxResponseBytes: {type: integer, minimum: 1, maximum: 65536}
+    HTTPContent:
+      type: object
+      additionalProperties: false
+      required: [mode, value]
+      description: "The content rule of an http check. When the status matches, the executor reads at most 262144 bytes of the final answer's body inside `timeoutSeconds`, with `Accept-Encoding: identity` unless the monitor sets that header, and never decompresses. A rule that is not met is `unexpected_content`. A body that is larger and in which the text was not found (for `json_field`: any larger body) is `content_too_large`. A `Content-Encoding` other than `identity`, a body cut short, one that is not UTF-8 text or has a NUL byte and in which the text was not found, and invalid JSON are `unreadable_content`. No text of the answer may leave the executor or reach its log. `latencyMs` stays the time to the response headers."
+      properties:
+        mode: {type: string, enum: [contains, not_contains, json_field]}
+        value: {type: string}
+        field: {type: string, description: "Only for `json_field`: names separated by dots; a whole number selects an array element"}
     Job:
       type: object
       required: [monitorId, leaseToken, leaseUntil, url, method, expectedStatus, timeoutSeconds]
@@ -290,6 +299,7 @@ components:
         body: {type: string, description: "A secret of the monitor; do not log it"}
         expectedStatus: {type: string, description: "`2xx` or an exact status code"}
         probe: {$ref: "#/components/schemas/TCPProbe"}
+        content: {$ref: "#/components/schemas/HTTPContent"}
         timeoutSeconds: {type: integer}
     ClaimResponse:
       type: object
@@ -310,7 +320,7 @@ components:
         errorKind:
           type: string
           description: Empty exactly when `ok` is true
-          enum: [dns, connect, tls, timeout, blocked_address, bad_port, redirect, unexpected_status, no_response, unexpected_response, other]
+          enum: [dns, connect, tls, timeout, blocked_address, bad_port, redirect, unexpected_status, no_response, unexpected_response, unexpected_content, unreadable_content, content_too_large, other]
         tlsNotAfter: {type: string, format: date-time}
     ResultsRequest:
       type: object
@@ -356,6 +366,7 @@ components:
         body: {type: string, description: "A secret of the monitor; do not log it"}
         expectedStatus: {type: string, description: "`2xx` or an exact status code"}
         probe: {$ref: "#/components/schemas/TCPProbe"}
+        content: {$ref: "#/components/schemas/HTTPContent"}
     Schedule:
       type: object
       required: [version, serverTime, issuedAt, validUntil, refreshAfterSeconds, monitors]
@@ -383,7 +394,7 @@ components:
         errorKind:
           type: string
           description: Empty exactly when `ok` is true
-          enum: [dns, connect, tls, timeout, blocked_address, bad_port, redirect, unexpected_status, no_response, unexpected_response, other]
+          enum: [dns, connect, tls, timeout, blocked_address, bad_port, redirect, unexpected_status, no_response, unexpected_response, unexpected_content, unreadable_content, content_too_large, other]
         tlsNotAfter: {type: string, format: date-time}
     ReportsRequest:
       type: object

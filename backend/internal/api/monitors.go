@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/proreta-io/proreta/backend/internal/api/gen"
+	"github.com/proreta-io/proreta/backend/internal/checks"
 	"github.com/proreta-io/proreta/backend/internal/monitors"
 	"github.com/proreta-io/proreta/backend/internal/platform/httpx"
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
@@ -92,7 +93,8 @@ func (s *server) CreateMonitor(ctx context.Context, req gen.CreateMonitorRequest
 	if h := b.Http; h != nil {
 		in.HTTP = &monitors.HTTPSettings{URL: &h.Url, ExpectedStatus: h.ExpectedStatus, IntervalSeconds: h.IntervalSeconds,
 			TimeoutSeconds: h.TimeoutSeconds, FailureThreshold: h.FailureThreshold,
-			Method: methodOf(h.Method), Headers: headersOf(h.Headers), Body: bodyOf(h.Body)}
+			Method: methodOf(h.Method), Headers: headersOf(h.Headers), Body: bodyOf(h.Body),
+			Content: contentOf(h.Content), MaxResponseMs: h.MaxResponseMs}
 	}
 	if t := b.Tcp; t != nil {
 		in.TCP = &monitors.TCPSettings{Host: &t.Host, Port: &t.Port, FailureThreshold: t.FailureThreshold,
@@ -141,7 +143,8 @@ func (s *server) UpdateMonitor(ctx context.Context, req gen.UpdateMonitorRequest
 	if h := b.Http; h != nil {
 		in.HTTP = &monitors.HTTPSettings{URL: h.Url, ExpectedStatus: h.ExpectedStatus, IntervalSeconds: h.IntervalSeconds,
 			TimeoutSeconds: h.TimeoutSeconds, FailureThreshold: h.FailureThreshold,
-			Method: methodOf(h.Method), Headers: headersOf(h.Headers), Body: bodyOf(h.Body)}
+			Method: methodOf(h.Method), Headers: headersOf(h.Headers), Body: bodyOf(h.Body),
+			Content: contentOf(h.Content), MaxResponseMs: h.MaxResponseMs}
 	}
 	if t := b.Tcp; t != nil {
 		in.TCP = &monitors.TCPSettings{Host: t.Host, Port: t.Port, FailureThreshold: t.FailureThreshold,
@@ -348,10 +351,17 @@ func monitorSettings(m queries.Monitor) (*gen.HttpMonitor, *gen.TcpMonitor, *gen
 	if names == nil {
 		names = []string{}
 	}
-	return &gen.HttpMonitor{Url: m.URL, ExpectedStatus: m.ExpectedStatus, Method: gen.HttpMethod(m.Method), HeaderNames: names, BodySet: m.BodySet,
+	h := &gen.HttpMonitor{Url: m.URL, ExpectedStatus: m.ExpectedStatus, Method: gen.HttpMethod(m.Method), HeaderNames: names, BodySet: m.BodySet,
 		IntervalSeconds: m.IntervalSeconds,
 		TimeoutSeconds:  m.TimeoutSeconds, FailureThreshold: m.FailureThreshold, TlsExpiresAt: m.TLSExpiresAt,
-		LastResponseMs: m.LastResponseMs}, nil, nil
+		LastResponseMs: m.LastResponseMs, MaxResponseMs: m.MaxResponseMs}
+	if c := m.Content; c != nil {
+		h.Content = &gen.HttpContent{Mode: gen.HttpContentMode(c.Mode), Value: c.Value}
+		if c.Field != "" {
+			h.Content.Field = &c.Field
+		}
+	}
+	return h, nil, nil
 }
 
 func toOngoing(in *queries.Incident) *gen.OngoingIncident {
@@ -417,7 +427,18 @@ func locationFrom(m queries.Monitor) *gen.MonitorLocation {
 		return &gen.MonitorLocation{Type: gen.MonitorLocationTypeCloud}
 	}
 	name := m.SpeculaName
-	return &gen.MonitorLocation{Type: gen.MonitorLocationTypeSpecula, SpeculaId: m.SpeculaID, SpeculaName: &name}
+	loc := &gen.MonitorLocation{Type: gen.MonitorLocationTypeSpecula, SpeculaId: m.SpeculaID, SpeculaName: &name}
+	if m.SpeculaUpgradeRequired {
+		loc.UpgradeRequired = &m.SpeculaUpgradeRequired
+	}
+	return loc
+}
+
+func contentOf(c *gen.HttpContent) *checks.Content {
+	if c == nil {
+		return nil
+	}
+	return &checks.Content{Mode: string(c.Mode), Value: c.Value, Field: deref(c.Field)}
 }
 
 func sendOf(s *gen.TcpSend) *monitors.TCPSend {

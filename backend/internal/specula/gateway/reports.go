@@ -116,7 +116,7 @@ func (g *Handler) recordReport(ctx context.Context, tx pgx.Tx, id specula.Identi
 		return wire.OutcomeRejected, false, nil // not this Specula's monitor: no hint of whether it exists elsewhere
 	}
 	e, ok := byEpoch[x.Epoch]
-	if !ok {
+	if !ok || e.Unsupported {
 		return wire.OutcomeSuperseded, false, nil
 	}
 	if o := slotOutcome(e, x.Slot, now); o != wire.OutcomeRecorded {
@@ -167,17 +167,19 @@ func validReport(x wire.Report) bool {
 
 // loadEpochs reads every epoch of the batch's monitors at the token's own location and tenant
 // (the tenant by row level security, the location by the query). A monitor with no row, deleted or
-// not placed here, is absent from the map.
+// not placed here, is absent from the map. A monitor with a content rule is unsupported at an executor
+// that did not announce it: after a downgrade it may run a cached schedule and ignore the rule.
 func loadEpochs(ctx context.Context, tx pgx.Tx, id specula.Identity, reports []wire.Report) (map[uuid.UUID]map[int]epoch, error) {
 	ids := make([]uuid.UUID, 0, len(reports))
 	for _, x := range reports {
 		ids = append(ids, x.MonitorID)
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT e.monitor_id, e.epoch, e.anchor, e.interval_seconds, e.active_from, e.active_until
+		SELECT e.monitor_id, e.epoch, e.anchor, e.interval_seconds, e.active_from, e.active_until,
+		       CASE WHEN m.config ? 'content' THEN NOT specula_has_capability($1, $4, $5) ELSE false END
 		FROM monitor_schedule_epochs AS e
 		JOIN monitors AS m ON m.tenant_id = e.tenant_id AND m.id = e.monitor_id AND m.deleted_at IS NULL
-		WHERE e.tenant_id = $1 AND e.location_id = $2 AND e.monitor_id = ANY($3)`, id.TenantID, id.LocationID, ids)
+		WHERE e.tenant_id = $1 AND e.location_id = $2 AND e.monitor_id = ANY($3)`, id.TenantID, id.LocationID, ids, id.SpeculaID, wire.CapHTTPContent)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +189,7 @@ func loadEpochs(ctx context.Context, tx pgx.Tx, id specula.Identity, reports []w
 		var mon uuid.UUID
 		var e epoch
 		var interval int32
-		if err := rows.Scan(&mon, &e.Number, &e.Anchor, &interval, &e.From, &e.Until); err != nil {
+		if err := rows.Scan(&mon, &e.Number, &e.Anchor, &interval, &e.From, &e.Until, &e.Unsupported); err != nil {
 			return nil, err
 		}
 		e.Interval = int64(interval)
