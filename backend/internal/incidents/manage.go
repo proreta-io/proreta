@@ -365,6 +365,8 @@ type CreateInput struct {
 	// ProjectIDs are the affected projects of an organization incident.
 	ProjectIDs []uuid.UUID
 	Tags       []string
+	// Then runs in the transaction of the new incident; its error leaves no incident.
+	Then func(ctx context.Context, tx pgx.Tx, in Incident) error
 }
 
 // Create opens a manual or security incident with the next number of its project.
@@ -414,8 +416,10 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	var out Incident
 	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
 		var err error
-		out, err = m.createIn(ctx, q, tx, a, in, tags, started, now)
-		return err
+		if out, err = m.createIn(ctx, q, tx, a, in, tags, started, now); err != nil || in.Then == nil {
+			return err
+		}
+		return in.Then(ctx, tx, out)
 	})
 	if err == nil {
 		m.metrics.createdBy(a, in.Source)

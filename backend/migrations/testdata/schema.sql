@@ -41,6 +41,7 @@ on_call_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=
 on_call_rotations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 on_call_schedules kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 org_auth_domains kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
 password_resets kind=r owner=proreta_owner rls=false force=false acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 plans kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 platform_settings kind=r owner=proreta_owner rls=false force=false acl=proreta_owner=arwdDxt/proreta_owner
@@ -404,6 +405,26 @@ org_auth_domains.5 enabled boolean not null default true
 org_auth_domains.6 created_by uuid not null
 org_auth_domains.7 created_at timestamp with time zone not null default now()
 org_auth_domains.8 updated_at timestamp with time zone not null default now()
+pages.1 tenant_id uuid not null
+pages.2 id uuid not null
+pages.3 key text not null
+pages.4 origin text not null
+pages.5 method text not null
+pages.6 incident_id uuid not null
+pages.7 incident_acknowledged boolean not null
+pages.8 person_id uuid not null
+pages.9 caller_id uuid not null
+pages.10 reason text not null
+pages.11 state text not null default 'waiting'::text
+pages.12 detail text
+pages.13 attempts integer not null default 0
+pages.14 next_at timestamp with time zone not null default now()
+pages.15 reported_state text not null default 'waiting'::text
+pages.16 report_at timestamp with time zone not null default now()
+pages.17 claim_token uuid
+pages.18 lease_until timestamp with time zone
+pages.19 created_at timestamp with time zone not null default now()
+pages.20 ended_at timestamp with time zone
 password_resets.1 token_hash bytea not null
 password_resets.2 user_id uuid not null
 password_resets.3 email citext not null
@@ -622,6 +643,7 @@ telegram_messages.6 channel_id uuid
 telegram_messages.7 incident_id uuid not null
 telegram_messages.8 has_button boolean not null
 telegram_messages.9 created_at timestamp with time zone not null default now()
+telegram_messages.10 page_id uuid
 tenants.1 id uuid not null
 tenants.2 slug text not null
 tenants.3 name text not null
@@ -731,7 +753,7 @@ incident_events incident_events_audience_check CHECK ((audience = ANY (ARRAY['in
 incident_events incident_events_body_check CHECK ((char_length(body) <= 20000))
 incident_events incident_events_data_check CHECK (((jsonb_typeof(data) = 'object'::text) AND (pg_column_size(data) <= 8192)))
 incident_events incident_events_incident_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id)
-incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text, 'reopened'::text, 'merged'::text])))
+incident_events incident_events_kind_check CHECK ((kind = ANY (ARRAY['created'::text, 'resolved'::text, 'status_changed'::text, 'severity_changed'::text, 'details_changed'::text, 'update_posted'::text, 'note_added'::text, 'evidence_added'::text, 'acknowledged'::text, 'commander_changed'::text, 'monitor_linked'::text, 'monitor_unlinked'::text, 'page_published'::text, 'page_unpublished'::text, 'tags_changed'::text, 'followup_added'::text, 'followup_changed'::text, 'deadline_added'::text, 'deadline_done'::text, 'postmortem_status_changed'::text, 'postmortem_published'::text, 'redacted'::text, 'access_granted'::text, 'access_revoked'::text, 'project_linked'::text, 'project_unlinked'::text, 'approval_requested'::text, 'approval_decided'::text, 'reopened'::text, 'merged'::text, 'paged'::text, 'page_ended'::text])))
 incident_events incident_events_pkey PRIMARY KEY (id)
 incident_events incident_events_redacted_by_fkey FOREIGN KEY (redacted_by) REFERENCES users(id)
 incident_events incident_events_redacted_check CHECK (((redacted_at IS NULL) OR ((body = ''::text) AND (data = '{}'::jsonb))))
@@ -935,6 +957,21 @@ org_auth_domains org_auth_domains_domain_key UNIQUE (domain)
 org_auth_domains org_auth_domains_pkey PRIMARY KEY (id)
 org_auth_domains org_auth_domains_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 org_auth_domains org_auth_domains_tenant_id_id_key UNIQUE (tenant_id, id)
+pages pages_attempts_check CHECK ((attempts >= 0))
+pages pages_caller_id_fkey FOREIGN KEY (caller_id) REFERENCES users(id)
+pages pages_check CHECK (((claim_token IS NULL) = (lease_until IS NULL)))
+pages pages_check1 CHECK (((ended_at IS NULL) = (state = ANY (ARRAY['waiting'::text, 'active'::text]))))
+pages pages_detail_check CHECK ((detail ~ '^[a-z][a-z_]{0,39}$'::text))
+pages pages_key UNIQUE (tenant_id, key)
+pages pages_key_check CHECK (((char_length(key) >= 1) AND (char_length(key) <= 200)))
+pages pages_method_check CHECK ((method = 'telegram'::text))
+pages pages_origin_check CHECK ((origin = 'manual'::text))
+pages pages_person_id_fkey FOREIGN KEY (person_id) REFERENCES users(id)
+pages pages_pkey PRIMARY KEY (tenant_id, id)
+pages pages_reason_check CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 500)))
+pages pages_state_check CHECK ((state = ANY (ARRAY['waiting'::text, 'active'::text, 'acknowledged'::text, 'no_answer'::text, 'failed'::text, 'cancelled'::text])))
+pages pages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+pages pages_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id) ON DELETE CASCADE
 password_resets password_resets_check CHECK ((expires_at > created_at))
 password_resets password_resets_email_check CHECK (((length((email)::text) >= 3) AND (length((email)::text) <= 320)))
 password_resets password_resets_pkey PRIMARY KEY (token_hash)
@@ -1094,6 +1131,7 @@ telegram_group_codes telegram_group_codes_tenant_id_fkey FOREIGN KEY (tenant_id)
 telegram_group_codes telegram_group_codes_tenant_id_project_id_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id) ON DELETE CASCADE
 telegram_group_codes telegram_group_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
 telegram_messages telegram_messages_chat_id_check CHECK (((length(chat_id) >= 1) AND (length(chat_id) <= 40)))
+telegram_messages telegram_messages_page_fkey FOREIGN KEY (tenant_id, page_id) REFERENCES pages(tenant_id, id) ON DELETE CASCADE
 telegram_messages telegram_messages_pkey PRIMARY KEY (tenant_id, id)
 telegram_messages telegram_messages_tenant_id_channel_id_fkey FOREIGN KEY (tenant_id, channel_id) REFERENCES notification_channels(tenant_id, id) ON DELETE CASCADE
 telegram_messages telegram_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
@@ -1224,6 +1262,11 @@ CREATE UNIQUE INDEX org_auth_domains_domain_key ON public.org_auth_domains USING
 CREATE UNIQUE INDEX org_auth_domains_pkey ON public.org_auth_domains USING btree (id)
 CREATE UNIQUE INDEX org_auth_domains_tenant_id_id_key ON public.org_auth_domains USING btree (tenant_id, id)
 CREATE INDEX org_auth_domains_tenant_idx ON public.org_auth_domains USING btree (tenant_id, domain)
+CREATE INDEX pages_incident_idx ON public.pages USING btree (tenant_id, incident_id)
+CREATE UNIQUE INDEX pages_key ON public.pages USING btree (tenant_id, key)
+CREATE UNIQUE INDEX pages_pkey ON public.pages USING btree (tenant_id, id)
+CREATE UNIQUE INDEX pages_running ON public.pages USING btree (tenant_id, incident_id) WHERE (state = ANY (ARRAY['waiting'::text, 'active'::text]))
+CREATE INDEX pages_work_idx ON public.pages USING btree (created_at) WHERE ((state = ANY (ARRAY['waiting'::text, 'active'::text])) OR (reported_state <> state))
 CREATE INDEX password_resets_expires_idx ON public.password_resets USING btree (expires_at)
 CREATE UNIQUE INDEX password_resets_pkey ON public.password_resets USING btree (token_hash)
 CREATE INDEX password_resets_user_idx ON public.password_resets USING btree (user_id, created_at DESC)
@@ -1356,6 +1399,9 @@ on_call_rotations tenant_isolation cmd=* permissive=true to=public using (tenant
 on_call_schedules tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 org_auth_domains owner_domain_lookup cmd=r permissive=true to=proreta_owner using true
 org_auth_domains tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+pages owner_pages_claim cmd=w permissive=true to=proreta_owner using true check true
+pages owner_pages_read cmd=r permissive=true to=proreta_owner using true
+pages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 postmortems tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 project_members owner_project_member_lookup cmd=r permissive=true to=proreta_owner using true
 project_members tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -1454,6 +1500,7 @@ claim_bot_deliveries(integer) owner=proreta_owner definer=true acl=proreta_owner
 claim_deliveries(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 claim_due_monitors(integer,text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 claim_mail(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+claim_pages(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 compute_rollups(timestamp with time zone,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 compute_rollups_catch_up(integer,integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 detach_expired_partition(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -1481,6 +1528,7 @@ monitor_set_location(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api
 monitors_epoch_sync() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
 org_delete_tenant(uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 outbox_pending() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+page_contact(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 plan_limits_valid(jsonb) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 platform_registration_override() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 platform_retention_overrides() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -3195,6 +3243,41 @@ AS $function$
     WHERE m.id = ready.id
     RETURNING m.id, m.kind, m.payload, m.attempts, m.claim_token
 $function$
+CREATE OR REPLACE FUNCTION public.claim_pages(n integer)
+ RETURNS TABLE(tenant_id uuid, id uuid, claim_token uuid)
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    WITH due AS (
+        SELECT p.tenant_id, p.id, p.created_at,
+               row_number() OVER (PARTITION BY p.tenant_id ORDER BY p.created_at, p.id) AS turn
+        FROM pages AS p
+        JOIN tenants AS t ON t.id = p.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
+        JOIN incidents AS i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
+        WHERE (p.state IN ('waiting', 'active') OR p.reported_state <> p.state)
+          AND (p.lease_until IS NULL OR p.lease_until <= now())
+          AND ((p.reported_state <> p.state AND p.report_at <= now())
+               OR (p.state IN ('waiting', 'active')
+                   AND (p.next_at <= now() OR i.resolved_at IS NOT NULL
+                        OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))))
+    ), picked AS (
+        SELECT d.tenant_id, d.id FROM due AS d
+        ORDER BY d.turn, d.created_at, d.id
+        LIMIT least(greatest(n, 0), 100)
+    ), ready AS (
+        SELECT p.tenant_id, p.id
+        FROM pages AS p
+        JOIN picked ON picked.tenant_id = p.tenant_id AND picked.id = p.id
+        WHERE p.lease_until IS NULL OR p.lease_until <= now()
+        FOR UPDATE OF p SKIP LOCKED
+    )
+    UPDATE pages AS p
+    SET claim_token = gen_random_uuid(), lease_until = now() + interval '1 minute'
+    FROM ready
+    WHERE p.tenant_id = ready.tenant_id AND p.id = ready.id
+    RETURNING p.tenant_id, p.id, p.claim_token
+$function$
 CREATE OR REPLACE FUNCTION public.compute_rollups(from_hour timestamp with time zone, to_hour timestamp with time zone)
  RETURNS integer
  LANGUAGE plpgsql
@@ -3927,6 +4010,19 @@ CREATE OR REPLACE FUNCTION public.outbox_pending()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
     SELECT count(*) FROM notification_deliveries WHERE status = 'pending'
+$function$
+CREATE OR REPLACE FUNCTION public.page_contact(p_user uuid)
+ RETURNS TABLE(name text, member boolean, chat_id bigint, bot_id bigint)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT COALESCE(NULLIF(u.display_name, ''), u.email::text), m.user_id IS NOT NULL, a.telegram_user_id, a.bot_id
+    FROM users AS u
+    LEFT JOIN memberships AS m ON m.user_id = u.id AND u.status = 'active'
+         AND m.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+    LEFT JOIN telegram_accounts AS a ON a.user_id = m.user_id AND NOT u.password_must_change
+    WHERE u.id = p_user
 $function$
 CREATE OR REPLACE FUNCTION public.plan_limits_valid(l jsonb)
  RETURNS boolean
@@ -5028,7 +5124,12 @@ AS $function$
         SELECT m.tenant_id, m.id
         FROM telegram_messages AS m
         JOIN incidents AS i ON i.tenant_id = m.tenant_id AND i.id = m.incident_id
-        WHERE m.has_button AND (i.acknowledged_at IS NOT NULL OR i.resolved_at IS NOT NULL)
+        LEFT JOIN pages AS p ON p.tenant_id = m.tenant_id AND p.id = m.page_id
+        WHERE m.has_button
+          AND (i.resolved_at IS NOT NULL
+               OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
+               OR p.state IN ('acknowledged', 'failed', 'cancelled')
+               OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))
         ORDER BY m.created_at
         LIMIT least(greatest(n, 0), 100)
         FOR UPDATE OF m SKIP LOCKED

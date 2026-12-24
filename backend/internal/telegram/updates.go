@@ -53,6 +53,7 @@ type message struct {
 	SenderChat *chat    `json:"sender_chat"`
 	Chat       chat     `json:"chat"`
 	Text       string   `json:"text"`
+	ReplyTo    *message `json:"reply_to_message"`
 	Markup     keyboard `json:"reply_markup"`
 }
 
@@ -78,7 +79,7 @@ const (
 	textTooMany  = "Too many wrong codes. Try again in 15 minutes."
 	textFeature  = "The plan of this organization does not include incident management."
 	textPrivate  = "Send this command to me in a private chat."
-	textHelp     = "/incidents shows the open incidents.\n\nTo link a group, make a code in Proreta: Notification channels, Link a Telegram group."
+	textHelp     = "/incidents shows the open incidents.\n/oncall shows who is on call.\n/page with a reason sends a message to the person on call.\n\nTo link a group, make a code in Proreta: Notification channels, Link a Telegram group."
 )
 
 // handle does what one update asks for. An error means nothing is known to be done, and the
@@ -128,13 +129,17 @@ func (s *Service) message(ctx context.Context, bot notify.Bot, m message, cmd, a
 		return s.linkAccount(ctx, bot, m, arg)
 	case m.Chat.private() && cmd == "incidents":
 		return s.listIncidents(ctx, bot, m)
+	case m.Chat.private() && cmd == "oncall":
+		return s.showOnCall(ctx, bot, m)
+	case m.Chat.private() && cmd == "page":
+		return s.askPage(ctx, bot, m, arg)
 	case m.Chat.private():
 		s.reply(ctx, bot, m.Chat, textHelp, nil)
 	case m.Chat.group() && (cmd == "start" || cmd == "link") && arg != "":
 		return s.linkGroup(ctx, bot, m, arg)
 	case m.Chat.group() && cmd == "link":
 		s.reply(ctx, bot, m.Chat, textHelp, nil)
-	case m.Chat.group() && cmd == "incidents":
+	case m.Chat.group() && (cmd == "incidents" || cmd == "oncall" || cmd == "page"):
 		s.reply(ctx, bot, m.Chat, textPrivate, nil)
 	}
 	return nil
@@ -332,9 +337,17 @@ func parseButton(data string) (action string, ids []uuid.UUID, ok bool) {
 func (s *Service) press(ctx context.Context, bot notify.Bot, p press) error {
 	text, alert, done := "This button does not work any more.", true, false
 	action, ids, ok := parseButton(p.Data)
-	if ok && action == pressAcknowledge && len(ids) == 2 {
+	if ok && len(ids) == 2 {
 		var err error
-		if text, alert, done, err = s.acknowledge(ctx, bot, p.From.ID, ids[0], ids[1]); err != nil {
+		switch action {
+		case pressAcknowledge:
+			text, alert, done, err = s.acknowledge(ctx, bot, p.From.ID, ids[0], ids[1])
+		case pressPageAnswer:
+			text, alert, done, err = s.answerPage(ctx, bot, p.From.ID, ids[0], ids[1])
+		case pressPageProject, pressPageNew, pressPageIncident:
+			text, alert, done, err = s.pressPage(ctx, bot, p, action, ids[0], ids[1])
+		}
+		if err != nil {
 			return err
 		}
 	}

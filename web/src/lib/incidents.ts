@@ -413,6 +413,18 @@ export function eventSummary(
       return "Recorded evidence";
     case "acknowledged":
       return "Acknowledged";
+    case "paged":
+      return `Paged ${nameOf(str(d.userId))}`;
+    case "page_ended": {
+      const who = nameOf(str(d.userId));
+      if (d.state === "acknowledged")
+        return d.reason
+          ? `The page to ${who} ended: the incident is acknowledged`
+          : `${who} acknowledged the page`;
+      if (d.state === "no_answer") return `No answer to the page from ${who}`;
+      if (d.state === "cancelled") return `The page to ${who} ended: the incident is resolved`;
+      return `The page did not reach ${who}`;
+    }
     case "commander_changed":
       return d.userId ? `Commander set to ${nameOf(str(d.userId))}` : "Commander cleared";
     case "monitor_linked":

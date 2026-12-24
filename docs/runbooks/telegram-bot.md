@@ -1,6 +1,6 @@
 # Runbook: Telegram bot
 
-An installation can have one Telegram bot. With it, people acknowledge incidents and see open incidents in Telegram. The bot is off until the platform admin sets it. Without it Proreta makes no request to Telegram for this feature.
+An installation can have one Telegram bot. With it, people acknowledge incidents, see open incidents, see who is on call and page that person in Telegram. The bot is off until the platform admin sets it. Without it Proreta makes no request to Telegram for this feature.
 
 A person works with the bot in two places:
 
@@ -9,7 +9,7 @@ A person works with the bot in two places:
 
 The older [Telegram channel](alerts-telegram.md) with a bot of your own stays as it is. It has no button.
 
-> **A message is not a call.** A Telegram message does not make a sound on a phone that is muted, in a "do not disturb" mode or without a network. Do not make Telegram your only way to reach a person at night.
+> **A message is not a call.** A Telegram message does not make a sound on a phone that is muted, in a "do not disturb" mode or without a network. Do not make Telegram your only way to reach a person at night. A phone call can fail to pass such a mode too, so agree on a second way.
 >
 > **Proreta cannot report that Proreta is down.** Watch the installation from outside, see [self-monitoring](self-monitoring.md).
 
@@ -58,8 +58,33 @@ After an acknowledge from any place, the group gets a message with the name of t
 | Command | Where | What it does |
 |---|---|---|
 | `/incidents` | Private chat | Lists up to 10 open incidents of your organizations. It does not list restricted and security incidents, and says how many there are |
+| `/oncall` | Private chat | Shows who is on call now for the projects where you have a role, and until when. It says so when nobody is |
+| `/page <reason>` | Private chat | Sends a message to the person who is on call. See below |
 | `/link <code>` | Group | Links the group |
 | `/help` | Private chat | Shows the commands |
+
+## Page the on-call person
+The project needs an [on-call schedule](../on-call.md), and you need the permissions `incident.create` and `oncall.read` in the project. The person on call needs a linked account.
+
+1. Send `/page` with the reason, for example `/page Customers cannot pay`.
+2. If you can page in several projects, choose one.
+3. The bot shows who is on call. Choose a new incident, which gets the reason as its title and the severity `sev2`, or one of the 5 latest open incidents of the project. The bot does not offer restricted and security incidents.
+
+The person gets a message with the reason and an **Acknowledge** button. The bot sends it up to 3 times, 2 minutes apart, and tells you each change:
+
+| You see | Meaning |
+|---|---|
+| Sent | The first message went out |
+| Acknowledged | The person pressed the button. This also acknowledges the incident, if the role of the person allows it. Or somebody acknowledged the incident in another place |
+| No answer | 2 minutes after the third message there is no answer. **Call the person.** A later press still counts, and you hear about it |
+| Did not reach | The person blocked the bot, has no linked account any more, left the organization, or Telegram did not take the message for 5 minutes |
+| Resolved | The incident ended before an answer |
+
+The bot pages nobody, and says why, when nobody is on call, when the person is not active in the organization, when the person has no linked account, or when you are on call yourself. It does not page a next person.
+
+One command makes one page, also when you press twice. An incident has at most one running page. The bot does not carry out a `/page` command older than 5 minutes, for example after an outage, and says so. A question of the bot works for 15 minutes.
+
+The timeline of the incident shows who was paged and how the page ended.
 
 ## Delivery
 Messages to linked groups use the queue, the retries and the results of the [Telegram channels](alerts-telegram.md#delivery-retries-and-failures). The differences are:
@@ -83,11 +108,12 @@ One Telegram account can send 30 commands or presses in a minute. After 5 wrong 
 | `admin.telegram_bot.updated`, `admin.telegram_bot.removed` | The platform admin sets or removes the bot |
 | `account.telegram_linked`, `account.telegram_unlinked` | A user links or unlinks an account |
 | `channel.created`, `channel.updated` | A group is linked |
+| `page.created`, `page.acknowledged` | A person pages somebody, and the paged person answers |
 
 What a person does through the bot is recorded as their own action, with `via: telegram`. The token and the codes are never recorded.
 
 ## Upgrade
-Link groups after the rollout is complete. An `api` or `jobs` process of the previous version ignores linked groups, so their messages wait for a new `jobs` process and are not lost.
+Link groups after the rollout is complete. An `api` or `jobs` process of the previous version ignores linked groups, so their messages wait for a new `jobs` process and are not lost. A page that waits longer than 5 minutes ends as "did not reach", and the caller hears it.
 
 ## Troubleshooting
 | Symptom | Check |
@@ -98,5 +124,6 @@ Link groups after the rollout is complete. An `api` or `jobs` process of the pre
 | The bot does not answer | Look at "last read" on the admin page. If it is older than a few minutes, look at the log of `api` for `telegram` |
 | "Your Telegram account is not linked" | Link it in your profile. After another bot was set, link it again |
 | "This code is wrong, used or expired" | Make a new code. A group code works only for the person who made it |
+| "Sent" does not come after a page | The `jobs` process is not running or cannot reach `api.telegram.org`. Call the person. Look at the log of `jobs` for `page` |
 | A button does not disappear | Telegram did not accept the change. The button does nothing harmful: a press says that the incident is already acknowledged |
 | The channel of a group is `failed` | The bot was removed from the group or replaced. Edit the channel and link it again |

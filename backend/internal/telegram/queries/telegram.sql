@@ -57,8 +57,8 @@ WHERE tenant_id = @tenant_id AND code_hash = @code_hash AND user_id = @user_id A
 RETURNING project_id, channel_id;
 
 -- name: InsertMessage :exec
-INSERT INTO telegram_messages (tenant_id, id, bot_id, chat_id, message_id, channel_id, incident_id, has_button)
-VALUES (@tenant_id, @id, @bot_id, @chat_id, @message_id, sqlc.narg('channel_id'), @incident_id, @has_button);
+INSERT INTO telegram_messages (tenant_id, id, bot_id, chat_id, message_id, channel_id, incident_id, page_id, has_button)
+VALUES (@tenant_id, @id, @bot_id, @chat_id, @message_id, sqlc.narg('channel_id'), @incident_id, sqlc.narg('page_id'), @has_button);
 
 -- name: LastMessage :one
 SELECT message_id

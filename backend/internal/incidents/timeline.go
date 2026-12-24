@@ -267,3 +267,36 @@ func (m *Manager) Redact(ctx context.Context, a Actor, incidentID, eventID uuid.
 	})
 	return out, err
 }
+
+// RecordPaged writes that a page to person started, in the caller's transaction, and returns the
+// incident. ErrResolved when it is over; ErrNotFound also for a restricted or security incident, which
+// never appears in a chat.
+func (m *Manager) RecordPaged(ctx context.Context, tx pgx.Tx, a Actor, id, person uuid.UUID) (Incident, error) {
+	q := incidentsdb.New(tx)
+	in, err := m.load(ctx, q, a, id, true)
+	if err != nil {
+		return Incident{}, err
+	}
+	if in.Visibility != VisibilityTenant || in.Source == SourceSecurity {
+		return Incident{}, ErrNotFound
+	}
+	if in.ResolvedAt != nil {
+		return Incident{}, ErrResolved
+	}
+	_, err = m.appendEvent(ctx, q, a, id, eventInput{Kind: "paged", Audience: AudienceInternal, Data: map[string]any{"userId": person}})
+	return in, err
+}
+
+// RecordPageEnded writes the end of a page. actor is the person who answered, nil for the system.
+func RecordPageEnded(ctx context.Context, tx pgx.Tx, tenantID, incidentID uuid.UUID, actor *uuid.UUID, data map[string]any) error {
+	q := incidentsdb.New(tx)
+	label := ""
+	if actor != nil {
+		var err error
+		if label, err = q.UserLabel(ctx, *actor); err != nil {
+			return fmt.Errorf("incidents: actor: %w", err)
+		}
+	}
+	_, err := insertEvent(ctx, q, tenantID, incidentID, time.Now(), actor, label, eventInput{Kind: "page_ended", Data: data})
+	return err
+}

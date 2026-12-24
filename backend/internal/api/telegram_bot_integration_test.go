@@ -25,6 +25,8 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/entitlements"
 	"github.com/proreta-io/proreta/backend/internal/jobs"
 	"github.com/proreta-io/proreta/backend/internal/notify"
+	"github.com/proreta-io/proreta/backend/internal/oncall"
+	"github.com/proreta-io/proreta/backend/internal/pages"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/logging"
@@ -174,6 +176,7 @@ type botWorld struct {
 	read  *telegram.Reader
 	bots  *jobs.Deliverer
 	rest  *jobs.Deliverer
+	pager *jobs.Pager
 	admin *pgx.Conn
 	logs  *lockedBuffer
 	seen  *strings.Builder
@@ -192,7 +195,8 @@ func newBotWorld(t *testing.T, name string) *botWorld {
 			t.Fatal(err)
 		}
 		d.Admin, d.Logger = adm, log
-		w.svc = telegram.NewService(telegram.Deps{Pool: pool, Auth: d.Auth, Projects: d.Projects, Incidents: d.Incidents, Channels: channels,
+		w.svc = telegram.NewService(telegram.Deps{Pool: pool, Auth: d.Auth, Projects: d.Projects, Incidents: d.Incidents, Channels: channels, OnCall: oncall.NewService(pool, w.clk),
+			Pages:        pages.NewService(pages.Deps{Pool: pool, Incidents: d.Incidents, OnCall: oncall.NewService(pool, w.clk), Channels: channels}),
 			Entitlements: d.Entitlements.(*entitlements.Service), API: client, PublicURL: "https://proreta.example.com", Log: log, Clock: w.clk})
 		d.Telegram = w.svc
 		d.Clock = w.clk
@@ -207,6 +211,7 @@ func newBotWorld(t *testing.T, name string) *botWorld {
 		Metrics: jobs.NewMetrics(prometheus.NewRegistry()), Log: log, Sleep: func(context.Context, time.Duration) error { return nil }}
 	w.bots = jobs.NewDeliverer(jobs.DeliveryConfig{PublicURL: "https://proreta.example.com", Bot: true}, deps)
 	w.rest = jobs.NewDeliverer(jobs.DeliveryConfig{PublicURL: "https://proreta.example.com"}, deps)
+	w.pager = jobs.NewPager(worker, channels, client, "https://proreta.example.com", log)
 	return w
 }
 

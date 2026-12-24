@@ -39,6 +39,8 @@ var definerCalls = map[string]string{
 	"admin_telegram_bot_get":            `SELECT * FROM admin_telegram_bot_get(gen_random_uuid())`,
 	"admin_telegram_bot_set":            `SELECT admin_telegram_bot_set(gen_random_uuid(), '\x01', 1, 'bot', gen_random_uuid(), NULL)`,
 	"admin_telegram_bot_clear":          `SELECT admin_telegram_bot_clear(gen_random_uuid(), gen_random_uuid(), NULL)`,
+	"claim_pages":                       `SELECT * FROM claim_pages(1)`,
+	"page_contact":                      `SELECT * FROM page_contact(gen_random_uuid())`,
 	"telegram_take_stale_buttons":       `SELECT * FROM telegram_take_stale_buttons(1)`,
 	"telegram_bot_get":                  `SELECT * FROM telegram_bot_get()`,
 	"telegram_bot_lease":                `SELECT * FROM telegram_bot_lease(gen_random_uuid(), 1)`,

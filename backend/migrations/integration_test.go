@@ -30,7 +30,7 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "api_tokens,audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_approvals,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_org_counters,incident_projects,incident_settings,incident_status_page_exclusions,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
-		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,on_call_overrides,on_call_projects,on_call_rotations,on_call_schedules,org_auth_domains,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
+		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,on_call_overrides,on_call_projects,on_call_rotations,on_call_schedules,org_auth_domains,pages,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
 		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,telegram_account_codes,telegram_accounts,telegram_bot,telegram_group_codes,telegram_messages,tenants,users"
 	if got := strings.Join(tables, ","); got != want {
 		t.Fatalf("tables = %s, want %s", got, want)
@@ -126,6 +126,9 @@ var definerAllowList = map[string][]string{
 	"telegram_bot_release":        {"proreta_api"},
 	"claim_bot_deliveries":        {"proreta_worker"},
 	"telegram_take_stale_buttons": {"proreta_worker"},
+	// Pages to the on-call person.
+	"claim_pages":  {"proreta_worker"},
+	"page_contact": {"proreta_api", "proreta_worker"},
 	// Outbox backlog gauge of jobs.
 	"outbox_pending": {"proreta_worker"},
 	// The outgoing email queue: jobs claims, finishes, counts and purges messages.
@@ -253,6 +256,9 @@ var extraPolicies = map[string]struct {
 	"notification_channels.owner_reminder_read": {cmd: "r", roles: []string{"proreta_owner"}},
 	// admin_telegram_bot_set and admin_telegram_bot_clear.
 	"notification_channels.owner_telegram_bot_update": {cmd: "w", roles: []string{"proreta_owner"}},
+	// claim_pages and telegram_take_stale_buttons.
+	"pages.owner_pages_read":  {cmd: "r", roles: []string{"proreta_owner"}},
+	"pages.owner_pages_claim": {cmd: "w", roles: []string{"proreta_owner"}},
 	// telegram_take_stale_buttons.
 	"telegram_messages.owner_stale_buttons":         {cmd: "*", roles: []string{"proreta_owner"}},
 	"monitor_channels.owner_reminder_read":          {cmd: "r", roles: []string{"proreta_owner"}},

@@ -7184,7 +7184,7 @@ export interface components {
       /**
        * @description What happened, for example `created`, `status_changed`, `update_posted`, `note_added`,
        *     `evidence_added`, `acknowledged`, `commander_changed`, `monitor_linked`,
-       *     `page_published`, `followup_added`, `deadline_added`, `access_granted`, `redacted` or
+       *     `page_published`, `paged`, `page_ended`, `followup_added`, `deadline_added`, `access_granted`, `redacted` or
        *     `resolved`; new kinds may be added
        */
       kind: string;

@@ -20,6 +20,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/oauth"
 	"github.com/proreta-io/proreta/backend/internal/oncall"
+	"github.com/proreta-io/proreta/backend/internal/pages"
 	"github.com/proreta-io/proreta/backend/internal/plans"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/config"
@@ -140,7 +141,9 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		WithWebhook(notify.NewWebhookNotifier(notifyClient)).WithTelegram(telegramAPI)
 	incidentsMgr := incidents.NewManager(pool).WithMetrics(incidents.NewMetrics(reg))
 	entitlementsSvc := entitlements.NewService(pool)
-	telegramSvc := telegram.NewService(telegram.Deps{Pool: pool, Auth: authSvc, Projects: projectsSvc, Incidents: incidentsMgr, Channels: channelsSvc,
+	oncallSvc := oncall.NewService(pool, nil)
+	telegramSvc := telegram.NewService(telegram.Deps{Pool: pool, Auth: authSvc, Projects: projectsSvc, Incidents: incidentsMgr, Channels: channelsSvc, OnCall: oncallSvc,
+		Pages:        pages.NewService(pages.Deps{Pool: pool, Incidents: incidentsMgr, OnCall: oncallSvc, Channels: channelsSvc}),
 		Entitlements: entitlementsSvc, API: telegramAPI, PublicURL: cfg.PublicURL, Log: log})
 	dnsResolver, err := domains.NewNetResolver(domains.NetResolverConfig{Server: cfg.DNS.Resolver, Timeout: cfg.DNS.Timeout})
 	if err != nil {
@@ -167,7 +170,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Auth:      authSvc,
 		Monitors:  monitorSvc,
 		Specula:   speculaSvc,
-		OnCall:    oncall.NewService(pool, nil),
+		OnCall:    oncallSvc,
 		Incidents: incidentsMgr,
 		Telegram:  telegramSvc,
 		Queries:   queries.New(pool, nil),

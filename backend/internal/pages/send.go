@@ -1,0 +1,202 @@
+package pages
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/proreta-io/proreta/backend/internal/platform/db"
+)
+
+const (
+	// MaxAttempts messages go out, RepeatAfter apart. RepeatAfter after the last one the page ends.
+	MaxAttempts = 3
+	RepeatAfter = 2 * time.Minute
+	// firstWithin and allWithin end a page whose messages do not leave.
+	firstWithin = 5 * time.Minute
+	allWithin   = 10 * time.Minute
+	// retryAfter is the pause after a message that did not leave.
+	retryAfter = 15 * time.Second
+	// reportWithin is how long the caller is tried.
+	reportWithin = time.Hour
+)
+
+// Why a page failed, or ended without the person.
+const (
+	DetailNoBot                = "no_bot"
+	DetailNotLinked            = "not_linked"
+	DetailNotMember            = "not_member"
+	DetailNotSent              = "not_sent"
+	DetailIncidentAcknowledged = "incident_acknowledged"
+	DetailIncidentResolved     = "incident_resolved"
+)
+
+// Claim is the right of one jobs process to work on a page until its lease ends.
+type Claim struct{ TenantID, ID, Token uuid.UUID }
+
+// ClaimDue claims up to n pages that need a message, a new state or a report.
+func ClaimDue(ctx context.Context, pool *db.Pool, n int) ([]Claim, error) {
+	var out []Claim
+	err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT tenant_id, id, claim_token FROM claim_pages($1)`, n)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (c Claim, err error) {
+			err = r.Scan(&c.TenantID, &c.ID, &c.Token)
+			return c, err
+		})
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pages: claim: %w", err)
+	}
+	return out, nil
+}
+
+// Contact is how the bot reaches a person; ChatID is 0 when it must not write to them.
+type Contact struct {
+	Name   string
+	Member bool
+	ChatID int64
+}
+
+func contact(ctx context.Context, tx pgx.Tx, user uuid.UUID, botID int64) (Contact, error) {
+	var c Contact
+	var chat, bot *int64
+	if err := tx.QueryRow(ctx, `SELECT name, member, chat_id, bot_id FROM page_contact($1)`, user).Scan(&c.Name, &c.Member, &chat, &bot); err != nil {
+		return Contact{}, fmt.Errorf("pages: contact: %w", err)
+	}
+	if chat != nil && bot != nil && *bot == botID {
+		c.ChatID = *chat
+	}
+	return c, nil
+}
+
+// Work is what is to do for a claimed page now.
+type Work struct {
+	Page
+	Reason       string
+	Organization string
+	Attempts     int
+	Person       Contact
+	Caller       Contact
+	// Send: the next message to Person is due.
+	Send bool
+	// Report: Caller does not know State. GiveUp: it is too late to tell them.
+	Report, GiveUp bool
+}
+
+// ErrClaimLost: the lease ended and another process has the page.
+var ErrClaimLost = errors.New("pages: claim lost")
+
+// Next brings a claimed page to its state of this moment and returns what to do. botID is the bot of
+// the installation, 0 for none. tx is a tenant transaction.
+func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
+	var w Work
+	var person, caller uuid.UUID
+	var acknowledged, resolved, due bool
+	var reported string
+	var age, untold float64
+	err := tx.QueryRow(ctx, `SELECT p.id, p.incident_id, p.state, coalesce(p.detail, ''), p.reason, p.attempts, p.person_id, p.caller_id, p.reported_state, t.name,
+			i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged, i.resolved_at IS NOT NULL, p.next_at <= now(), extract(epoch FROM now() - p.created_at)::float8, extract(epoch FROM now() - coalesce(p.ended_at, p.created_at))::float8
+		FROM pages p JOIN incidents i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id JOIN tenants t ON t.id = p.tenant_id
+		WHERE p.tenant_id = $1 AND p.id = $2 AND p.claim_token = $3 FOR UPDATE OF p`, c.TenantID, c.ID, c.Token).
+		Scan(&w.ID, &w.IncidentID, &w.State, &w.Detail, &w.Reason, &w.Attempts, &person, &caller, &reported, &w.Organization, &acknowledged, &resolved, &due, &age, &untold)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Work{}, ErrClaimLost
+	}
+	if err != nil {
+		return Work{}, fmt.Errorf("pages: load: %w", err)
+	}
+	if w.Person, err = contact(ctx, tx, person, botID); err != nil {
+		return Work{}, err
+	}
+	if w.Caller, err = contact(ctx, tx, caller, botID); err != nil {
+		return Work{}, err
+	}
+	w.PersonName = w.Person.Name
+	old := time.Duration(age * float64(time.Second))
+	if w.State == StateWaiting || w.State == StateActive {
+		state, detail := w.State, ""
+		switch {
+		case acknowledged:
+			state, detail = StateAcknowledged, DetailIncidentAcknowledged
+		case resolved:
+			state, detail = StateCancelled, DetailIncidentResolved
+		case !due:
+		case w.State == StateActive && (w.Attempts >= MaxAttempts || old > allWithin):
+			state = StateNoAnswer
+		case botID == 0:
+			state, detail = StateFailed, DetailNoBot
+		case !w.Person.Member:
+			state, detail = StateFailed, DetailNotMember
+		case w.Person.ChatID == 0:
+			state, detail = StateFailed, DetailNotLinked
+		case w.State == StateWaiting && old > firstWithin:
+			state, detail = StateFailed, DetailNotSent
+		default:
+			w.Send = true
+		}
+		if state != w.State {
+			w.State, w.Detail = state, detail
+			if err := end(ctx, tx, c.TenantID, w.Page, nil); err != nil {
+				return Work{}, err
+			}
+		}
+	}
+	w.Report, w.GiveUp = w.State != reported, untold > reportWithin.Seconds()
+	return w, nil
+}
+
+// Sent records a message to the person.
+func Sent(ctx context.Context, tx pgx.Tx, c Claim) error {
+	return update(ctx, tx, c, `attempts = attempts + 1, next_at = now() + make_interval(secs => $4),
+		state = CASE state WHEN 'waiting' THEN 'active' ELSE state END`, RepeatAfter.Seconds())
+}
+
+// NotSent records a message that did not leave. blocked is the reason when no message can reach the
+// person: the page fails. Otherwise it is tried again after wait.
+func NotSent(ctx context.Context, tx pgx.Tx, c Claim, w Work, blocked string, wait time.Duration) error {
+	if blocked == "" {
+		return update(ctx, tx, c, `next_at = now() + make_interval(secs => $4)`, min(max(wait, retryAfter), firstWithin).Seconds())
+	}
+	var running bool
+	err := tx.QueryRow(ctx, `SELECT state IN ('waiting', 'active') FROM pages WHERE tenant_id = $1 AND id = $2 AND claim_token = $3 FOR UPDATE`, c.TenantID, c.ID, c.Token).Scan(&running)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrClaimLost
+	}
+	if err != nil {
+		return fmt.Errorf("pages: load: %w", err)
+	}
+	if !running {
+		return nil // answered meanwhile
+	}
+	w.State, w.Detail = StateFailed, blocked
+	return end(ctx, tx, c.TenantID, w.Page, nil)
+}
+
+// Release ends the claim. told is the state the caller knows now; empty: nothing new was told, and
+// the report is tried again after wait.
+func Release(ctx context.Context, tx pgx.Tx, c Claim, told string, wait time.Duration) error {
+	return update(ctx, tx, c, `claim_token = NULL, lease_until = NULL, reported_state = COALESCE(NULLIF($5, ''), reported_state),
+		report_at = CASE WHEN $5 = '' THEN greatest(report_at, now() + make_interval(secs => $4)) ELSE now() END`, wait.Seconds(), told)
+}
+
+func update(ctx context.Context, tx pgx.Tx, c Claim, set string, args ...any) error {
+	tag, err := tx.Exec(ctx, `UPDATE pages SET `+set+` WHERE tenant_id = $1 AND id = $2 AND claim_token = $3`, append([]any{c.TenantID, c.ID, c.Token}, args...)...)
+	if err != nil {
+		return fmt.Errorf("pages: update: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrClaimLost
+	}
+	return nil
+}
+
+// RetryReport is the pause after a report that did not leave.
+func RetryReport(wait time.Duration) time.Duration { return min(max(wait, retryAfter), firstWithin) }

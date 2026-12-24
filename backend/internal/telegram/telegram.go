@@ -27,6 +27,8 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/entitlements"
 	"github.com/proreta-io/proreta/backend/internal/incidents"
 	"github.com/proreta-io/proreta/backend/internal/notify"
+	"github.com/proreta-io/proreta/backend/internal/oncall"
+	"github.com/proreta-io/proreta/backend/internal/pages"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
@@ -59,6 +61,8 @@ type Deps struct {
 	Auth         *auth.Service
 	Projects     *projects.Service
 	Incidents    *incidents.Manager
+	Pages        *pages.Service
+	OnCall       *oncall.Service
 	Channels     *notify.Service
 	Entitlements *entitlements.Service
 	API          *notify.TelegramNotifier
@@ -275,17 +279,19 @@ func (m member) channels() notify.Actor {
 type SentMessage struct {
 	TenantID, IncidentID uuid.UUID
 	ChannelID            *uuid.UUID
-	BotID                int64
-	ChatID               string
-	MessageID            int64
-	HasButton            bool
+	// PageID is set for a message to a paged person.
+	PageID    *uuid.UUID
+	BotID     int64
+	ChatID    string
+	MessageID int64
+	HasButton bool
 }
 
 // RecordMessage stores m in the caller's tenant transaction, so its button is removed later and the next
 // message about the incident answers it.
 func RecordMessage(ctx context.Context, tx pgx.Tx, m SentMessage) error {
 	err := telegramdb.New(tx).InsertMessage(ctx, telegramdb.InsertMessageParams{TenantID: m.TenantID, ID: uuidv7.New(), BotID: m.BotID,
-		ChatID: m.ChatID, MessageID: m.MessageID, ChannelID: m.ChannelID, IncidentID: m.IncidentID, HasButton: m.HasButton})
+		ChatID: m.ChatID, MessageID: m.MessageID, ChannelID: m.ChannelID, IncidentID: m.IncidentID, PageID: m.PageID, HasButton: m.HasButton})
 	if err != nil {
 		return fmt.Errorf("telegram: record message: %w", err)
 	}

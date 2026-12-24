@@ -101,8 +101,8 @@ func (q *Queries) InsertGroupCode(ctx context.Context, arg InsertGroupCodeParams
 }
 
 const insertMessage = `-- name: InsertMessage :exec
-INSERT INTO telegram_messages (tenant_id, id, bot_id, chat_id, message_id, channel_id, incident_id, has_button)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO telegram_messages (tenant_id, id, bot_id, chat_id, message_id, channel_id, incident_id, page_id, has_button)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertMessageParams struct {
@@ -113,6 +113,7 @@ type InsertMessageParams struct {
 	MessageID  int64
 	ChannelID  *uuid.UUID
 	IncidentID uuid.UUID
+	PageID     *uuid.UUID
 	HasButton  bool
 }
 
@@ -125,6 +126,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 		arg.MessageID,
 		arg.ChannelID,
 		arg.IncidentID,
+		arg.PageID,
 		arg.HasButton,
 	)
 	return err

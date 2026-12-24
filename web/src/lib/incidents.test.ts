@@ -256,6 +256,19 @@ describe("timeline entries", () => {
         nameOf,
       ),
     ).toBe("Moved to the whole organization");
+    const ended = (state: string, reason = "") =>
+      eventSummary(event({ kind: "page_ended", data: { userId: "u2", state, reason } }), nameOf);
+    const who = nameOf("u2");
+    expect(eventSummary(event({ kind: "paged", data: { userId: "u2" } }), nameOf)).toBe(
+      `Paged ${who}`,
+    );
+    expect(ended("acknowledged")).toBe(`${who} acknowledged the page`);
+    expect(ended("acknowledged", "incident_acknowledged")).toContain(
+      "the incident is acknowledged",
+    );
+    expect(ended("no_answer")).toBe(`No answer to the page from ${who}`);
+    expect(ended("cancelled")).toContain("the incident is resolved");
+    expect(ended("failed", "bot_blocked")).toBe(`The page did not reach ${who}`);
     expect(eventSummary(event({ kind: "merged", data: { intoId: "i2" } }), nameOf)).toBe(
       "Merged into",
     );

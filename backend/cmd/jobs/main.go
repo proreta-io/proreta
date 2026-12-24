@@ -99,6 +99,8 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 	})
 	g.Go(func() error { return deliverer.Run(gctx) })
 	g.Go(func() error { return botDeliverer.Run(gctx) })
+	pager := jobs.NewPager(pool, deliveryDeps.Channels, notify.NewTelegramNotifier(notifyClient), cfg.PublicURL, log)
+	g.Go(func() error { return pager.Run(gctx) })
 	// The SMTP settings are read from the database (Admin, Email in the panel) for every message;
 	// until the platform admin has set a server up the loop claims nothing.
 	mailer := jobs.NewMailDeliverer(jobs.MailConfig{PublicURL: cfg.PublicURL, DrainTimeout: cfg.ShutdownTimeout}, jobs.MailDeps{
