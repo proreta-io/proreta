@@ -1,6 +1,7 @@
 // Package checks runs monitor checks. There are two kinds. HTTP: an HTTPS request through the
 // SSRF guard (internal/safehttp) that records status, latency to response headers and the leaf
-// certificate expiry, and never reads the response body. TCP: a connection to a host and a port,
+// certificate expiry; it reads the response body only for a content check (content.go), and
+// nothing of the body leaves this package. TCP: a connection to a host and a port,
 // up when the handshake completes, with the latency of the connect; optionally it then sends
 // bytes and waits for a reply that matches a substring or a regular expression.
 package checks
@@ -37,7 +38,14 @@ const (
 	// close. KindUnexpectedResponse: it got bytes, but none matched what it expects.
 	KindNoResponse         = "no_response"
 	KindUnexpectedResponse = "unexpected_response"
-	KindOther              = "other"
+	// Kinds of a content check: the rule is not met; the body cannot be checked (compressed, cut
+	// short, not text, not JSON); the body is over MaxContentBytes and the text was not found.
+	KindUnexpectedContent = "unexpected_content"
+	KindUnreadableContent = "unreadable_content"
+	KindContentTooLarge   = "content_too_large"
+	// KindSlowResponse is set by the server (internal/checkresult), never by a prober.
+	KindSlowResponse = "slow_response"
+	KindOther        = "other"
 )
 
 // DefaultTimeout is the check timeout of every http monitor; it covers redirects.
@@ -77,6 +85,8 @@ type Request struct {
 	Timeout time.Duration
 	// ExpectedStatus is "2xx" (also when empty) or an exact code such as "204".
 	ExpectedStatus string
+	// Content is checked after the status; nil leaves the body unread.
+	Content *Content
 }
 
 // DeniedHeader reports whether a monitor may not set the header name: those that frame the
@@ -130,7 +140,6 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 		timeout = DefaultTimeout
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
-	// Cancelling right after the headers abandons the body without reading it.
 	defer cancel()
 
 	method := req.Method
@@ -164,6 +173,9 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 	if len(req.Body) > 0 && httpReq.Header.Get("Content-Type") == "" {
 		httpReq.Header.Set("Content-Type", "application/json")
 	}
+	if req.Content != nil && httpReq.Header.Get("Accept-Encoding") == "" {
+		httpReq.Header.Set("Accept-Encoding", "identity")
+	}
 
 	start := time.Now()
 	resp, err := p.client.Do(httpReq)
@@ -175,9 +187,8 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 		res.ErrorKind = classify(ctx, err)
 		return res
 	}
-	// The body is never read (no response content reaches users), so a close error changes nothing.
-	_ = resp.Body.Close()
-	cancel()
+	// Without a content check this abandons the body unread. A close error changes nothing.
+	defer func() { _ = resp.Body.Close() }()
 
 	res.LatencyMs = int(latency.Milliseconds())
 	res.StatusCode = resp.StatusCode
@@ -185,11 +196,23 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 		na := resp.TLS.PeerCertificates[0].NotAfter.UTC()
 		res.TLSNotAfter = &na
 	}
-	if statusMatches(req.ExpectedStatus, resp.StatusCode) {
-		res.OK = true
-	} else {
+	if !statusMatches(req.ExpectedStatus, resp.StatusCode) {
 		res.ErrorKind = KindUnexpectedStatus
+		return res
 	}
+	if req.Content != nil {
+		kind, err := req.Content.check(resp)
+		if err != nil {
+			if errors.Is(parent.Err(), context.Canceled) {
+				return Result{CheckedAt: res.CheckedAt, Cancelled: true}
+			}
+			if kind = classify(ctx, err); kind != KindTimeout {
+				kind = KindUnreadableContent
+			}
+		}
+		res.ErrorKind = kind
+	}
+	res.OK = res.ErrorKind == ""
 	return res
 }
 

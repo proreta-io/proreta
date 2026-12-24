@@ -33,7 +33,11 @@ const (
 	// CapTCPProbe: runs the send and expect of a tcp job (Job.Probe, ScheduledMonitor.Probe). The
 	// server hands a monitor that has one only to an executor that announced it.
 	CapTCPProbe = "tcp/probe"
-	CapSchedule = "schedule/1"
+	// CapHTTPContent: checks the content of the answer to an http job (Job.Content,
+	// ScheduledMonitor.Content). The server hands a monitor that has a content rule only to an
+	// executor that announced it.
+	CapHTTPContent = "http/content"
+	CapSchedule    = "schedule/1"
 	// CapSchedule2 is schedule/1 plus HelloRequest.SlotCounters.
 	CapSchedule2 = "schedule/2"
 )
@@ -164,23 +168,32 @@ type TCPProbe struct {
 	MaxResponseBytes   int    `json:"maxResponseBytes,omitempty"`
 }
 
+// HTTPContent is what the body of the answer to an http check must contain. It is sent only to an
+// executor that announced CapHTTPContent. Mode is "contains", "not_contains" or "json_field".
+type HTTPContent struct {
+	Mode  string `json:"mode"`
+	Value string `json:"value"`
+	Field string `json:"field,omitempty"`
+}
+
 // Job is one check to run before LeaseUntil. Headers and Body are the monitor's secrets, sent
 // over TLS to an executor the customer installed. A TCP job has Host and Port; its URL, Method
 // and ExpectedStatus are unused.
 type Job struct {
-	MonitorID      uuid.UUID `json:"monitorId"`
-	LeaseToken     uuid.UUID `json:"leaseToken"`
-	LeaseUntil     time.Time `json:"leaseUntil"`
-	Type           string    `json:"type,omitempty"`
-	URL            string    `json:"url"`
-	Host           string    `json:"host,omitempty"`
-	Port           int       `json:"port,omitempty"`
-	Method         string    `json:"method"`
-	Headers        []Header  `json:"headers,omitempty"`
-	Body           string    `json:"body,omitempty"`
-	ExpectedStatus string    `json:"expectedStatus"`
-	TimeoutSeconds int       `json:"timeoutSeconds"`
-	Probe          *TCPProbe `json:"probe,omitempty"`
+	MonitorID      uuid.UUID    `json:"monitorId"`
+	LeaseToken     uuid.UUID    `json:"leaseToken"`
+	LeaseUntil     time.Time    `json:"leaseUntil"`
+	Type           string       `json:"type,omitempty"`
+	URL            string       `json:"url"`
+	Host           string       `json:"host,omitempty"`
+	Port           int          `json:"port,omitempty"`
+	Method         string       `json:"method"`
+	Headers        []Header     `json:"headers,omitempty"`
+	Body           string       `json:"body,omitempty"`
+	ExpectedStatus string       `json:"expectedStatus"`
+	TimeoutSeconds int          `json:"timeoutSeconds"`
+	Probe          *TCPProbe    `json:"probe,omitempty"`
+	Content        *HTTPContent `json:"content,omitempty"`
 }
 
 // ClaimResponse lists the leased jobs, possibly none.
@@ -239,21 +252,22 @@ const (
 // ScheduledMonitor is one monitor of the schedule. Its slots are Anchor + n * IntervalSeconds.
 // Headers and Body are the monitor's secrets; a tcp monitor has Host and Port.
 type ScheduledMonitor struct {
-	MonitorID       uuid.UUID `json:"monitorId"`
-	Epoch           int       `json:"epoch"`
-	Active          bool      `json:"active"`
-	Anchor          int64     `json:"anchor"`
-	IntervalSeconds int       `json:"intervalSeconds"`
-	TimeoutSeconds  int       `json:"timeoutSeconds"`
-	Type            string    `json:"type,omitempty"`
-	URL             string    `json:"url"`
-	Host            string    `json:"host,omitempty"`
-	Port            int       `json:"port,omitempty"`
-	Method          string    `json:"method"`
-	Headers         []Header  `json:"headers,omitempty"`
-	Body            string    `json:"body,omitempty"`
-	ExpectedStatus  string    `json:"expectedStatus"`
-	Probe           *TCPProbe `json:"probe,omitempty"`
+	MonitorID       uuid.UUID    `json:"monitorId"`
+	Epoch           int          `json:"epoch"`
+	Active          bool         `json:"active"`
+	Anchor          int64        `json:"anchor"`
+	IntervalSeconds int          `json:"intervalSeconds"`
+	TimeoutSeconds  int          `json:"timeoutSeconds"`
+	Type            string       `json:"type,omitempty"`
+	URL             string       `json:"url"`
+	Host            string       `json:"host,omitempty"`
+	Port            int          `json:"port,omitempty"`
+	Method          string       `json:"method"`
+	Headers         []Header     `json:"headers,omitempty"`
+	Body            string       `json:"body,omitempty"`
+	ExpectedStatus  string       `json:"expectedStatus"`
+	Probe           *TCPProbe    `json:"probe,omitempty"`
+	Content         *HTTPContent `json:"content,omitempty"`
 }
 
 // Schedule is the answer of GET /schedule. Version is also its ETag.

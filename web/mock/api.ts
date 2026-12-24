@@ -33,7 +33,7 @@ const speculaItem = (name: string, status: string, over: Record<string, unknown>
   lastSeenAt: ago(0.2),
   createdAt: ago(60 * 24 * 20),
   revokedAt: null,
-  capabilities: ["schedule/1", "schedule/2", "tcp"],
+  capabilities: ["schedule/1", "schedule/2", "tcp", "tcp/probe", "http/content"],
   scheduleIssuedAt: null,
   bufferDepth: null,
   oldestUnsentAt: null,
@@ -348,10 +348,10 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
     paused,
     status: paused ? "unknown" : status,
     statusSince: ago(status === "down" ? 42 : 60 * 24 * (i + 1)),
-    lastErrorKind: status === "down" ? "http_status" : null,
+    lastErrorKind: status === "down" ? "unexpected_content" : null,
     lastCheckedAt: paused ? null : ago(1),
     ongoingIncident:
-      status === "down" ? { id: "inc-1", startedAt: ago(42), reason: "http_status" } : null,
+      status === "down" ? { id: "inc-1", startedAt: ago(42), reason: "unexpected_content" } : null,
     uptime24h: paused ? null : status === "down" ? 97.08 : 100 - i * 0.013,
     http: {
       url,
@@ -359,6 +359,12 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
       method: "GET",
       headerNames: [],
       bodySet: false,
+      ...(i < 2 || status === "down"
+        ? {
+            content: { mode: "json_field", field: "checks.0.status", value: "ok" },
+            maxResponseMs: 800,
+          }
+        : {}),
       intervalSeconds: 60,
       timeoutSeconds: 10,
       failureThreshold: 3,

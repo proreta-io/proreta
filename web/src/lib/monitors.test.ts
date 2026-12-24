@@ -122,6 +122,26 @@ describe("statusLine", () => {
     expect(statusLine(down, check, now)).toBe("Down for 12 min · HTTP 503 · since 14:18");
   });
 
+  it("names the failed content check or time limit, not the good HTTP code", () => {
+    const check = {
+      checkedAt: "2026-10-20T14:29:00Z",
+      location: "home",
+      ok: false,
+      httpStatus: 200,
+      responseMs: 900,
+    };
+    for (const [errorKind, text] of [
+      ["unexpected_content", "Content check failed"],
+      ["unreadable_content", "Content cannot be checked"],
+      ["content_too_large", "Answer too large to check"],
+      ["slow_response", "Slower than the time limit"],
+    ] as const) {
+      expect(statusLine({ ...down, lastErrorKind: errorKind }, { ...check, errorKind }, now)).toBe(
+        `Down for 12 min · ${text} · since 14:18`,
+      );
+    }
+  });
+
   it("falls back to the error kind", () => {
     expect(statusLine({ ...down, lastErrorKind: "timeout" }, undefined, now)).toBe(
       "Down for 12 min · Timeout · since 14:18",
@@ -135,6 +155,17 @@ describe("statusLine", () => {
     expect(statusLine({ ...down, status: "unknown" }, undefined, now)).toBe(
       "Waiting for the first check",
     );
+    expect(
+      statusLine(
+        {
+          ...down,
+          status: "unknown",
+          location: { type: "specula", speculaName: "Office", upgradeRequired: true },
+        },
+        undefined,
+        now,
+      ),
+    ).toBe("Not checked. The Specula needs an upgrade to run this check");
     expect(statusLine({ ...down, paused: true }, undefined, now)).toMatch(/^Paused/);
   });
 });

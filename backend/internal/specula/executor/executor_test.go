@@ -231,7 +231,7 @@ func TestHelloAnnouncesTCPAndFallsBackOnAnOlderGateway(t *testing.T) {
 		g.mu.Lock()
 		first, last := g.helloReq[0], g.helloReq[len(g.helloReq)-1]
 		g.mu.Unlock()
-		if !slices.Equal(first.Capabilities, []string{wire.CapTCP, wire.CapTCPProbe, wire.CapSchedule, wire.CapSchedule2}) {
+		if !slices.Equal(first.Capabilities, []string{wire.CapTCP, wire.CapTCPProbe, wire.CapHTTPContent, wire.CapSchedule, wire.CapSchedule2}) {
 			t.Fatalf("old=%t: first hello %+v must announce tcp, schedule/1 and schedule/2", old, first)
 		}
 		if old && len(last.Capabilities) != 0 {

@@ -1,6 +1,7 @@
 import { ApiError, errorMessage } from "../api/client";
 import type {
   Channel,
+  HttpMonitor,
   MonitorCreate,
   MonitorDetail,
   MonitorLocationInput,
@@ -47,6 +48,11 @@ export const READ_TIMEOUT_DEFAULT = "5";
 export const MAX_RESPONSE_DEFAULT = "4096";
 export const MAX_RESPONSE_LIMIT = 64 * 1024;
 
+export type ContentMode = NonNullable<HttpMonitor["content"]>["mode"];
+export const CONTENT_MAX = 512;
+export const CONTENT_FIELD_MAX = 256;
+export const RESPONSE_MS_MAX = 10_000;
+
 export interface MonitorFormValues {
   type: MonitorKind;
   name: string;
@@ -60,6 +66,15 @@ export interface MonitorFormValues {
   /** The monitor stores a body (hidden); it is kept unless `bodyDirty`. */
   bodyStored: boolean;
   bodyDirty: boolean;
+  /** What the body of an http answer must (not) contain; an empty value means no rule. */
+  contentMode: ContentMode;
+  contentField: string;
+  contentValue: string;
+  /** The monitor has a stored rule, so an emptied value must send the removal. */
+  contentStored: boolean;
+  /** The response time limit in milliseconds, as typed; empty means none. */
+  maxResponseMs: string;
+  maxResponseStored: boolean;
   failureThreshold: number;
   notificationsEnabled: boolean;
   /** Whether status pages list the monitor's incidents. */
@@ -100,6 +115,9 @@ export const formFields = [
   "method",
   "headers",
   "body",
+  "content",
+  "contentField",
+  "maxResponseMs",
   "failureThreshold",
   "notificationsEnabled",
   "incidentsOnStatusPage",
@@ -127,6 +145,8 @@ const serverFields: Record<string, FormField> = {
   "http.method": "method",
   "http.headers": "headers",
   "http.body": "body",
+  "http.content": "content",
+  "http.maxResponseMs": "maxResponseMs",
   "http.failureThreshold": "failureThreshold",
   "tcp.host": "host",
   "tcp.port": "port",
@@ -157,6 +177,12 @@ export const emptyMonitorForm: MonitorFormValues = {
   body: "",
   bodyStored: false,
   bodyDirty: false,
+  contentMode: "contains",
+  contentField: "",
+  contentValue: "",
+  contentStored: false,
+  maxResponseMs: "",
+  maxResponseStored: false,
   failureThreshold: 2,
   notificationsEnabled: true,
   incidentsOnStatusPage: true,
@@ -193,6 +219,12 @@ export function valuesFromMonitor(m: MonitorDetail): MonitorFormValues {
     body: "",
     bodyStored: m.http?.bodySet ?? false,
     bodyDirty: false,
+    contentMode: m.http?.content?.mode ?? "contains",
+    contentField: m.http?.content?.field ?? "",
+    contentValue: m.http?.content?.value ?? "",
+    contentStored: m.http?.content !== undefined,
+    maxResponseMs: m.http?.maxResponseMs === undefined ? "" : String(m.http.maxResponseMs),
+    maxResponseStored: m.http?.maxResponseMs !== undefined,
     failureThreshold:
       m.http?.failureThreshold ?? m.tcp?.failureThreshold ?? emptyMonitorForm.failureThreshold,
     notificationsEnabled: m.notificationsEnabled,
@@ -230,7 +262,7 @@ export function keepLiveChannels(
   return { ...v, channelIds: v.channelIds.filter((id) => ids.has(id)) };
 }
 
-/** A whole number of seconds within [min, max], or undefined. */
+/** A whole number within [min, max], or undefined. */
 function seconds(raw: string, min: number, max: number): number | undefined {
   const value = raw.trim();
   if (!/^[0-9]+$/.test(value)) return undefined;
@@ -357,7 +389,27 @@ export function validateMonitorForm(v: MonitorFormValues): MonitorFormErrors {
   } else if (new TextEncoder().encode(v.body).length > BODY_MAX_BYTES) {
     errors.body = "Use 64 KiB or less.";
   }
+  const jsonField = v.contentMode === "json_field" ? v.contentField.trim() : "";
+  if (v.contentValue !== "" && v.method === "HEAD") {
+    errors.content = "The answer to HEAD has no body. Choose another method or empty this field.";
+  } else if ([...v.contentValue].length > CONTENT_MAX) {
+    errors.content = `Use ${CONTENT_MAX} characters or fewer.`;
+  } else if (jsonField !== "" && v.contentValue === "") {
+    errors.content = "Enter the value of the field, or empty the field too.";
+  }
+  if (v.contentValue !== "" && v.contentMode === "json_field" && !validJsonPath(jsonField)) {
+    errors.contentField =
+      "Enter up to 10 names separated by dots, such as status or checks.0.status.";
+  }
+  if (v.maxResponseMs.trim() !== "" && seconds(v.maxResponseMs, 1, RESPONSE_MS_MAX) === undefined) {
+    errors.maxResponseMs = `Enter whole milliseconds from 1 to ${RESPONSE_MS_MAX}, or leave it empty.`;
+  }
   return errors;
+}
+
+function validJsonPath(path: string): boolean {
+  const parts = path.split(".");
+  return [...path].length <= CONTENT_FIELD_MAX && parts.length <= 10 && !parts.includes("");
 }
 
 /** Mirrors the server's header rules that can be checked without it. */
@@ -415,7 +467,7 @@ function settings(
       },
     };
   }
-  const send: Pick<NonNullable<MonitorCreate["http"]>, "method" | "headers" | "body"> = {
+  const send: Partial<NonNullable<MonitorCreate["http"]>> = {
     method: v.method,
     headers: v.headers.map((h) => {
       const name = h.name.trim();
@@ -424,6 +476,17 @@ function settings(
     }),
   };
   if (v.bodyDirty || (!v.bodyStored && v.body !== "")) send.body = v.body;
+  // An empty value removes a stored rule, 0 removes a stored limit.
+  if (v.contentValue !== "" || v.contentStored) {
+    send.content = {
+      mode: v.contentMode,
+      value: v.contentValue,
+      ...(v.contentMode === "json_field" ? { field: v.contentField.trim() } : {}),
+    };
+  }
+  if (v.maxResponseMs.trim() !== "" || v.maxResponseStored) {
+    send.maxResponseMs = Number(v.maxResponseMs.trim());
+  }
   return {
     http: {
       url: v.url.trim(),
@@ -567,20 +630,25 @@ export function describeSetup(v: MonitorFormValues): { text: string; blank?: boo
     ];
   }
   const host = withoutHttps(v.url.trim()).replace(/\/$/, "");
-  const exact = v.expectedMode === "exact";
+  const expected = [
+    ...(v.expectedMode === "exact"
+      ? [
+          EXPECTED_STATUS_PATTERN.test(v.expectedCode.trim())
+            ? { text: `HTTP ${v.expectedCode.trim()}` }
+            : { text: "a status code", blank: true },
+        ]
+      : []),
+    ...(v.contentValue !== "" ? [{ text: "the right content" }] : []),
+    ...(v.maxResponseMs.trim() !== ""
+      ? [{ text: `an answer within ${v.maxResponseMs.trim()} ms` }]
+      : []),
+  ];
   return [
     { text: v.method === "GET" ? "Checks " : `Sends ${v.method} to ` },
     host ? { text: host } : { text: "your URL", blank: true },
     { text: " every minute" },
-    ...(exact
-      ? [
-          { text: ", expects " },
-          EXPECTED_STATUS_PATTERN.test(v.expectedCode.trim())
-            ? { text: `HTTP ${v.expectedCode.trim()}` }
-            : { text: "a status code", blank: true },
-          { text: "," },
-        ]
-      : []),
+    ...expected.flatMap((part, i) => [{ text: i === 0 ? ", expects " : " and " }, part]),
+    ...(expected.length > 0 ? [{ text: "," }] : []),
     { text: slack ? " and alerts Slack after " : " and marks it down after " },
     {
       text:

@@ -1363,6 +1363,7 @@ specula_create(uuid,text,bytea,boolean,uuid[],uuid) owner=proreta_owner definer=
 specula_delivery_context(uuid,uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_epoch_close(uuid,uuid,uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
 specula_epoch_open(uuid,uuid,uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
+specula_has_capability(uuid,uuid,text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_hello(uuid,text,text,text[],text,timestamp with time zone,integer,timestamp with time zone,boolean,bigint) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_mark_unreachable(interval) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_record_slot_losses(uuid,jsonb) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -2867,7 +2868,8 @@ AS $function$
                 SELECT 1 FROM specula_agents AS a
                 WHERE a.location_id = l.id AND a.tenant_id = s.tenant_id AND a.revoked_at IS NULL
                   AND NOT ('schedule/1' = ANY (a.capabilities))
-                  AND (m.type = 'http' OR ('tcp' = ANY (a.capabilities)
+                  AND ((m.type = 'http' AND (NOT (m.config ? 'content') OR 'http/content' = ANY (a.capabilities)))
+                       OR (m.type = 'tcp' AND 'tcp' = ANY (a.capabilities)
                        AND (NOT (m.config ? 'expect') OR 'tcp/probe' = ANY (a.capabilities))))
                   AND (a.all_projects OR EXISTS (
                         SELECT 1 FROM specula_projects AS sp
@@ -4044,6 +4046,17 @@ BEGIN
     RETURN nxt;
 END
 $function$
+CREATE OR REPLACE FUNCTION public.specula_has_capability(p_tenant uuid, p_specula uuid, p_capability text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT EXISTS (
+        SELECT 1 FROM specula_agents AS a
+        WHERE a.tenant_id = p_tenant AND a.id = p_specula AND a.revoked_at IS NULL
+          AND p_capability = ANY (a.capabilities))
+$function$
 CREATE OR REPLACE FUNCTION public.specula_hello(p_specula_id uuid, p_version text, p_hostname text, p_capabilities text[], p_instance_id text, p_schedule_issued_at timestamp with time zone, p_buffer_depth integer, p_oldest_unsent_at timestamp with time zone, p_buffer_degraded boolean, p_clock_offset_ms bigint)
  RETURNS TABLE(found boolean, duplicate boolean)
  LANGUAGE sql
@@ -4092,8 +4105,20 @@ AS $function$
     ), flagged AS (
         UPDATE monitor_location_state AS s
         SET status = 'unknown', consecutive_failures = 0
-        FROM gone
-        WHERE s.location_id = gone.location_id AND s.status <> 'unknown'
+        FROM (
+            SELECT ls.monitor_id, ls.location_id
+            FROM monitor_location_state AS ls
+            JOIN gone ON gone.location_id = ls.location_id
+            UNION
+            -- An executor that was downgraded no longer gets the monitor: its last status is old.
+            SELECT ls.monitor_id, ls.location_id
+            FROM specula_agents AS a
+            JOIN monitor_location_state AS ls ON ls.location_id = a.location_id
+            JOIN monitors AS m ON m.tenant_id = ls.tenant_id AND m.id = ls.monitor_id
+            WHERE a.last_seen_at IS NOT NULL AND NOT ('http/content' = ANY (a.capabilities))
+              AND ls.status <> 'unknown' AND m.type = 'http' AND m.config ? 'content'
+        ) AS stale
+        WHERE s.monitor_id = stale.monitor_id AND s.location_id = stale.location_id AND s.status <> 'unknown'
         RETURNING s.tenant_id, s.monitor_id
     ), changed AS (
         UPDATE monitor_state AS m
@@ -4195,9 +4220,10 @@ AS $function$
     JOIN monitors AS m ON m.tenant_id = e.tenant_id AND m.id = e.monitor_id
     WHERE a.tenant_id = p_tenant AND a.id = p_specula AND a.revoked_at IS NULL
       AND m.type IN ('http', 'tcp') AND NOT m.paused AND m.deleted_at IS NULL
-      -- A tcp monitor that sends or expects something goes only to an executor that can run it: an
-      -- older one would report a plain connect as a pass.
+      -- A monitor with a rule about the answer goes only to an executor that can check it: an older
+      -- one would report a plain connect, or a matching status, as a pass.
       AND (m.type = 'http' OR NOT (m.config ? 'expect') OR 'tcp/probe' = ANY (a.capabilities))
+      AND (m.type = 'tcp' OR NOT (m.config ? 'content') OR 'http/content' = ANY (a.capabilities))
       AND (a.all_projects OR EXISTS (
             SELECT 1 FROM specula_projects AS sp WHERE sp.specula_id = a.id AND sp.project_id = m.project_id))
     ORDER BY e.monitor_id

@@ -103,20 +103,24 @@ export function downReason(
 
 /**
  * The status line of the details page, e.g. "Down for 12 min · HTTP 503 · since 14:02". The HTTP
- * code comes from the latest check when it failed with one; otherwise the error kind is shown.
+ * code comes from the latest check when the code is what failed; otherwise the error kind is shown.
  */
 export function statusLine(
-  monitor: Pick<MonitorDetail, "paused" | "status" | "statusSince" | "lastErrorKind">,
+  monitor: Pick<MonitorDetail, "paused" | "status" | "statusSince" | "lastErrorKind" | "location">,
   latestCheck: Check | undefined,
   now: number,
 ): string {
   if (monitor.paused) return "Paused. Checks are stopped until you resume the monitor.";
-  if (monitor.status === "unknown") return "Waiting for the first check";
+  if (monitor.status === "unknown") {
+    return monitor.location?.upgradeRequired
+      ? "Not checked. The Specula needs an upgrade to run this check"
+      : "Waiting for the first check";
+  }
   const duration = formatDuration(secondsBetween(monitor.statusSince, now));
   const since = `since ${formatSince(monitor.statusSince, now)}`;
   if (monitor.status === "up") return `Up for ${duration} · ${since}`;
   const reason =
-    latestCheck && !latestCheck.ok && latestCheck.httpStatus != null
+    latestCheck?.errorKind === "unexpected_status" && latestCheck.httpStatus != null
       ? `HTTP ${latestCheck.httpStatus}`
       : describeErrorKind(monitor.lastErrorKind);
   return `Down for ${duration} · ${reason} · ${since}`;
@@ -163,7 +167,7 @@ export function tcpCheckSettings(
 export function checkSettings(
   m: Pick<
     HttpMonitor,
-    "intervalSeconds" | "timeoutSeconds" | "expectedStatus" | "failureThreshold"
+    "intervalSeconds" | "timeoutSeconds" | "expectedStatus" | "failureThreshold" | "maxResponseMs"
   >,
 ): string {
   const expects = m.expectedStatus === "2xx" ? "expects 2xx" : `expects HTTP ${m.expectedStatus}`;
@@ -171,7 +175,14 @@ export function checkSettings(
     m.failureThreshold === 1
       ? "alerts on the first failure"
       : `alerts after ${m.failureThreshold} failed checks`;
-  return `every ${m.intervalSeconds} s · ${m.timeoutSeconds} s timeout · ${expects} · ${after}`;
+  const limit = m.maxResponseMs ? ` · answers within ${m.maxResponseMs} ms` : "";
+  return `every ${m.intervalSeconds} s · ${m.timeoutSeconds} s timeout · ${expects}${limit} · ${after}`;
+}
+
+/** The content rule of an http monitor in one line. */
+export function contentSummary(c: NonNullable<HttpMonitor["content"]>): string {
+  if (c.mode === "json_field") return `the JSON field ${c.field} is ${c.value}`;
+  return `the answer ${c.mode === "contains" ? "contains" : "does not contain"} ${c.value}`;
 }
 
 /** What a tcp check says and expects after it connects, in one line; undefined for a plain check. */

@@ -41,6 +41,9 @@ import { GRACE_MAX, INTERVAL_MAX, INTERVAL_MIN, INTERVAL_PRESETS } from "../lib/
 import {
   BODY_MAX_BYTES,
   BODY_METHODS,
+  CONTENT_FIELD_MAX,
+  CONTENT_MAX,
+  type ContentMode,
   channelsForProject,
   describeSetup,
   emptyMonitorForm,
@@ -293,7 +296,12 @@ function MonitorFormBody({
     const field: FormField =
       key === "expectedMode" || key === "expectedCode" ? "expectedStatus" : (key as FormField);
     // The URL is checked with the rules of where the monitor runs, so a new location voids its error.
-    const stale: FormField[] = key === "speculaId" ? [field, "url"] : [field];
+    const stale: FormField[] =
+      key === "speculaId"
+        ? [field, "url"]
+        : key.startsWith("content") || key === "method"
+          ? [field, "content", "contentField"]
+          : [field];
     setErrors((e) =>
       stale.some((f) => e[f])
         ? { ...e, ...Object.fromEntries(stale.map((f) => [f, undefined])) }
@@ -318,6 +326,9 @@ function MonitorFormBody({
           "headers",
           "body",
           "expectedStatus",
+          "contentField",
+          "content",
+          "maxResponseMs",
           "expectedIntervalSeconds",
           "graceSeconds",
           "projectId",
@@ -453,7 +464,20 @@ function MonitorFormBody({
             </div>
 
             {!tcp && (
-              <ExpectedStatus values={values} update={update} error={errors.expectedStatus} />
+              <>
+                <ExpectedStatus values={values} update={update} error={errors.expectedStatus} />
+                <AnswerFields
+                  values={values}
+                  update={update}
+                  errors={errors}
+                  needsUpgrade={(speculaList.data?.items ?? []).some(
+                    (x) =>
+                      x.id === speculaId &&
+                      x.status !== "pending" &&
+                      !x.capabilities.includes("http/content"),
+                  )}
+                />
+              </>
             )}
 
             <div className="flex flex-col gap-1.5">
@@ -1347,6 +1371,119 @@ function ExpectedStatus({
           : "Any answer from 200 to 299 counts as up."}
       </span>
     </div>
+  );
+}
+
+/** Optional: what the body of the answer must contain and how fast the answer must come. */
+function AnswerFields({
+  values,
+  update,
+  errors,
+  needsUpgrade,
+}: {
+  values: MonitorFormValues;
+  update: Update;
+  errors: MonitorFormErrors;
+  /** The chosen Specula runs an executor that cannot check the content yet. */
+  needsUpgrade: boolean;
+}) {
+  const json = values.contentMode === "json_field";
+  return (
+    <fieldset className="flex flex-col gap-4 border-t border-border pt-4">
+      <legend className="text-caption font-medium">Check the answer (optional)</legend>
+      <span className="text-caption text-muted-foreground">
+        By default only the status counts. Leave these fields empty to keep it so.
+      </span>
+      <div className="grid gap-4 sm:grid-cols-[11rem_1fr]">
+        <Field label="Answer must">
+          {(c) => (
+            <Select
+              {...c}
+              name="contentMode"
+              value={values.contentMode}
+              onChange={(e) => update("contentMode", e.target.value as ContentMode)}
+            >
+              <option value="contains">Contain</option>
+              <option value="not_contains">Not contain</option>
+              <option value="json_field">Have a JSON field</option>
+            </Select>
+          )}
+        </Field>
+        {json && (
+          <Field
+            label="JSON field"
+            hint="Names separated by dots. A number picks an item of a list, from 0."
+            error={errors.contentField}
+            className="sm:col-start-2"
+          >
+            {(c) => (
+              <Input
+                {...c}
+                data-field="contentField"
+                name="contentField"
+                mono
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                maxLength={CONTENT_FIELD_MAX}
+                placeholder="checks.0.status"
+                value={values.contentField}
+                onChange={(e) => update("contentField", e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        <Field
+          label={json ? "Expected value" : "Text"}
+          hint={`${json ? "The whole value, without quotes." : "Upper and lower case count."} Everyone who sees the monitor sees this text, so do not enter a secret. Proreta reads the first 256 KiB of the answer and never stores it.`}
+          error={errors.content}
+          className="sm:col-start-2"
+        >
+          {(c) => (
+            <Input
+              {...c}
+              data-field="content"
+              name="contentValue"
+              mono
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              maxLength={CONTENT_MAX}
+              placeholder={json ? "ok" : "All systems operational"}
+              value={values.contentValue}
+              onChange={(e) => update("contentValue", e.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      {values.contentValue !== "" && needsUpgrade && (
+        <Alert tone="neutral" title="This Specula cannot check the content yet.">
+          Upgrade its executor first. Until then the monitor is not checked and its status is
+          unknown.
+        </Alert>
+      )}
+      <Field
+        label="Response time limit (ms)"
+        hint="A slower answer is a failed check. The time runs until the first byte of the answer. Empty: no limit."
+        error={errors.maxResponseMs}
+        className="sm:max-w-80"
+      >
+        {(c) => (
+          <Input
+            {...c}
+            data-field="maxResponseMs"
+            name="maxResponseMs"
+            mono
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={5}
+            placeholder="2000"
+            value={values.maxResponseMs}
+            onChange={(e) => update("maxResponseMs", e.target.value)}
+          />
+        )}
+      </Field>
+    </fieldset>
   );
 }
 

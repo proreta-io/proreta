@@ -409,7 +409,7 @@ func TestAnnouncesCapabilitiesAndInstance(t *testing.T) {
 	h.gw.mu.Lock()
 	defer h.gw.mu.Unlock()
 	first := h.gw.helloReqs[0]
-	if !slices.Equal(first.Capabilities, []string{wire.CapTCP, wire.CapTCPProbe, wire.CapSchedule, wire.CapSchedule2}) || first.InstanceID == "" || first.SlotCounters != nil {
+	if !slices.Equal(first.Capabilities, []string{wire.CapTCP, wire.CapTCPProbe, wire.CapHTTPContent, wire.CapSchedule, wire.CapSchedule2}) || first.InstanceID == "" || first.SlotCounters != nil {
 		t.Fatalf("hello %+v", first)
 	}
 }
@@ -481,6 +481,35 @@ func TestChecksStopAtValidUntilAndResumeOnRenewal(t *testing.T) {
 	clk.Advance(2 * time.Minute) // the refresh backoff is at most a minute
 	if got := h.slots(m.MonitorID); len(got) < 5 || got[len(got)-1] <= t0.Unix()+600 {
 		t.Fatalf("no checks after the renewal: %v", got)
+	}
+}
+
+// The content rule reaches the prober from the schedule, and from the cached schedule after a
+// restart: a rule lost on the way would be a false pass.
+func TestContentRuleReachesTheProberAlsoFromTheCache(t *testing.T) {
+	dir := t.TempDir()
+	clk := newFakeClock(t0)
+	m := monitor(t0.Unix(), 60)
+	m.Content = &wire.HTTPContent{Mode: "json_field", Field: "status", Value: "ok"}
+	gw := newGateway(clk, m)
+	h := newHarness(t, gw, dir)
+	h.prob.mu.Lock()
+	h.prob.fail = func(r checks.Request) bool { return r.Content == nil || *r.Content != checks.Content(*m.Content) }
+	h.prob.mu.Unlock()
+	h.waitRunning(1)
+	clk.Advance(time.Minute + time.Second)
+	h.slots(m.MonitorID)
+	gw.down.Store(true)
+	h.restart(dir)
+	h.waitRunning(1)
+	clk.Advance(2 * time.Minute)
+	if got := h.slots(m.MonitorID); len(got) != 4 {
+		t.Fatalf("slots %v", got)
+	}
+	for _, r := range h.allReports()[1:] { // the first check may run before the hook is set
+		if !r.OK {
+			t.Fatalf("the prober did not get the rule: %+v", r)
+		}
 	}
 }
 
@@ -563,7 +592,7 @@ func TestFallsBackToPullModeOnAnOlderGateway(t *testing.T) {
 					gw.mu.Lock()
 					defer gw.mu.Unlock()
 					last := gw.helloReqs[len(gw.helloReqs)-1]
-					return slices.Equal(last.Capabilities, []string{wire.CapTCP, wire.CapTCPProbe})
+					return slices.Equal(last.Capabilities, []string{wire.CapTCP, wire.CapTCPProbe, wire.CapHTTPContent})
 				})
 			}
 		})
