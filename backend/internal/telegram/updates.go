@@ -90,8 +90,9 @@ func asks(bot notify.Bot, u update) (from int64, ok bool) {
 	case u.Message == nil || u.Message.From == nil || u.Message.From.IsBot && u.Message.SenderChat == nil:
 		return 0, false
 	}
-	_, _, addressed := command(u.Message.Text, bot.Username)
-	return u.Message.From.ID, addressed || u.Message.Chat.private() // else the talk of a group
+	// Else the talk of a group, and the commands of its other bots.
+	cmd, _, _ := command(u.Message.Text, bot.Username)
+	return u.Message.From.ID, u.Message.Chat.private() || slices.Contains([]string{"start", "link", "incidents", "oncall", "page"}, cmd)
 }
 
 // admit reports whether to handle u, and counts it once, however often it is tried after that. A
@@ -216,6 +217,9 @@ func (s *Service) linkAccount(ctx context.Context, bot notify.Bot, m message, co
 	var label string
 	err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
 		q := telegramdb.New(tx)
+		if err := q.LockCodeOwner(ctx, hashCode(code)); err != nil {
+			return fmt.Errorf("telegram: lock user: %w", err)
+		}
 		user, err := q.TakeAccountCode(ctx, telegramdb.TakeAccountCodeParams{CodeHash: hashCode(code), Now: now})
 		if err != nil {
 			return err

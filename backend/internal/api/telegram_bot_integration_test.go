@@ -1093,12 +1093,43 @@ func TestIntegrationTelegramRequestLimit(t *testing.T) {
 	if out := w.say(private(21, "/incidents"), pressed(21, "a:x:y")); strings.Count(out, "Too many requests") != 1 || strings.Contains(out, "\n") {
 		t.Fatalf("over the limit: %q", out)
 	}
-	// The talk of a group is no request.
-	if out := w.say(inGroup(21, "hello")); out != "" {
-		t.Fatalf("group talk: %s", out)
-	}
 	w.clk.Advance(time.Minute)
+	// The talk of a group and the commands of its other bots are no requests.
+	for range 32 {
+		if out := w.say(inGroup(21, "hello"), inGroup(21, "/roll")); out != "" {
+			t.Fatalf("group talk: %s", out)
+		}
+	}
 	if out := w.say(private(21, "/incidents")); out == "" || strings.Contains(out, "Too many") {
 		t.Fatalf("the next minute: %q", out)
+	}
+}
+
+// An admin action locks the user and then ends the codes; a link in progress waits for it.
+func TestIntegrationTelegramLinkDuringRevoke(t *testing.T) {
+	w := newBotWorld(t, "tgrace")
+	w.setBot(botToken)
+	ctx := context.Background()
+	code := codeOf(t, w.call(201, "POST", "/api/v1/telegram/account/codes", "", "maintainer"))
+	tx, err := w.env.AdminConn(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	user := w.userIDs["maintainer"]
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, user); err != nil {
+		t.Fatal(err)
+	}
+	answer := make(chan string, 1)
+	go func() { answer <- w.say(private(12, "/start "+code)) }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := tx.Exec(ctx, `SELECT auth_revoke_user_sessions($1)`, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if out := <-answer; !strings.Contains(out, "wrong, used or expired") {
+		t.Fatalf("link: %s", out)
 	}
 }

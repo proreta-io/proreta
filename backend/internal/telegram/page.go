@@ -394,6 +394,8 @@ func (s *Service) answerPage(ctx context.Context, bot notify.Bot, from int64, te
 		return "This page is not for you, or it does not exist any more.", true, false, nil
 	case err != nil:
 		return "", false, false, err
+	case p.Detail == pages.DetailIncidentRestricted:
+		return "This page has ended: the incident is restricted now. Look at it in Proreta.", true, true, nil
 	case p.State == pages.StateCancelled:
 		return "The incident is already resolved.", false, true, nil
 	case p.Detail == pages.DetailIncidentAcknowledged:

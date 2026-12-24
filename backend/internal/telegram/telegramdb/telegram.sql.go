@@ -196,6 +196,16 @@ func (q *Queries) LinkedMembers(ctx context.Context, arg LinkedMembersParams) ([
 	return items, nil
 }
 
+const lockCodeOwner = `-- name: LockCodeOwner :exec
+SELECT u.id FROM telegram_account_codes AS c JOIN users AS u ON u.id = c.user_id WHERE c.code_hash = $1 FOR KEY SHARE OF u
+`
+
+// The order of the admin actions that end the links: the user first, then the codes.
+func (q *Queries) LockCodeOwner(ctx context.Context, codeHash []byte) error {
+	_, err := q.db.Exec(ctx, lockCodeOwner, codeHash)
+	return err
+}
+
 const personByTelegramID = `-- name: PersonByTelegramID :one
 SELECT u.id
 FROM telegram_accounts AS a

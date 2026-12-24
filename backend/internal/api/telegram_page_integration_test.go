@@ -633,11 +633,14 @@ func TestIntegrationTelegramPageRestricted(t *testing.T) {
 	cmd := command(71, 1, "/page Down", time.Now())
 	_, buttons := w.buttonsAfter(cmd)
 	w.say(answerTo(cmd, buttons["Page about a new incident"]))
-	w.work()
+	button := buttonOf(w.work()["72"])
 	pgtest.MustExec(t, w.admin, `UPDATE incidents SET visibility = 'restricted'`)
 	w.later("2 minutes")
 	if sent := w.work(); len(sent) != 1 || !strings.Contains(textOf(sent["71"]), "The incident is restricted now") {
 		t.Fatalf("restricted: %v", sent)
+	}
+	if out := w.say(privatePress(72, button)); !strings.Contains(out, "the incident is restricted now") {
+		t.Fatalf("a late answer: %s", out)
 	}
 	if got := w.one(`SELECT state || ' ' || detail FROM pages`); got != "cancelled incident_restricted" {
 		t.Fatalf("state: %s", got)

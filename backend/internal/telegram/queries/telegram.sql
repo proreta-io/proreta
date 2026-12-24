@@ -28,6 +28,10 @@ INSERT INTO telegram_account_codes (user_id, code_hash, expires_at)
 VALUES (@user_id, @code_hash, @expires_at)
 ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at;
 
+-- name: LockCodeOwner :exec
+-- The order of the admin actions that end the links: the user first, then the codes.
+SELECT u.id FROM telegram_account_codes AS c JOIN users AS u ON u.id = c.user_id WHERE c.code_hash = @code_hash FOR KEY SHARE OF u;
+
 -- name: TakeAccountCode :one
 DELETE FROM telegram_account_codes AS c
 USING users AS u
