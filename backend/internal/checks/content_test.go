@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -140,5 +141,29 @@ func TestProbeContentSlowBody(t *testing.T) {
 	r := p.Probe(context.Background(), Request{URL: "https://slow.test/", Timeout: 300 * time.Millisecond, Content: &Content{Mode: ContentNotContains, Value: "error"}})
 	if r.OK || r.ErrorKind != KindTimeout || r.Cancelled || time.Since(start) > 2*time.Second {
 		t.Fatalf("got %+v after %v", r, time.Since(start))
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
+
+// A server that sees the check hang up can still end its answer cleanly, so the cut body reads as a
+// complete one. The check timed out all the same.
+func TestProbeContentCleanEndAfterTimeout(t *testing.T) {
+	p := NewHTTPSProber(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := readerFunc(func([]byte) (int, error) {
+			<-r.Context().Done()
+			return 0, io.EOF
+		})
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(body), Request: r}, nil
+	})})
+	r := p.Probe(context.Background(), Request{URL: "https://slow.test/", Timeout: 20 * time.Millisecond, Content: &Content{Mode: ContentNotContains, Value: "error"}})
+	if r.OK || r.ErrorKind != KindTimeout {
+		t.Fatalf("got %+v", r)
 	}
 }

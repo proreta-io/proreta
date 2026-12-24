@@ -202,6 +202,10 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 	}
 	if req.Content != nil {
 		kind, err := req.Content.check(resp)
+		if err == nil {
+			// The server can end the answer cleanly when the check hangs up, so a cut body reads as complete.
+			err = ctx.Err()
+		}
 		if err != nil {
 			if errors.Is(parent.Err(), context.Canceled) {
 				return Result{CheckedAt: res.CheckedAt, Cancelled: true}
