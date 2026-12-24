@@ -24,7 +24,27 @@ const ActionPasswordChanged = "auth.password_changed"
 // login limiter under a prefix a login (which cannot contain ":") never has.
 func accountLimiterKey(userID string) string { return "account:" + userID }
 
-// ChangePasswordInput is a user changing its own password.
+// freshProviderSignIn is how long after a provider sign-in its session may set a password without the
+// current one.
+const freshProviderSignIn = 10 * time.Minute
+
+// freshFromProvider reports whether the session p may change the password without the current one: a
+// provider has just proven the address of the account, which is also what a password reset by email
+// asks for. A password somebody else issued is never skipped.
+func (s *Service) freshFromProvider(ctx context.Context, q *authdb.Queries, p Principal) (bool, error) {
+	if p.MustChangePassword {
+		return false, nil
+	}
+	fresh, err := q.SessionFreshFromProvider(ctx, authdb.SessionFreshFromProviderParams{
+		SessionID: p.SessionID, NotBefore: s.clock.Now().Add(-freshProviderSignIn),
+	})
+	if err != nil {
+		return false, fmt.Errorf("get provider sign-in: %w", err)
+	}
+	return fresh, nil
+}
+
+// ChangePasswordInput is a user changing its own password. Current is empty when the user left it out.
 type ChangePasswordInput struct {
 	Current   string
 	New       string
@@ -35,7 +55,8 @@ type ChangePasswordInput struct {
 // ChangePassword verifies the current password, stores the new one and replaces every session of
 // the user with one new session in the current organization: the other devices are signed out,
 // the caller stays signed in with a new token and CSRF token. Policy failures and a wrong
-// current password are *validation.Error. A user without a password gets ErrNoPassword.
+// current password are *validation.Error. A user without a password gets ErrNoPassword. The current
+// password may be left out right after a provider sign-in (freshFromProvider).
 //
 // Verification uses the login's bounded hashing queue and counts against the per-IP limiter
 // (shared with logins and registrations) and a per-account one; a wrong current password stays
@@ -46,9 +67,14 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		return LoginResult{}, errors.New("auth: BootstrapAdmin has not run")
 	}
 	var cred authdb.GetUserCredentialRow
+	skipCurrent := false
 	err := db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
+		q := authdb.New(tx)
 		var err error
-		cred, err = authdb.New(tx).GetUserCredential(ctx, p.UserID)
+		if cred, err = q.GetUserCredential(ctx, p.UserID); err != nil || in.Current != "" {
+			return err
+		}
+		skipCurrent, err = s.freshFromProvider(ctx, q, p)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && cred.Status != userStatusActive {
@@ -65,6 +91,9 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		return LoginResult{}, ErrNoPassword
 	}
 	var verr validation.Error
+	if in.Current == "" && !skipCurrent {
+		verr.Add("currentPassword", "is required")
+	}
 	if msg := passwordPolicy(in.New, cred.Email, true); msg != "" {
 		verr.Add("newPassword", msg)
 	} else if in.New == in.Current {
@@ -100,9 +129,11 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		refund()
 		return LoginResult{}, s.passwordRateLimitedErr(ctx, err)
 	}
-	match := current.Verify(in.Current)
+	// Without the current password the new one is compared with it here: it must differ either way.
+	unchanged := skipCurrent && current.Verify(in.New)
+	match := skipCurrent || current.Verify(in.Current)
 	var phc string
-	if match {
+	if match && !unchanged {
 		phc, err = crypto.HashPassword(in.New, s.dummy.Params)
 	}
 	<-s.hashSem
@@ -113,16 +144,18 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 	if !match {
 		return LoginResult{}, s.wrongCurrentPassword(ctx, p)
 	}
+	if unchanged {
+		// Stays counted, like a wrong current password: the answer confirms a guess.
+		s.passwordChanges.WithLabelValues("invalid").Inc()
+		verr.Add("newPassword", "must differ from the current password")
+		return LoginResult{}, verr.Err()
+	}
 
 	var res LoginResult
 	err = db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
 		q := authdb.New(tx)
 		now := s.clock.Now()
-		if _, err := q.LockLiveSession(ctx, authdb.LockLiveSessionParams{ID: p.SessionID, Now: now}); errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnauthenticated
-		} else if err != nil {
-			return fmt.Errorf("lock session: %w", err)
-		}
+		// The user before the session, like a logout or an organization switch.
 		u, err := q.LockUserForPasswordChange(ctx, p.UserID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
@@ -132,6 +165,11 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		}
 		if u.Status != userStatusActive {
 			return ErrUnauthenticated
+		}
+		if _, err := q.LockLiveSession(ctx, authdb.LockLiveSessionParams{ID: p.SessionID, Now: now}); errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnauthenticated
+		} else if err != nil {
+			return fmt.Errorf("lock session: %w", err)
 		}
 		if u.PasswordHash == nil || *u.PasswordHash != *cred.PasswordHash {
 			return errCredentialChanged
@@ -159,10 +197,14 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		if err != nil {
 			return err
 		}
+		meta := map[string]any{"sessionsRevoked": n}
+		if skipCurrent {
+			meta["via"] = "provider_sign_in"
+		}
 		if err := audit.Record(ctx, tx, audit.Entry{
 			TenantID: p.TenantID, ActorUserID: &p.UserID, Action: ActionPasswordChanged,
 			EntityType: "user", EntityID: p.UserID.String(), IP: in.IP,
-			Metadata: map[string]any{"sessionsRevoked": n},
+			Metadata: meta,
 		}); err != nil {
 			return err
 		}

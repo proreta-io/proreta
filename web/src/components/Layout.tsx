@@ -8,6 +8,7 @@ import { usePermissions } from "../lib/permissions";
 import ErrorBoundary from "./ErrorBoundary";
 import ProjectSwitcher from "./ProjectSwitcher";
 import UserMenu from "./UserMenu";
+import LinkedAccountBanner from "./LinkedAccountBanner";
 import VerifyEmailBanner from "./VerifyEmailBanner";
 import { Button, buttonClass, cx } from "./ui";
 
@@ -141,6 +142,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
         )}
       </header>
       <div className={PAGE}>
+        <LinkedAccountBanner />
         <VerifyEmailBanner />
       </div>
       <main className={cx(PAGE, "flex flex-1 flex-col pb-16")}>

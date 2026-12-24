@@ -768,7 +768,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, p Principal, token strin
 		if err != nil {
 			return err
 		}
-		sess, err := s.insertSession(ctx, q, t.tenantID, p.UserID, ip, userAgent, p.PasswordSession)
+		sess, err := s.replaceSession(ctx, tx, p, t.tenantID, ip, userAgent)
 		if err != nil {
 			return err
 		}
@@ -793,7 +793,6 @@ func (s *Service) AcceptInvitation(ctx context.Context, p Principal, token strin
 		return LoginResult{}, fmt.Errorf("auth: accept invitation: %w", err)
 	}
 	s.inviteLimit.Refund(key)
-	s.endSession(ctx, p)
 	s.log.InfoContext(ctx, "invitation accepted", "user_id", p.UserID, "tenant_id", t.tenantID)
 	return res, nil
 }

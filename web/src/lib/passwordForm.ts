@@ -13,9 +13,10 @@ export type PasswordChangeErrors = Partial<Record<PasswordChangeField, string>>;
 export function validatePasswordChange(
   values: PasswordChangeValues,
   login: string,
+  currentRequired = true,
 ): PasswordChangeErrors {
   const errors: PasswordChangeErrors = {};
-  if (values.current === "") errors.current = "Enter your current password";
+  if (currentRequired && values.current === "") errors.current = "Enter your current password";
   const length = codePoints(values.next);
   if (length < PASSWORD_MIN) {
     errors.next = `Use at least ${PASSWORD_MIN} characters`;

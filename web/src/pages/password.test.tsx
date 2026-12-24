@@ -89,6 +89,70 @@ describe("change password on the profile page", () => {
     expect(screen.getByRole("heading", { name: "Profile" })).toBeInTheDocument();
   });
 
+  it("does not ask for the current password right after a provider sign-in", async () => {
+    let body: unknown;
+    mockApi({
+      ...identities(),
+      "GET /api/v1/auth/me": () => json({ ...session, currentPasswordRequired: false }),
+      "POST /api/v1/auth/password": async (r) => {
+        body = await r.json();
+        return json({ ...session, currentPasswordRequired: true });
+      },
+    });
+    renderApp("/profile");
+    await userEvent.type(await screen.findByLabelText("New password"), NEW);
+    await userEvent.type(screen.getByLabelText("Confirm new password"), NEW);
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+    await submit();
+    expect(await screen.findByText(/Password changed\./)).toBeInTheDocument();
+    expect(body).toEqual({ newPassword: NEW });
+    // The new session needs the current password again.
+    expect(await screen.findByLabelText("Current password")).toBeInTheDocument();
+  });
+
+  it("asks for the current password when the time after the sign-in ran out", async () => {
+    mockApi({
+      ...identities(),
+      "GET /api/v1/auth/me": () => json({ ...session, currentPasswordRequired: false }),
+      "POST /api/v1/auth/password": () =>
+        problem(422, "Validation failed", {
+          type: "urn:proreta:problem:validation",
+          fieldErrors: [{ field: "currentPassword", message: "is required" }],
+        }),
+    });
+    renderApp("/profile");
+    await userEvent.type(await screen.findByLabelText("New password"), NEW);
+    await userEvent.type(screen.getByLabelText("Confirm new password"), NEW);
+    await submit();
+    expect(await screen.findByText("Current password is required")).toBeInTheDocument();
+    expect(screen.getByLabelText("Current password")).toHaveFocus();
+    expect(screen.getByLabelText("New password")).toHaveValue(NEW);
+  });
+
+  it("says how to go on without the current password when a provider has the same address", async () => {
+    mockApi({
+      ...signedIn,
+      ...identities(),
+      "GET /api/v1/auth/identities": () =>
+        json({
+          items: [
+            {
+              provider: "google",
+              email: session.user.login,
+              createdAt: "2026-01-01T00:00:00Z",
+              lastLoginAt: null,
+            },
+          ],
+          passwordSet: true,
+          passwordLoginEnabled: true,
+        }),
+    });
+    renderApp("/profile");
+    expect(
+      await screen.findByText(/sign out, sign in with Google and set a new one within 10 minutes/),
+    ).toBeInTheDocument();
+  });
+
   it("explains the rate limit", async () => {
     mockApi({
       ...signedIn,

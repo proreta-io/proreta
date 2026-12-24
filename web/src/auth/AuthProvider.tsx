@@ -23,7 +23,7 @@ export interface AuthValue {
   ) => Promise<void>;
   logout: () => Promise<void>;
   /** Changes the password; the other devices are signed out and this session is replaced. */
-  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  changePassword: (currentPassword: string | undefined, newPassword: string) => Promise<void>;
   /** Moves the session to another organization; every cached answer of the old one is dropped. */
   switchOrganization: (organizationId: string) => Promise<void>;
   /** Joins an organization with an invitation; the session moves there. */
