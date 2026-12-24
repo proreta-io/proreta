@@ -35,7 +35,9 @@ describe("change password on the profile page", () => {
     await fill("old passphrase 1", NEW);
     await submit();
     expect(
-      await screen.findByText(/Password changed\. Your other devices were signed out/),
+      await screen.findByText(
+        /Password changed\. Your other devices were signed out.*connect it again/,
+      ),
     ).toBeInTheDocument();
     expect(body).toEqual({ currentPassword: "old passphrase 1", newPassword: NEW });
     // The CSRF token of the new session is used from now on, and the form is empty again.

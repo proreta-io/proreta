@@ -103,7 +103,8 @@ export default function Profile() {
             Change password
           </h2>
           <p className="max-w-[60ch] text-muted-foreground">
-            Your other devices are signed out when the password changes.
+            When the password changes, your other devices are signed out, your API tokens stop
+            working, and Telegram is disconnected.
             {auth.session?.currentPasswordRequired === false
               ? " You have just signed in with a provider, so you do not need the current password for the first 10 minutes."
               : matchingProvider &&

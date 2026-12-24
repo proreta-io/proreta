@@ -39,7 +39,16 @@ If the token leaks, send `/revoke` to `@BotFather` at once and store the new tok
 
 Only you can link your account. The page of an on-call schedule and its form show who connected Telegram, and warn about the people that a page cannot reach. The person who edits the schedule can copy a link to the profile page for them. That link has no code. Everybody with an organization role sees who connected Telegram, but not the Telegram name or ID.
 
-The code in the link works once, for 10 minutes. Do not give it to another person: the Telegram account that uses it acts as you. The link belongs to your user, so it works for all your organizations. A Telegram account belongs to one user at a time: a new link replaces the earlier one. To remove the link, press **Disconnect Telegram** in the same section.
+The code in the link works once, for 10 minutes. Do not give it to another person: the Telegram account that uses it acts as you. The link belongs to your user, so it works for all your organizations. A Telegram account belongs to one user at a time. The bot refuses an account that is linked to another active user: that user presses **Disconnect Telegram** in their own profile first. To remove your link, press **Disconnect Telegram** in the same section.
+
+**Connect Telegram again after a password change.** Proreta ends the link together with the sessions and the API tokens of the user, so a person who had the session for a moment does not keep the bot. This happens when:
+
+- you change or reset your password,
+- a platform admin resets it, signs you out everywhere or disables your account,
+- the admin password in the deployment changes (for the configured admin),
+- you sign in with a provider for the first time and Proreta links it to your account by the email address.
+
+**Until you connect again, no page reaches you.** The schedule pages warn about it.
 
 ## Link a group
 You need the permission `channel.manage` ([Roles and permissions](../roles.md)) and a linked account.
@@ -81,6 +90,7 @@ The person gets a message with the reason and an **Acknowledge** button. The bot
 | No answer | 2 minutes after the third message there is no answer. **Call the person.** A later press still counts, and you hear about it |
 | Did not reach | The person blocked the bot, has no linked account any more, left the organization, the organization is suspended, or Telegram did not take the message for 5 minutes |
 | Resolved | The incident ended before an answer |
+| Restricted | Somebody made the incident restricted. The bot does not deal with such an incident. **Call the person** |
 
 The bot pages nobody, and says why, when nobody is on call, when the person is not active in the organization, when the person has no linked account, or when you are on call yourself. It does not page a next person.
 

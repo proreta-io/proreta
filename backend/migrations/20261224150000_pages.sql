@@ -93,19 +93,23 @@ $$;
 REVOKE ALL ON FUNCTION claim_pages(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION claim_pages(integer) TO proreta_worker;
 
--- How to reach a person of the current organization (app.tenant_id). chat_id is null when the bot must
--- not write to the person: no link, no active account, or no member any more.
+-- How to reach a person of the current organization (app.tenant_id): a member, or somebody in one of its
+-- pages. No row for anybody else. chat_id is null when the bot must not write to the person: no link, no
+-- active account, or no member any more. name is the display name, which can be empty.
 -- +goose StatementBegin
 CREATE FUNCTION page_contact(p_user uuid) RETURNS TABLE(name text, member boolean, chat_id bigint, bot_id bigint)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
-    SELECT COALESCE(NULLIF(u.display_name, ''), u.email::text), m.user_id IS NOT NULL, a.telegram_user_id, a.bot_id
+    SELECT u.display_name, m.user_id IS NOT NULL, a.telegram_user_id, a.bot_id
     FROM users AS u
     LEFT JOIN memberships AS m ON m.user_id = u.id AND u.status = 'active'
          AND m.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
     LEFT JOIN telegram_accounts AS a ON a.user_id = m.user_id AND NOT u.password_must_change
     WHERE u.id = p_user
+      AND (m.user_id IS NOT NULL
+           OR EXISTS (SELECT 1 FROM pages AS p WHERE p.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+                      AND (p.person_id = p_user OR p.caller_id = p_user)))
 $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION page_contact(uuid) FROM PUBLIC;

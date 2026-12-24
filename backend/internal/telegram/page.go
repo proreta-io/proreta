@@ -161,9 +161,9 @@ func onDuty(sc oncall.Schedule) string {
 	case sc.Now.Duty == nil:
 		return "⚠️ <b>nobody</b>" + until
 	case !sc.Now.Person.Available:
-		return "⚠️ <b>" + notify.Escape(sc.Now.Person.Label) + "</b>" + until + ", but this person is not active in the organization any more"
+		return "⚠️ <b>" + notify.Escape(notify.PersonName(sc.Now.Person.Name)) + "</b>" + until + ", but this person is not active in the organization any more"
 	}
-	return "<b>" + notify.Escape(sc.Now.Person.Label) + "</b>" + until
+	return "<b>" + notify.Escape(notify.PersonName(sc.Now.Person.Name)) + "</b>" + until
 }
 
 // askPage answers /page: it asks for the project when there are several, and then for the incident.
@@ -266,11 +266,11 @@ func (s *Service) askIncident(ctx context.Context, bot notify.Bot, command messa
 		}
 		rows = append(rows, []notify.TelegramButton{{Text: "About: " + cutRunes(incidentName(in), 50), Data: buttonData(pressPageIncident, tenant, in.ID)}})
 	}
-	return s.ask(ctx, bot, command, "<b>"+notify.Escape(t.Person.Label)+"</b> is on call ("+notify.Escape(t.Schedule)+"). Page this person?", rows)
+	return s.ask(ctx, bot, command, "<b>"+notify.Escape(notify.PersonName(t.Person.Name))+"</b> is on call ("+notify.Escape(t.Schedule)+"). Page this person?", rows)
 }
 
 func problemText(t pages.Target) string {
-	name := "<b>" + notify.Escape(t.Person.Label) + "</b>"
+	name := "<b>" + notify.Escape(notify.PersonName(t.Person.Name)) + "</b>"
 	switch t.Problem {
 	case pages.ProblemNoSchedule:
 		return "❌ I page nobody: this project has no on-call schedule."
@@ -336,7 +336,12 @@ func (s *Service) pressPage(ctx context.Context, bot notify.Bot, p press, action
 	in := pages.Input{Key: fmt.Sprintf("telegram:%d:%s:%d", bot.ID, cmd.Chat.id(), cmd.ID), ProjectID: id, Reason: reason}
 	switch action {
 	case pressPageProject:
-		return "", false, false, s.askIncident(ctx, bot, cmd, m, id)
+		if err := s.askIncident(ctx, bot, cmd, m, id); err != nil {
+			return "", false, false, err
+		}
+		// One command pages about one project: the other choices go.
+		s.dropButtons(ctx, bot, p)
+		return "", false, false, nil
 	case pressPageIncident:
 		inc, err := s.Incidents.Get(ctx, m.incidents(), id)
 		if refused(err) || err == nil && inc.ProjectID == nil {
@@ -368,9 +373,7 @@ func (s *Service) pressPage(ctx context.Context, bot notify.Bot, p press, action
 		}
 		return "I page nobody.", true, false, nil
 	}
-	if err := s.API.SetButtons(ctx, bot.Token, p.Message.Chat.id(), p.Message.ID, nil); err != nil {
-		s.Log.InfoContext(ctx, "telegram button not removed", "error", err)
-	}
+	s.dropButtons(ctx, bot, p)
 	if !page.New {
 		return "You already started this page.", false, false, nil
 	}

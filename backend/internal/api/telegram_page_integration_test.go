@@ -8,7 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
 
@@ -117,7 +121,7 @@ func TestIntegrationTelegramPage(t *testing.T) {
 	w.schedule("Night <ops>", []string{w.alpha}, onCall)
 	w.schedule("Secret", []string{w.beta}, w.people["bMember"].id)
 	out := w.say(private(51, "/oncall"))
-	if !strings.Contains(out, "Night &lt;ops&gt; (Alpha): <b>p-maintainer@example.com</b>") || strings.Contains(out, "Secret") || strings.Contains(out, "bmember") {
+	if !strings.Contains(out, "Night &lt;ops&gt; (Alpha): <b>Name p-maintainer</b>") || strings.Contains(out, "Secret") || strings.Contains(out, "bmember") {
 		t.Fatalf("on call: %s", out)
 	}
 	for id, want := range map[int64]string{53: "no project where you can page", 99: "not linked"} {
@@ -142,7 +146,7 @@ func TestIntegrationTelegramPage(t *testing.T) {
 	secret := w.incident(w.alpha, `,"visibility":"restricted"`)
 	cmd := command(51, 10, "/page Shop <down>", now)
 	out, buttons := w.buttonsAfter(cmd)
-	if !strings.Contains(out, "p-maintainer@example.com</b> is on call") || len(buttons) != 2 || buttons["About: Disk <full>"] == "" {
+	if !strings.Contains(out, "Name p-maintainer</b> is on call") || len(buttons) != 2 || buttons["About: Disk <full>"] == "" {
 		t.Fatalf("question: %s %v", out, buttons)
 	}
 	fresh := buttons["Page about a new incident"]
@@ -159,7 +163,7 @@ func TestIntegrationTelegramPage(t *testing.T) {
 		t.Fatalf("pages: %s", got)
 	}
 	out = w.say(answerTo(cmd, fresh), answerTo(cmd, fresh), answerTo(cmd, buttons["About: Disk <full>"]))
-	if strings.Count(out, "Paging <b>p-maintainer@example.com</b>") != 1 || strings.Count(out, "already started") != 2 {
+	if strings.Count(out, "Paging <b>Name p-maintainer</b>") != 1 || strings.Count(out, "already started") != 2 {
 		t.Fatalf("start: %s", out)
 	}
 	incident := w.one(`SELECT i.id::text FROM pages p JOIN incidents i ON i.id = p.incident_id WHERE i.title = 'Shop <down>' AND i.status = 'open' AND i.acknowledged_at IS NULL`)
@@ -169,10 +173,10 @@ func TestIntegrationTelegramPage(t *testing.T) {
 
 	// One message to the person, one to the caller; nothing more until it is time to repeat.
 	sent := w.work()
-	if m := sent["52"]; !strings.Contains(textOf(m), "Shop &lt;down&gt;") || !strings.Contains(textOf(m), "p-amember@example.com pages you") || !strings.HasPrefix(buttonOf(m), "p:") {
+	if m := sent["52"]; !strings.Contains(textOf(m), "Shop &lt;down&gt;") || !strings.Contains(textOf(m), "Name p-amember pages you") || !strings.HasPrefix(buttonOf(m), "p:") {
 		t.Fatalf("page: %v", sent)
 	}
-	if !strings.Contains(textOf(sent["51"]), "Sent to <b>p-maintainer") {
+	if !strings.Contains(textOf(sent["51"]), "Sent to <b>Name p-maintainer") {
 		t.Fatalf("report: %v", sent)
 	}
 	answer := buttonOf(sent["52"])
@@ -231,7 +235,7 @@ func TestIntegrationTelegramPage(t *testing.T) {
 		answer = buttonOf(sent["52"])
 		w.later("2 minutes")
 	}
-	if sent = w.work(); len(sent) != 1 || !strings.Contains(textOf(sent["51"]), "No answer</b> from <b>p-maintainer") || !strings.Contains(textOf(sent["51"]), "Messages sent: 3") {
+	if sent = w.work(); len(sent) != 1 || !strings.Contains(textOf(sent["51"]), "No answer</b> from <b>Name p-maintainer") || !strings.Contains(textOf(sent["51"]), "Messages sent: 3") {
 		t.Fatalf("no answer: %v", sent)
 	}
 	// A late answer still counts, and the caller hears it, however late.
@@ -342,7 +346,7 @@ func TestIntegrationTelegramPageProblems(t *testing.T) {
 	now := time.Now()
 	ask := func(msg int64) string { t.Helper(); return w.say(command(61, msg, "/page Down", now)) }
 
-	if out := ask(1); !strings.Contains(out, "I page nobody") || !strings.Contains(out, "p-member@example.com") || !strings.Contains(out, "not linked a Telegram account") {
+	if out := ask(1); !strings.Contains(out, "I page nobody") || !strings.Contains(out, "Name p-member") || !strings.Contains(out, "not linked a Telegram account") {
 		t.Fatalf("not linked: %s", out)
 	}
 	w.link("member", 62)
@@ -357,7 +361,7 @@ func TestIntegrationTelegramPageProblems(t *testing.T) {
 	if out := w.say(answerTo(cmd, fresh)); !strings.Contains(out, "not active in the organization") {
 		t.Fatalf("unavailable: %s", out)
 	}
-	if out := w.say(private(61, "/oncall")); !strings.Contains(out, "p-member@example.com") || !strings.Contains(out, "not active") {
+	if out := w.say(private(61, "/oncall")); !strings.Contains(out, "Name p-member") || !strings.Contains(out, "not active") {
 		t.Fatalf("on call, unavailable: %s", out)
 	}
 	pgtest.MustExec(t, w.admin, `DELETE FROM on_call_projects WHERE schedule_id = '`+alpha+`'`)
@@ -412,7 +416,7 @@ func TestIntegrationTelegramPageProblems(t *testing.T) {
 		t.Fatalf("late press: %s", out)
 	}
 	w.clk.Advance(-16 * time.Minute)
-	if out := w.say(answerTo(cmd, buttons["Page about a new incident"])); !strings.Contains(out, "Paging <b>p-maintainer@example.com") {
+	if out := w.say(answerTo(cmd, buttons["Page about a new incident"])); !strings.Contains(out, "Paging <b>Name p-maintainer") {
 		t.Fatalf("page in the second organization: %s", out)
 	}
 	if got := w.one(`SELECT string_agg(p.tenant_id::text || ' ' || i.tenant_id::text, ',') FROM pages p JOIN incidents i ON i.id = p.incident_id`); got != second+" "+second {
@@ -563,4 +567,97 @@ func TestIntegrationTelegramOnCallContacts(t *testing.T) {
 
 	pgtest.MustExec(t, w.admin, `UPDATE users SET status = 'disabled' WHERE id = '`+w.userIDs["member"]+`'`)
 	want(true, "owner")
+}
+
+// The bot shows no email address: not everybody who reads it may see the address in Proreta.
+func TestIntegrationTelegramHidesEmail(t *testing.T) {
+	w := newBotWorld(t, "tgnames")
+	w.setBot(botToken)
+	pgtest.MustExec(t, w.admin, `UPDATE users SET display_name = ''`)
+	w.link("owner", 71)
+	w.link("maintainer", 72)
+	ch := w.linkGroup("maintainer", 72, `{"projectId":"`+w.alpha+`"}`)
+	w.schedule("A", []string{w.alpha}, w.userIDs["maintainer"])
+	const nameless = "a member without a display name"
+	if out := w.say(private(71, "/oncall")); !strings.Contains(out, nameless) {
+		t.Fatalf("on call: %s", out)
+	}
+	cmd := command(71, 1, "/page Down", time.Now())
+	out, buttons := w.buttonsAfter(cmd)
+	if !strings.Contains(out, nameless) {
+		t.Fatalf("question: %s", out)
+	}
+	if out = w.say(answerTo(cmd, buttons["Page about a new incident"])); !strings.Contains(out, "Paging <b>"+nameless) {
+		t.Fatalf("start: %s", out)
+	}
+	sent := w.work()
+	if !strings.Contains(textOf(sent["72"]), nameless+" pages you") {
+		t.Fatalf("page: %v", sent)
+	}
+	w.deliver()
+	w.say(privatePress(72, buttonOf(sent["72"])))
+	if group := w.deliver(); len(group) != 1 || !strings.Contains(textOf(group[0]), nameless) {
+		t.Fatalf("group %s: %v", ch, group)
+	}
+}
+
+// One command pages about one project: after a choice the question has no buttons.
+func TestIntegrationTelegramPageOneProject(t *testing.T) {
+	w := newBotWorld(t, "tgpageone")
+	w.setBot(botToken)
+	w.link("owner", 71)
+	w.schedule("A", []string{w.alpha, w.beta}, w.userIDs["maintainer"])
+	cmd := command(71, 1, "/page Down", time.Now())
+	_, buttons := w.buttonsAfter(cmd)
+	if len(buttons) != 2 {
+		t.Fatalf("projects: %v", buttons)
+	}
+	w.tg.take("editMessageReplyMarkup")
+	for _, data := range buttons {
+		w.say(answerTo(cmd, data))
+		break
+	}
+	if edits := w.tg.take("editMessageReplyMarkup"); len(edits) != 1 || edits[0]["message_id"] != float64(88) || buttonOf(edits[0]) != "" {
+		t.Fatalf("the choices stay: %v", edits)
+	}
+}
+
+// A page ends when its incident becomes restricted, and page_contact knows only the people of the
+// organization and of its pages.
+func TestIntegrationTelegramPageRestricted(t *testing.T) {
+	w := newBotWorld(t, "tgpagehide")
+	w.setBot(botToken)
+	w.link("owner", 71)
+	w.link("maintainer", 72)
+	w.schedule("A", []string{w.alpha}, w.userIDs["maintainer"])
+	cmd := command(71, 1, "/page Down", time.Now())
+	_, buttons := w.buttonsAfter(cmd)
+	w.say(answerTo(cmd, buttons["Page about a new incident"]))
+	w.work()
+	pgtest.MustExec(t, w.admin, `UPDATE incidents SET visibility = 'restricted'`)
+	w.later("2 minutes")
+	if sent := w.work(); len(sent) != 1 || !strings.Contains(textOf(sent["71"]), "The incident is restricted now") {
+		t.Fatalf("restricted: %v", sent)
+	}
+	if got := w.one(`SELECT state || ' ' || detail FROM pages`); got != "cancelled incident_restricted" {
+		t.Fatalf("state: %s", got)
+	}
+
+	pgtest.MustExec(t, w.admin, `INSERT INTO users (id, email, display_name) VALUES ('01920000-0000-7000-8000-0000000000c1', 'elsewhere@example.com', 'Elsewhere')`)
+	contacts := func(user string) string {
+		var n string
+		if err := db.WithTenantTx(context.Background(), w.env.Pool(t, w.env.WorkerURL, 1), uuid.MustParse(w.one(`SELECT tenant_id::text FROM pages`)), func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), `SELECT count(*) || ' ' || coalesce(string_agg(member::text, ''), '') FROM page_contact($1)`, user).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := contacts("01920000-0000-7000-8000-0000000000c1"); got != "0 " {
+		t.Fatalf("a stranger: %s", got)
+	}
+	pgtest.MustExec(t, w.admin, `DELETE FROM memberships WHERE user_id = '`+w.userIDs["maintainer"]+`'`)
+	if got := contacts(w.userIDs["maintainer"]); got != "1 false" {
+		t.Fatalf("a former member in a page: %s", got)
+	}
 }

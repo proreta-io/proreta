@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/proreta-io/proreta/backend/internal/incidents"
+	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 )
 
@@ -34,6 +36,7 @@ const (
 	DetailNotSent              = "not_sent"
 	DetailIncidentAcknowledged = "incident_acknowledged"
 	DetailIncidentResolved     = "incident_resolved"
+	DetailIncidentRestricted   = "incident_restricted"
 )
 
 // Claim is the right of one jobs process to work on a page until its lease ends.
@@ -69,9 +72,11 @@ type Contact struct {
 func contact(ctx context.Context, tx pgx.Tx, user uuid.UUID, botID int64) (Contact, error) {
 	var c Contact
 	var chat, bot *int64
-	if err := tx.QueryRow(ctx, `SELECT name, member, chat_id, bot_id FROM page_contact($1)`, user).Scan(&c.Name, &c.Member, &chat, &bot); err != nil {
+	err := tx.QueryRow(ctx, `SELECT name, member, chat_id, bot_id FROM page_contact($1)`, user).Scan(&c.Name, &c.Member, &chat, &bot)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) { // no row: not a person of this organization
 		return Contact{}, fmt.Errorf("pages: contact: %w", err)
 	}
+	c.Name = notify.PersonName(c.Name)
 	if chat != nil && bot != nil && *bot == botID {
 		c.ChatID = *chat
 	}
@@ -100,16 +105,17 @@ var ErrClaimLost = errors.New("pages: claim lost")
 func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
 	var w Work
 	var person, caller uuid.UUID
-	var acknowledged, resolved, live, due bool
+	var acknowledged, resolved, restricted, live, due bool
 	var reported string
 	var age, untold float64
 	err := tx.QueryRow(ctx, `SELECT p.id, p.incident_id, p.state, coalesce(p.detail, ''), p.reason, p.attempts, p.person_id, p.caller_id, p.reported_state, t.name,
 			CASE WHEN m.id IS NOT NULL THEN m.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR m.acknowledged_at > p.created_at) ELSE i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged END,
-			CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL ELSE i.resolved_at IS NOT NULL END, t.status = 'active', p.next_at <= now(), extract(epoch FROM now() - p.created_at)::float8, extract(epoch FROM now() - coalesce(p.ended_at, p.created_at))::float8
+			CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL ELSE i.resolved_at IS NOT NULL END,
+			i.visibility <> $4 OR i.source = $5 OR coalesce(m.visibility <> $4 OR m.source = $5, false), t.status = 'active', p.next_at <= now(), extract(epoch FROM now() - p.created_at)::float8, extract(epoch FROM now() - coalesce(p.ended_at, p.created_at))::float8
 		FROM pages p JOIN incidents i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
 			LEFT JOIN incidents m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id JOIN tenants t ON t.id = p.tenant_id
-		WHERE p.tenant_id = $1 AND p.id = $2 AND p.claim_token = $3 FOR UPDATE OF p`, c.TenantID, c.ID, c.Token).
-		Scan(&w.ID, &w.IncidentID, &w.State, &w.Detail, &w.Reason, &w.Attempts, &person, &caller, &reported, &w.Organization, &acknowledged, &resolved, &live, &due, &age, &untold)
+		WHERE p.tenant_id = $1 AND p.id = $2 AND p.claim_token = $3 FOR UPDATE OF p`, c.TenantID, c.ID, c.Token, incidents.VisibilityTenant, incidents.SourceSecurity).
+		Scan(&w.ID, &w.IncidentID, &w.State, &w.Detail, &w.Reason, &w.Attempts, &person, &caller, &reported, &w.Organization, &acknowledged, &resolved, &restricted, &live, &due, &age, &untold)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Work{}, ErrClaimLost
 	}
@@ -131,6 +137,8 @@ func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
 			state, detail = StateAcknowledged, DetailIncidentAcknowledged
 		case resolved:
 			state, detail = StateCancelled, DetailIncidentResolved
+		case restricted: // the bot does not deal with such an incident, and the person may not see it any more
+			state, detail = StateCancelled, DetailIncidentRestricted
 		case !live:
 			state, detail = StateFailed, DetailInactive
 		case !due:

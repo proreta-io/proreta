@@ -193,6 +193,9 @@ func reportText(w pages.Work) string {
 	case pages.StateNoAnswer:
 		return fmt.Sprintf("❌ <b>No answer</b> from %s. Messages sent: %d. A message does not pass a muted phone. Call the person.", name, w.Attempts)
 	case pages.StateCancelled:
+		if w.Detail == pages.DetailIncidentRestricted {
+			return "❌ The incident is restricted now, so the page to " + name + " ended without an answer. Call the person."
+		}
 		return "The incident is resolved, so the page to " + name + " ended without an answer."
 	}
 	why := map[string]string{

@@ -82,6 +82,35 @@ const (
 	textHelp     = "/incidents shows the open incidents.\n/oncall shows who is on call.\n/page with a reason sends a message to the person on call.\n\nTo link a group, make a code in Proreta: Notification channels, Link a Telegram group."
 )
 
+// asks returns the account that asks the bot for something with u; false when nobody does.
+func asks(bot notify.Bot, u update) (from int64, ok bool) {
+	switch {
+	case u.Press != nil:
+		return u.Press.From.ID, true
+	case u.Message == nil || u.Message.From == nil || u.Message.From.IsBot && u.Message.SenderChat == nil:
+		return 0, false
+	}
+	_, _, addressed := command(u.Message.Text, bot.Username)
+	return u.Message.From.ID, addressed || u.Message.Chat.private() // else the talk of a group
+}
+
+// admit reports whether to handle u, and counts it once, however often it is tried after that. A
+// request over the limit gets an answer.
+func (s *Service) admit(ctx context.Context, bot notify.Bot, u update) bool {
+	from, ok := asks(bot, u)
+	if !ok {
+		return false
+	}
+	key := strconv.FormatInt(from, 10)
+	if ok, _ := s.requests.Reserve(key); ok {
+		return true
+	}
+	if ok, _ := s.refusals.Reserve(key); ok {
+		s.tell(ctx, bot, u, "Too many requests. I did not do this one. Try again in a minute.")
+	}
+	return false
+}
+
 // handle does what one update asks for. An error means nothing is known to be done, and the
 // update is handled again: everything here can run twice.
 func (s *Service) handle(ctx context.Context, bot notify.Bot, u update) error {
@@ -89,22 +118,10 @@ func (s *Service) handle(ctx context.Context, bot notify.Bot, u update) error {
 	logging.SetVia(ctx, "telegram")
 	switch {
 	case u.Press != nil:
-		if ok, _ := s.requests.Reserve(strconv.FormatInt(u.Press.From.ID, 10)); !ok {
-			return nil
-		}
 		return s.press(ctx, bot, *u.Press)
 	case u.Message != nil && u.Message.From != nil:
 		m := *u.Message
-		cmd, arg, ok := command(m.Text, bot.Username)
-		if !ok && !m.Chat.private() {
-			return nil // the talk of a group
-		}
-		if m.From.IsBot && m.SenderChat == nil {
-			return nil
-		}
-		if ok, _ := s.requests.Reserve(strconv.FormatInt(m.From.ID, 10)); !ok {
-			return nil
-		}
+		cmd, arg, _ := command(m.Text, bot.Username)
 		return s.message(ctx, bot, m, cmd, arg)
 	}
 	return nil
@@ -154,7 +171,11 @@ func (s *Service) reply(ctx context.Context, bot notify.Bot, to chat, text strin
 
 // apologize tells the person that an update is given up.
 func (s *Service) apologize(ctx context.Context, bot notify.Bot, u update) {
-	const text = "Proreta could not do this. Nothing may have changed: check it in Proreta, or try again."
+	s.tell(ctx, bot, u, "Proreta could not do this. Nothing may have changed: check it in Proreta, or try again.")
+}
+
+// tell answers an update that is not handled.
+func (s *Service) tell(ctx context.Context, bot notify.Bot, u update, text string) {
 	if u.Press != nil {
 		if err := s.API.AnswerPress(ctx, bot.Token, u.Press.ID, text, true); err != nil {
 			s.Log.WarnContext(ctx, "telegram press not answered", "error", err)
@@ -182,6 +203,9 @@ func (s *Service) blocked(from int64) bool {
 	return !ok
 }
 
+// errTaken: the Telegram account belongs to another active user.
+var errTaken = errors.New("telegram: account belongs to another user")
+
 // linkAccount links the sender to the user who made the code.
 func (s *Service) linkAccount(ctx context.Context, bot notify.Bot, m message, code string) error {
 	if s.blocked(m.From.ID) {
@@ -195,6 +219,14 @@ func (s *Service) linkAccount(ctx context.Context, bot notify.Bot, m message, co
 		user, err := q.TakeAccountCode(ctx, telegramdb.TakeAccountCodeParams{CodeHash: hashCode(code), Now: now})
 		if err != nil {
 			return err
+		}
+		// Else a link of somebody else, pressed by mistake, would take the account from its user.
+		taken, err := q.TelegramIDTaken(ctx, telegramdb.TelegramIDTakenParams{TelegramUserID: m.From.ID, UserID: user})
+		if err != nil {
+			return fmt.Errorf("telegram: check account: %w", err)
+		}
+		if taken {
+			return errTaken
 		}
 		earlier, err := q.ReleaseTelegramID(ctx, telegramdb.ReleaseTelegramIDParams{TelegramUserID: m.From.ID, UserID: user})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -216,6 +248,11 @@ func (s *Service) linkAccount(ctx context.Context, bot notify.Bot, m message, co
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.reply(ctx, bot, m.Chat, s.guess(m.From.ID), nil)
+		return nil
+	}
+	if errors.Is(err, errTaken) { // the code stays usable
+		s.reply(ctx, bot, m.Chat, "This Telegram account is linked to another Proreta account, so I changed nothing. "+
+			"To move it, sign in to that Proreta account, open the profile and press Disconnect Telegram. Then press Connect Telegram in the other one.", nil)
 		return nil
 	}
 	if err != nil {
@@ -376,6 +413,13 @@ func (s *Service) dropButton(ctx context.Context, bot notify.Bot, p press) {
 	}
 	if err := s.API.SetButtons(ctx, bot.Token, p.Message.Chat.id(), p.Message.ID, rows); err != nil {
 		s.Log.InfoContext(ctx, "telegram button not removed", "error", err)
+	}
+}
+
+// dropButtons removes all buttons of the message of p.
+func (s *Service) dropButtons(ctx context.Context, bot notify.Bot, p press) {
+	if err := s.API.SetButtons(ctx, bot.Token, p.Message.Chat.id(), p.Message.ID, nil); err != nil {
+		s.Log.InfoContext(ctx, "telegram buttons not removed", "error", err)
 	}
 }
 

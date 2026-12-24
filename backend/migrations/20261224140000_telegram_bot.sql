@@ -111,6 +111,41 @@ CREATE TABLE telegram_messages (
 );
 CREATE INDEX telegram_messages_incident_idx ON telegram_messages (tenant_id, incident_id, channel_id);
 CREATE INDEX telegram_messages_button_idx ON telegram_messages (created_at) WHERE has_button;
+-- auth_revoke_user_sessions finds the codes of a person in every organization.
+CREATE POLICY owner_codes_revoke ON telegram_group_codes FOR SELECT TO proreta_owner USING (true);
+
+-- As before, and: whoever had the session could link a Telegram account, so the link and the open codes
+-- end with the sessions and the API tokens. The codes go first: a link in progress holds its code, so
+-- the delete waits for it and then finds the account.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION auth_revoke_user_sessions(p_user_id uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    caller text := current_setting('app.tenant_id', true);
+    t      uuid;
+    n      integer;
+    total  integer := 0;
+BEGIN
+    FOR t IN SELECT s.tenant_id FROM sessions AS s WHERE s.user_id = p_user_id
+             UNION SELECT k.tenant_id FROM api_tokens AS k WHERE k.user_id = p_user_id AND k.revoked_at IS NULL
+             UNION SELECT g.tenant_id FROM telegram_group_codes AS g WHERE g.user_id = p_user_id LOOP
+        PERFORM set_config('app.tenant_id', t::text, true);
+        DELETE FROM sessions AS s WHERE s.tenant_id = t AND s.user_id = p_user_id;
+        GET DIAGNOSTICS n = ROW_COUNT;
+        total := total + n;
+        UPDATE api_tokens AS k SET revoked_at = now() WHERE k.tenant_id = t AND k.user_id = p_user_id AND k.revoked_at IS NULL;
+        DELETE FROM telegram_group_codes AS g WHERE g.tenant_id = t AND g.user_id = p_user_id;
+    END LOOP;
+    DELETE FROM telegram_account_codes AS c WHERE c.user_id = p_user_id;
+    DELETE FROM telegram_accounts AS a WHERE a.user_id = p_user_id;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    RETURN total;
+END
+$$;
+-- +goose StatementEnd
+
 -- telegram_take_stale_buttons works for every organization.
 CREATE POLICY owner_stale_buttons ON telegram_messages TO proreta_owner USING (true) WITH CHECK (true);
 

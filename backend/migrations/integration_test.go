@@ -259,6 +259,8 @@ var extraPolicies = map[string]struct {
 	// claim_pages and telegram_take_stale_buttons.
 	"pages.owner_pages_read":  {cmd: "r", roles: []string{"proreta_owner"}},
 	"pages.owner_pages_claim": {cmd: "w", roles: []string{"proreta_owner"}},
+	// auth_revoke_user_sessions.
+	"telegram_group_codes.owner_codes_revoke": {cmd: "r", roles: []string{"proreta_owner"}},
 	// telegram_take_stale_buttons.
 	"telegram_messages.owner_stale_buttons":         {cmd: "*", roles: []string{"proreta_owner"}},
 	"monitor_channels.owner_reminder_read":          {cmd: "r", roles: []string{"proreta_owner"}},

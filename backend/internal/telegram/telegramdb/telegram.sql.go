@@ -197,7 +197,7 @@ func (q *Queries) LinkedMembers(ctx context.Context, arg LinkedMembersParams) ([
 }
 
 const personByTelegramID = `-- name: PersonByTelegramID :one
-SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.email::text)::text AS label
+SELECT u.id
 FROM telegram_accounts AS a
 JOIN users AS u ON u.id = a.user_id
 WHERE a.telegram_user_id = $1 AND a.bot_id = $2
@@ -209,17 +209,12 @@ type PersonByTelegramIDParams struct {
 	BotID          int64
 }
 
-type PersonByTelegramIDRow struct {
-	ID    uuid.UUID
-	Label string
-}
-
 // The active user behind a Telegram account. The caller still checks the organization.
-func (q *Queries) PersonByTelegramID(ctx context.Context, arg PersonByTelegramIDParams) (PersonByTelegramIDRow, error) {
+func (q *Queries) PersonByTelegramID(ctx context.Context, arg PersonByTelegramIDParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, personByTelegramID, arg.TelegramUserID, arg.BotID)
-	var i PersonByTelegramIDRow
-	err := row.Scan(&i.ID, &i.Label)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const putAccount = `-- name: PutAccount :exec
@@ -275,7 +270,7 @@ type ReleaseTelegramIDParams struct {
 	UserID         uuid.UUID
 }
 
-// A Telegram account belongs to one user: the latest proof wins.
+// A Telegram account belongs to one user. The caller checked that an earlier one is not active any more.
 func (q *Queries) ReleaseTelegramID(ctx context.Context, arg ReleaseTelegramIDParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, releaseTelegramID, arg.TelegramUserID, arg.UserID)
 	var user_id uuid.UUID
@@ -331,6 +326,24 @@ func (q *Queries) TakeGroupCode(ctx context.Context, arg TakeGroupCodeParams) (T
 	var i TakeGroupCodeRow
 	err := row.Scan(&i.ProjectID, &i.ChannelID)
 	return i, err
+}
+
+const telegramIDTaken = `-- name: TelegramIDTaken :one
+SELECT EXISTS (SELECT 1 FROM telegram_accounts AS a JOIN users AS u ON u.id = a.user_id
+    WHERE a.telegram_user_id = $1 AND a.user_id <> $2 AND u.status = 'active')
+`
+
+type TelegramIDTakenParams struct {
+	TelegramUserID int64
+	UserID         uuid.UUID
+}
+
+// Whether the Telegram account belongs to another active user.
+func (q *Queries) TelegramIDTaken(ctx context.Context, arg TelegramIDTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, telegramIDTaken, arg.TelegramUserID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const userLabel = `-- name: UserLabel :one

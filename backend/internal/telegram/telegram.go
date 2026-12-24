@@ -77,6 +77,7 @@ type Service struct {
 	Deps
 	badCodes *auth.Limiter
 	requests *auth.Limiter
+	refusals *auth.Limiter
 }
 
 // NewService returns a Service.
@@ -86,7 +87,9 @@ func NewService(d Deps) *Service {
 	}
 	return &Service{Deps: d,
 		badCodes: auth.NewLimiter(wrongCodes, wrongCodeWindow, 10_000, d.Clock),
-		requests: auth.NewLimiter(perMinute, time.Minute, 10_000, d.Clock)}
+		requests: auth.NewLimiter(perMinute, time.Minute, 10_000, d.Clock),
+		// One answer a minute, so a flood does not keep the bot busy with refusals.
+		refusals: auth.NewLimiter(1, time.Minute, 10_000, d.Clock)}
 }
 
 // Account is the state of a user's link.
@@ -246,8 +249,7 @@ func hashCode(code string) []byte {
 
 // person is the user behind the sender of an update.
 type person struct {
-	id    uuid.UUID
-	label string
+	id uuid.UUID
 }
 
 // errUnlinked: the Telegram account belongs to no active user.
@@ -256,8 +258,8 @@ var errUnlinked = errors.New("telegram: account is not linked")
 func (s *Service) person(ctx context.Context, bot notify.Bot, telegramID int64) (person, error) {
 	var out person
 	err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
-		r, err := telegramdb.New(tx).PersonByTelegramID(ctx, telegramdb.PersonByTelegramIDParams{TelegramUserID: telegramID, BotID: bot.ID})
-		out = person{id: r.ID, label: r.Label}
+		id, err := telegramdb.New(tx).PersonByTelegramID(ctx, telegramdb.PersonByTelegramIDParams{TelegramUserID: telegramID, BotID: bot.ID})
+		out = person{id: id}
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

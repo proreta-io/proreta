@@ -14,7 +14,7 @@ ORDER BY a.user_id;
 
 -- name: PersonByTelegramID :one
 -- The active user behind a Telegram account. The caller still checks the organization.
-SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.email::text)::text AS label
+SELECT u.id
 FROM telegram_accounts AS a
 JOIN users AS u ON u.id = a.user_id
 WHERE a.telegram_user_id = @telegram_user_id AND a.bot_id = @bot_id
@@ -37,8 +37,13 @@ RETURNING c.user_id;
 -- name: DeleteAccountCode :exec
 DELETE FROM telegram_account_codes WHERE user_id = @user_id;
 
+-- name: TelegramIDTaken :one
+-- Whether the Telegram account belongs to another active user.
+SELECT EXISTS (SELECT 1 FROM telegram_accounts AS a JOIN users AS u ON u.id = a.user_id
+    WHERE a.telegram_user_id = @telegram_user_id AND a.user_id <> @user_id AND u.status = 'active');
+
 -- name: ReleaseTelegramID :one
--- A Telegram account belongs to one user: the latest proof wins.
+-- A Telegram account belongs to one user. The caller checked that an earlier one is not active any more.
 DELETE FROM telegram_accounts WHERE telegram_user_id = @telegram_user_id AND user_id <> @user_id
 RETURNING user_id;
 

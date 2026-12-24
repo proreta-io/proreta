@@ -130,6 +130,9 @@ WHERE tenant_id = @tenant_id AND id = @id;
 -- name: UserLabel :one
 SELECT COALESCE(NULLIF(display_name, ''), email::text)::text FROM users WHERE id = @id;
 
+-- name: UserDisplayName :one
+SELECT display_name FROM users WHERE id = @id;
+
 -- name: UserSeesProject :one
 -- Whether a person may see a project: an organization role covers every project, otherwise a
 -- direct project role is needed.

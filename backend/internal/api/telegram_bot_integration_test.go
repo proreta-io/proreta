@@ -81,6 +81,10 @@ func (f *fakeBotAPI) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, botCall{token, method, params})
+	// Only the answer to a link names the account by its address when it has no name.
+	if text, _ := params["text"].(string); strings.Contains(text, "@example.com") && !strings.Contains(text, "is now linked to the Proreta account") {
+		f.t.Errorf("%s shows an email address: %s", method, text)
+	}
 	if q := f.fail[method]; len(q) > 0 {
 		f.fail[method] = q[1:]
 		var a struct {
@@ -208,7 +212,8 @@ func newBotWorld(t *testing.T, name string) *botWorld {
 	t.Cleanup(func() { depsHook = nil })
 	w.projectWorld = newProjectWorld(t, name)
 	w.admin = w.env.AdminConn(t)
-	pgtest.MustExec(t, w.admin, `UPDATE tenants SET limits = '{"max_channels": 50, "max_projects": 50}'`)
+	pgtest.MustExec(t, w.admin, `UPDATE tenants SET limits = '{"max_channels": 50, "max_projects": 50}'`,
+		`UPDATE users SET display_name = 'Name ' || split_part(email, '@', 1)`)
 	w.read = w.reader()
 	worker := w.env.Pool(t, w.env.WorkerURL, 6)
 	deps := jobs.DeliveryDeps{Pool: worker, Channels: channels, Notifier: notify.NewSlackNotifier(noSlack{}), Telegram: client,
@@ -453,12 +458,25 @@ func TestIntegrationTelegramLinks(t *testing.T) {
 		t.Fatalf("account: %s", a.raw)
 	}
 
-	// The latest proof wins: the Telegram account moves to the user who made the code.
-	w.link("viewer", 21)
-	if r := w.call(200, "GET", "/api/v1/telegram/account", "", "member"); r.body["linked"] != false {
-		t.Fatalf("one Telegram account has two users: %s", r.raw)
+	// The link of somebody else does not take a Telegram account from its user. The code stays usable.
+	stranger := codeOf(t, w.call(201, "POST", "/api/v1/telegram/account/codes", "", "viewer"))
+	if out := w.say(private(21, "/start "+stranger)); !strings.Contains(out, "linked to another Proreta account") {
+		t.Fatalf("the account of another user: %s", out)
 	}
+	linked := func(who string) bool {
+		return w.call(200, "GET", "/api/v1/telegram/account", "", who).body["linked"] == true
+	}
+	if !linked("member") || linked("viewer") {
+		t.Fatal("the Telegram account moved to another user")
+	}
+	w.call(204, "DELETE", "/api/v1/telegram/account", "", "member")
+	if out := w.say(private(21, "/start "+stranger)); !strings.Contains(out, "is now linked") || !linked("viewer") {
+		t.Fatalf("after the disconnect: %s", out)
+	}
+	// The user who had it is disabled: the account is free.
+	pgtest.MustExec(t, w.admin, `UPDATE users SET status = 'disabled' WHERE id = '`+w.userIDs["viewer"]+`'`)
 	w.link("member", 21)
+	pgtest.MustExec(t, w.admin, `UPDATE users SET status = 'active' WHERE id = '`+w.userIDs["viewer"]+`'`)
 
 	// Five wrong codes stop the account, also for a right one.
 	good := codeOf(t, w.call(201, "POST", "/api/v1/telegram/account/codes", "", "maintainer"))
@@ -596,7 +614,7 @@ func TestIntegrationTelegramAcknowledge(t *testing.T) {
 	}
 	// The group learns who it was, as an answer to the first message, which loses its button.
 	sent = w.deliver()
-	if len(sent) != 1 || !strings.Contains(sent[0]["text"].(string), "p-amember@example.com") || buttonOf(sent[0]) != "" || sent[0]["reply_parameters"] == nil {
+	if len(sent) != 1 || !strings.Contains(sent[0]["text"].(string), "Name p-amember") || buttonOf(sent[0]) != "" || sent[0]["reply_parameters"] == nil {
 		t.Fatalf("acknowledged message: %v", sent)
 	}
 	if edits := w.tg.take("editMessageReplyMarkup"); len(edits) != 1 {
@@ -620,7 +638,7 @@ func TestIntegrationTelegramAcknowledge(t *testing.T) {
 	if out := w.say(pressed(32, buttonOf(sent[1]))); !strings.Contains(out, "You acknowledged") {
 		t.Fatalf("monitor incident: %s", out)
 	}
-	if sent = w.deliver(); len(sent) != 1 || !strings.Contains(sent[0]["text"].(string), "p-amember@example.com") {
+	if sent = w.deliver(); len(sent) != 1 || !strings.Contains(sent[0]["text"].(string), "Name p-amember") {
 		t.Fatalf("acknowledged monitor incident: %v", sent)
 	}
 	if edits := w.tg.take("editMessageReplyMarkup"); len(edits) != 3 { // the pressed one, then both by jobs
@@ -1000,4 +1018,87 @@ func TestIntegrationTelegramBotOutages(t *testing.T) {
 		t.Fatalf("the first reader does not go on: %s", out)
 	}
 	w.noSecrets()
+}
+
+// The link and the open codes end with the sessions, in every organization of the person and only for them.
+func TestIntegrationTelegramEndsWithTheSessions(t *testing.T) {
+	w := newBotWorld(t, "tgrevoke")
+	w.setBot(botToken)
+	const elsewhere = `01920000-0000-7000-8000-0000000000c2`
+	pgtest.MustExec(t, w.admin, `INSERT INTO tenants (id, name, slug) VALUES ('`+elsewhere+`', 'Elsewhere', 'elsewhere')`)
+	state := func(who string) string {
+		return w.one(`SELECT (SELECT count(*) FROM telegram_accounts WHERE user_id = $1) || ' ' || (SELECT count(*) FROM telegram_account_codes WHERE user_id = $1)
+			|| ' ' || (SELECT count(*) FROM telegram_group_codes WHERE user_id = $1)`, w.userIDs[authz.Role(who)])
+	}
+	fill := func(who string, id int64) string {
+		t.Helper()
+		w.link(who, id)
+		w.call(201, "POST", "/api/v1/telegram/group-codes", `{"projectId":"`+w.alpha+`"}`, who)
+		pgtest.MustExec(t, w.admin, `INSERT INTO telegram_group_codes (tenant_id, code_hash, user_id, expires_at)
+			VALUES ('`+elsewhere+`', sha256('`+who+`'), '`+w.userIDs[authz.Role(who)]+`', now() + interval '1 hour')`)
+		code := codeOf(t, w.call(201, "POST", "/api/v1/telegram/account/codes", "", who))
+		if got := state(who); got != "1 1 2" {
+			t.Fatalf("before, %s: %s", who, got)
+		}
+		return code
+	}
+	fill("owner", 11)
+	code := fill("maintainer", 12)
+
+	// A person changes the password: whoever had the session keeps neither the bot nor a code.
+	w.call(200, "POST", "/api/v1/auth/password", `{"currentPassword":"`+ownerPassword+`","newPassword":"another long password 42"}`, "maintainer")
+	if got := state("maintainer"); got != "0 0 0" {
+		t.Fatalf("after the password change: %s", got)
+	}
+	if out := w.say(private(12, "/start "+code)); !strings.Contains(out, "wrong, used or expired") {
+		t.Fatalf("a code from before the change: %s", out)
+	}
+	if out := w.say(private(12, "/incidents")); !strings.Contains(out, "not linked") {
+		t.Fatalf("the bot after the change: %s", out)
+	}
+	if got := state("owner"); got != "1 1 2" {
+		t.Fatalf("another person: %s", got)
+	}
+
+	// The same function ends the sessions for a reset, a sign-out by an admin and a disabled account.
+	if got := w.one(`SELECT (auth_revoke_user_sessions($1) > 0)::text || ' ' || coalesce(current_setting('app.tenant_id', true), '')`, w.userIDs["owner"]); got != "true " {
+		t.Fatalf("revoke: %q", got)
+	}
+	if got := state("owner"); got != "0 0 0" {
+		t.Fatalf("after the revoke: %s", got)
+	}
+}
+
+// One update counts once against the limit, and a request over the limit gets one answer.
+func TestIntegrationTelegramRequestLimit(t *testing.T) {
+	w := newBotWorld(t, "tglimit")
+	w.setBot(botToken)
+	w.link("member", 21) // the first request
+	for n := range 28 {
+		if out := w.say(private(21, "/incidents")); out == "" || strings.Contains(out, "Too many requests") {
+			t.Fatalf("request %d: %s", n+2, out)
+		}
+	}
+	// The last request of the minute fails twice in the database and is still answered.
+	pgtest.MustExec(t, w.admin, `ALTER TABLE telegram_accounts RENAME TO away`)
+	tries := 0
+	w.read.Wait = func(context.Context, time.Duration) {
+		if tries++; tries == 2 {
+			pgtest.MustExec(t, w.admin, `ALTER TABLE away RENAME TO telegram_accounts`)
+		}
+	}
+	if out := w.say(private(21, "/incidents")); tries != 2 || out == "" || strings.Contains(out, "Too many") || strings.Contains(out, "could not") {
+		t.Fatalf("after %d errors: %q", tries, out)
+	}
+	if out := w.say(private(21, "/incidents"), pressed(21, "a:x:y")); strings.Count(out, "Too many requests") != 1 || strings.Contains(out, "\n") {
+		t.Fatalf("over the limit: %q", out)
+	}
+	// The talk of a group is no request.
+	if out := w.say(inGroup(21, "hello")); out != "" {
+		t.Fatalf("group talk: %s", out)
+	}
+	w.clk.Advance(time.Minute)
+	if out := w.say(private(21, "/incidents")); out == "" || strings.Contains(out, "Too many") {
+		t.Fatalf("the next minute: %q", out)
+	}
 }

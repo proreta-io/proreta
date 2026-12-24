@@ -65,8 +65,6 @@ type Actor struct {
 type Person struct {
 	ID   uuid.UUID
 	Name string
-	// Label is the name, or the email address of a person without one.
-	Label string
 	// Available is false when the person left the organization or the account is not active.
 	Available bool
 }
@@ -583,14 +581,14 @@ func (s *Schedule) settle(now time.Time) {
 // people reads the names of users and whether each is an active member of the organization now.
 // memberships and users are owned by auth; this only reads them.
 func people(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]Person, error) {
-	rows, err := tx.Query(ctx, `SELECT u.id, u.display_name, COALESCE(NULLIF(u.display_name, ''), u.email::text), m.user_id IS NOT NULL AND u.status = 'active'
+	rows, err := tx.Query(ctx, `SELECT u.id, u.display_name, m.user_id IS NOT NULL AND u.status = 'active'
 		FROM users AS u LEFT JOIN memberships AS m ON m.tenant_id = $1 AND m.user_id = u.id WHERE u.id = ANY($2)`, tenantID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("oncall: people: %w", err)
 	}
 	out := map[uuid.UUID]Person{}
 	var p Person
-	if _, err := pgx.ForEachRow(rows, []any{&p.ID, &p.Name, &p.Label, &p.Available}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&p.ID, &p.Name, &p.Available}, func() error {
 		out[p.ID] = p
 		return nil
 	}); err != nil {

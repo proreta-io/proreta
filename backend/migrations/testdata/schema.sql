@@ -1429,6 +1429,7 @@ status_page_snapshots owner_statuspage_read cmd=r permissive=true to=proreta_own
 status_page_snapshots tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 status_pages owner_statuspage_read cmd=r permissive=true to=proreta_owner using true
 status_pages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+telegram_group_codes owner_codes_revoke cmd=r permissive=true to=proreta_owner using true
 telegram_group_codes tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 telegram_messages owner_stale_buttons cmd=* permissive=true to=proreta_owner using true check true
 telegram_messages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -2968,13 +2969,17 @@ DECLARE
     total  integer := 0;
 BEGIN
     FOR t IN SELECT s.tenant_id FROM sessions AS s WHERE s.user_id = p_user_id
-             UNION SELECT k.tenant_id FROM api_tokens AS k WHERE k.user_id = p_user_id AND k.revoked_at IS NULL LOOP
+             UNION SELECT k.tenant_id FROM api_tokens AS k WHERE k.user_id = p_user_id AND k.revoked_at IS NULL
+             UNION SELECT g.tenant_id FROM telegram_group_codes AS g WHERE g.user_id = p_user_id LOOP
         PERFORM set_config('app.tenant_id', t::text, true);
         DELETE FROM sessions AS s WHERE s.tenant_id = t AND s.user_id = p_user_id;
         GET DIAGNOSTICS n = ROW_COUNT;
         total := total + n;
         UPDATE api_tokens AS k SET revoked_at = now() WHERE k.tenant_id = t AND k.user_id = p_user_id AND k.revoked_at IS NULL;
+        DELETE FROM telegram_group_codes AS g WHERE g.tenant_id = t AND g.user_id = p_user_id;
     END LOOP;
+    DELETE FROM telegram_account_codes AS c WHERE c.user_id = p_user_id;
+    DELETE FROM telegram_accounts AS a WHERE a.user_id = p_user_id;
     PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
     RETURN total;
 END
@@ -4021,12 +4026,15 @@ CREATE OR REPLACE FUNCTION public.page_contact(p_user uuid)
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-    SELECT COALESCE(NULLIF(u.display_name, ''), u.email::text), m.user_id IS NOT NULL, a.telegram_user_id, a.bot_id
+    SELECT u.display_name, m.user_id IS NOT NULL, a.telegram_user_id, a.bot_id
     FROM users AS u
     LEFT JOIN memberships AS m ON m.user_id = u.id AND u.status = 'active'
          AND m.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
     LEFT JOIN telegram_accounts AS a ON a.user_id = m.user_id AND NOT u.password_must_change
     WHERE u.id = p_user
+      AND (m.user_id IS NOT NULL
+           OR EXISTS (SELECT 1 FROM pages AS p WHERE p.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+                      AND (p.person_id = p_user OR p.caller_id = p_user)))
 $function$
 CREATE OR REPLACE FUNCTION public.plan_limits_valid(l jsonb)
  RETURNS boolean

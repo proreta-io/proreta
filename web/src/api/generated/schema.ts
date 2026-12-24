@@ -385,7 +385,9 @@ export interface paths {
      *     and ends every session of the user, in
      *     every organization, including the current one; the answer carries a new session in the
      *     same organization (a new cookie and a new CSRF token), so the caller stays signed in
-     *     and its other devices are signed out. Any role, and also the platform admin, whose
+     *     and its other devices are signed out. The API tokens of the user stop working, and a linked
+     *     Telegram account is disconnected: a page reaches the user only after they connect it again.
+     *     Any role, and also the platform admin, whose
      *     password then stays as chosen: the hash in the deployment's Secret is applied only while
      *     the password was never changed here. This is one of the three operations a session with
      *     `mustChangePassword` may call; the current password is still required, and the answer's
@@ -3318,7 +3320,8 @@ export interface paths {
      * Make a code that links a Telegram account
      * @description Returns a link that opens a private chat with the bot. The Telegram account that starts the
      *     bot with it is linked to the user. The code works once, for 10 minutes, and replaces an
-     *     earlier one. 409 `urn:proreta:problem:telegram-bot-missing` when no bot is set. An API token
+     *     earlier one. The bot refuses a Telegram account that is linked to another active user.
+     *     409 `urn:proreta:problem:telegram-bot-missing` when no bot is set. An API token
      *     cannot make a code. Any role.
      */
     post: operations["createTelegramAccountCode"];

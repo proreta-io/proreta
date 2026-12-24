@@ -202,6 +202,7 @@ func (s *Service) byKey(ctx context.Context, tenantID uuid.UUID, key string) (Pa
 		return tx.QueryRow(ctx, `SELECT p.id, p.incident_id, p.state, c.name FROM pages p, page_contact(p.person_id) c WHERE p.tenant_id = $1 AND p.key = $2`,
 			tenantID, key).Scan(&p.ID, &p.IncidentID, &p.State, &p.PersonName)
 	})
+	p.PersonName = notify.PersonName(p.PersonName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Page{}, ErrNotFound
 	}

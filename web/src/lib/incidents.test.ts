@@ -268,6 +268,7 @@ describe("timeline entries", () => {
     );
     expect(ended("no_answer")).toBe(`No answer to the page from ${who}`);
     expect(ended("cancelled")).toContain("the incident is resolved");
+    expect(ended("cancelled", "incident_restricted")).toContain("the incident is restricted");
     expect(ended("failed", "bot_blocked")).toBe(`The page did not reach ${who}`);
     expect(eventSummary(event({ kind: "merged", data: { intoId: "i2" } }), nameOf)).toBe(
       "Merged into",

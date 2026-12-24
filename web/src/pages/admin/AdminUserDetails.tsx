@@ -351,8 +351,8 @@ function UserInfo({ detail }: { detail: AdminUserDetail }) {
         >
           <p>
             The user cannot sign in in any organization, with a password, Google or GitHub, and all
-            of the user&apos;s {openSessions} open sessions end now. Memberships and data are kept;
-            you can enable the user again later.
+            of the user&apos;s {openSessions} open sessions end now. Telegram is disconnected.
+            Memberships and data are kept; you can enable the user again later.
           </p>
         </ConfirmDialog>
       )}
@@ -409,8 +409,9 @@ function UserInfo({ detail }: { detail: AdminUserDetail }) {
           onConfirm={() => revoke.mutate()}
         >
           <p>
-            All of the user&apos;s sessions in every organization end now. The user can sign in
-            again.
+            All of the user&apos;s sessions and API tokens in every organization end now, and
+            Telegram is disconnected. The user can sign in again. A page reaches the user only after
+            they connect Telegram again.
           </p>
         </ConfirmDialog>
       )}

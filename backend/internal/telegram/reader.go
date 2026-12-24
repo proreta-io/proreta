@@ -127,6 +127,9 @@ func (r *Reader) Step(ctx context.Context) time.Duration {
 // try handles an update up to maxTries times. False: stop, the lease or the database is gone, so
 // the update stays unconfirmed.
 func (r *Reader) try(ctx context.Context, lease notify.BotLease, u update) bool {
+	if !r.s.admit(ctx, lease.Bot, u) {
+		return true
+	}
 	for n := 1; ; n++ {
 		err := func() error {
 			ctx, cancel := context.WithTimeout(ctx, handleTimeout)

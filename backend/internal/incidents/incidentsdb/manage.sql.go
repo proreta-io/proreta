@@ -2740,6 +2740,17 @@ func (q *Queries) UpdatePostmortemStatus(ctx context.Context, arg UpdatePostmort
 	return err
 }
 
+const userDisplayName = `-- name: UserDisplayName :one
+SELECT display_name FROM users WHERE id = $1
+`
+
+func (q *Queries) UserDisplayName(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, userDisplayName, id)
+	var display_name string
+	err := row.Scan(&display_name)
+	return display_name, err
+}
+
 const userLabel = `-- name: UserLabel :one
 SELECT COALESCE(NULLIF(display_name, ''), email::text)::text FROM users WHERE id = $1
 `

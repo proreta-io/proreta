@@ -422,7 +422,8 @@ export function eventSummary(
           ? `The page to ${who} ended: the incident is acknowledged`
           : `${who} acknowledged the page`;
       if (d.state === "no_answer") return `No answer to the page from ${who}`;
-      if (d.state === "cancelled") return `The page to ${who} ended: the incident is resolved`;
+      if (d.state === "cancelled")
+        return `The page to ${who} ended: the incident is ${d.reason === "incident_restricted" ? "restricted" : "resolved"}`;
       return `The page did not reach ${who}`;
     }
     case "commander_changed":

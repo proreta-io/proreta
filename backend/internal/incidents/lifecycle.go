@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -123,14 +124,17 @@ func (m *Manager) Acknowledge(ctx context.Context, a Actor, id uuid.UUID) (Incid
 			if err := q.AcknowledgeIncident(ctx, incidentsdb.AcknowledgeIncidentParams{AcknowledgedAt: &now, TenantID: a.TenantID, ID: id}); err != nil {
 				return fmt.Errorf("incidents: acknowledge: %w", err)
 			}
-			ev, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "acknowledged", Audience: AudienceInternal})
-			if err != nil {
+			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "acknowledged", Audience: AudienceInternal}); err != nil {
 				return err
 			}
 			if err := m.audit(ctx, tx, a, "incident.acknowledged", "incident", id, nil); err != nil {
 				return err
 			}
-			if err := m.notifyAcknowledged(ctx, q, a, cur, ev.ActorLabel); err != nil {
+			name, err := q.UserDisplayName(ctx, a.UserID)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("incidents: actor: %w", err)
+			}
+			if err := m.notifyAcknowledged(ctx, q, a, cur, notify.PersonName(name)); err != nil {
 				return err
 			}
 		}
