@@ -16,6 +16,7 @@ export function onCallRoutes(deps: {
   person: (userId: string) => { displayName: string; member: boolean };
   /** The live projects the person sees. */
   projectIds: () => string[];
+  contacts: () => S["OnCallContacts"];
 }): Route[] {
   let seq = 0;
   const schedules: Schedule[] = [];
@@ -111,6 +112,7 @@ export function onCallRoutes(deps: {
   };
 
   return [
+    ["GET", "/api/v1/on-call/contacts", () => ok(deps.contacts())],
     [
       "GET",
       "/api/v1/on-call/schedules",

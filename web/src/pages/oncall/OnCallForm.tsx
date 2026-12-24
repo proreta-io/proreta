@@ -46,6 +46,7 @@ import {
   type ShiftValues,
 } from "../../lib/onCall";
 import NotFound from "../NotFound";
+import { ContactsWarning, TelegramBadge } from "./contacts";
 import MorePeople from "./MorePeople";
 import { useOnCallPeople } from "./people";
 import { useFocusFirstError } from "./useFocusFirstError";
@@ -241,6 +242,13 @@ function ScheduleForm({
             }
           />
         ))}
+        <ContactsWarning
+          contacts={people.contacts}
+          userIds={values.shifts
+            .flatMap((s) => s.userIds)
+            .filter((u) => !schedule?.people.some((p) => p.userId === u && !p.available))}
+          nameOf={people.nameOf}
+        />
         {values.shifts.length < SHIFTS_MAX && (
           <div>
             <Button
@@ -503,7 +511,11 @@ function PeopleInOrder({
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-mono text-caption text-subtle-foreground">{i + 1}.</span>
                     <span className="min-w-0 break-words">{name}</span>
-                    {gone.has(u) && <Badge tone="warning">Not available</Badge>}
+                    {gone.has(u) ? (
+                      <Badge tone="warning">Not available</Badge>
+                    ) : (
+                      <TelegramBadge connected={people.contacts.hasTelegram(u)} />
+                    )}
                   </span>
                   <span className="flex gap-1">
                     {/* aria-disabled keeps the focus on the button at the end of the list. */}

@@ -1532,6 +1532,10 @@ routes.push(
 
 routes.push(
   ...onCallRoutes({
+    contacts: () => ({
+      telegramBot: telegram.botSince !== null,
+      telegramUserIds: telegram.botSince ? ["u-vy", "u-ira", "u-yk"] : [],
+    }),
     person: (uid) => ({
       displayName:
         uid === "u-gone" ? "Olena Left" : (users.find((u) => u.id === uid)?.displayName ?? ""),

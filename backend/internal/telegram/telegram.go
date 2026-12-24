@@ -124,6 +124,26 @@ func (s *Service) Account(ctx context.Context, userID uuid.UUID) (Account, error
 	return out, err
 }
 
+// LinkedMembers returns the members of the organization the bot can write to. bot is false while the
+// installation has none.
+func (s *Service) LinkedMembers(ctx context.Context, tenantID uuid.UUID) (ids []uuid.UUID, bot bool, err error) {
+	err = db.WithTenantTx(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
+		b, err := s.Channels.Bot(ctx, tx)
+		if errors.Is(err, notify.ErrNoBot) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		bot = true
+		if ids, err = telegramdb.New(tx).LinkedMembers(ctx, telegramdb.LinkedMembersParams{TenantID: tenantID, BotID: b.ID}); err != nil {
+			return fmt.Errorf("telegram: linked members: %w", err)
+		}
+		return nil
+	})
+	return ids, bot, err
+}
+
 // Code is a one-time code.
 type Code struct {
 	// URL opens Telegram and sends the code to the bot.

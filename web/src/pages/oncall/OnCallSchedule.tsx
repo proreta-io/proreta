@@ -45,6 +45,7 @@ import {
 import { usePermissions } from "../../lib/permissions";
 import { useNow } from "../../lib/useNow";
 import NotFound from "../NotFound";
+import { ContactsWarning, TelegramBadge, type HasTelegram } from "./contacts";
 import MorePeople from "./MorePeople";
 import { useOnCallPeople } from "./people";
 import { useFocusFirstError } from "./useFocusFirstError";
@@ -125,6 +126,14 @@ function Details({ schedule: s, stale }: { schedule: Schedule; stale: boolean })
         </div>
       )}
 
+      <div className="pb-6 empty:hidden">
+        <ContactsWarning
+          contacts={people.contacts}
+          userIds={s.people.filter((p) => p.available).map((p) => p.userId)}
+          nameOf={people.nameOf}
+        />
+      </div>
+
       <SettingsSection id="now" title="On call now">
         <p>
           <OnCallNowText value={s.now} zone={zone} now={now} nameOf={people.name} />
@@ -138,6 +147,7 @@ function Details({ schedule: s, stale }: { schedule: Schedule; stale: boolean })
           now={now}
           nameOf={people.nameOf}
           gone={goneIds}
+          hasTelegram={people.contacts.hasTelegram}
         />
       </SettingsSection>
 
@@ -153,6 +163,7 @@ function Details({ schedule: s, stale }: { schedule: Schedule; stale: boolean })
             now={now}
             nameOf={people.nameOf}
             gone={goneIds}
+            hasTelegram={people.contacts.hasTelegram}
           />
           {manage && <CancelPlanned schedule={s} />}
         </SettingsSection>
@@ -203,6 +214,7 @@ function Rotation({
   now,
   nameOf,
   gone,
+  hasTelegram,
 }: {
   rotation: OnCallRotation;
   /** The zone of the page; a planned change may bring another one. */
@@ -210,6 +222,7 @@ function Rotation({
   now: number;
   nameOf: NameOf;
   gone: Set<string>;
+  hasTelegram: HasTelegram;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -229,7 +242,11 @@ function Rotation({
                 <li key={j} className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-caption text-subtle-foreground">{j + 1}.</span>
                   <span className="min-w-0 break-words">{nameOf(u)}</span>
-                  {gone.has(u) && <Badge tone="warning">Not available</Badge>}
+                  {gone.has(u) ? (
+                    <Badge tone="warning">Not available</Badge>
+                  ) : (
+                    <TelegramBadge connected={hasTelegram(u)} />
+                  )}
                 </li>
               ))}
             </ol>
@@ -365,7 +382,12 @@ function Overrides({
             return (
               <li key={o.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium break-words">{name}</span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium break-words">{name}</span>
+                    {s.people.some((p) => p.userId === o.userId && p.available) && (
+                      <TelegramBadge connected={people.contacts.hasTelegram(o.userId)} />
+                    )}
+                  </span>
                   <span className="text-caption text-muted-foreground">
                     {formatInZone(o.startsAt, zone, now)} – {formatInZone(o.endsAt, zone, now)}
                   </span>

@@ -157,21 +157,24 @@ describe("Telegram account in the profile", () => {
         return new Response(null, { status: 204 });
       },
     });
+    const tab = { opener: window, location: { href: "" }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     renderApp("/profile");
-    await userEvent.click(await screen.findByRole("button", { name: "Link Telegram" }));
-    const link = await screen.findByRole("link", { name: "Open Telegram and press Start" });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect Telegram" }));
+    expect(open).toHaveBeenCalledOnce();
+    await waitFor(() => expect(tab.location.href).toBe("https://t.me/acme_bot?start=CODE"));
+    expect(tab.opener).toBeNull();
+    const link = await screen.findByRole("link", { name: "Open Telegram" });
     expect(link).toHaveAttribute("href", "https://t.me/acme_bot?start=CODE");
     expect(link).toHaveAttribute("target", "_blank");
     expect(await screen.findByText("Olena K", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Open Telegram and press Start" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Telegram" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Unlink Telegram" }));
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect Telegram" }));
     await userEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Unlink" }),
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Disconnect" }),
     );
-    expect(await screen.findByRole("button", { name: "Link Telegram" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Connect Telegram" })).toBeInTheDocument();
   });
 
   it("says when the link belongs to an earlier bot", async () => {
@@ -181,7 +184,7 @@ describe("Telegram account in the profile", () => {
     });
     renderApp("/profile");
     expect(await screen.findByText(/set another bot/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Link again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect again" })).toBeInTheDocument();
   });
 });
 

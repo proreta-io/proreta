@@ -38,7 +38,7 @@ var expectedMinimum = map[Role][]string{
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
 		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",
 		"getIncidentStats", "listFindingFollowups", "getIncidentReopenWindow", "listIncidentPeople", "getIncidentTemplate", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
-		"listOnCallSchedules", "getOnCallSchedule", "getProjectOnCall",
+		"listOnCallSchedules", "listOnCallContacts", "getOnCallSchedule", "getProjectOnCall",
 	},
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",

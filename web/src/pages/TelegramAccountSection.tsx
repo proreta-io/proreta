@@ -28,10 +28,21 @@ export default function TelegramAccountSection() {
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
   const make = useMutation({
-    mutationFn: async (before: string | null) => ({
-      ...(await createTelegramAccountCode()),
-      before,
-    }),
+    mutationFn: async (before: string | null) => {
+      // Opened in the press itself: a browser blocks a window that opens after a request.
+      const tab = window.open("", "_blank");
+      try {
+        const code = await createTelegramAccountCode();
+        if (tab) {
+          tab.opener = null;
+          tab.location.href = code.url;
+        }
+        return { ...code, before };
+      } catch (err) {
+        tab?.close();
+        throw err;
+      }
+    },
   });
   const code = make.data;
   const isLinked = (a: TelegramAccount | undefined) =>
@@ -47,7 +58,7 @@ export default function TelegramAccountSection() {
     onSuccess: () => {
       setConfirm(false);
       make.reset();
-      toast("Telegram unlinked");
+      toast("Telegram disconnected");
       void queryClient.invalidateQueries({ queryKey: queryKeys.telegramAccount });
     },
     onError: () => setConfirm(false),
@@ -79,32 +90,32 @@ export default function TelegramAccountSection() {
         <div className="flex max-w-[60ch] flex-col items-start gap-4">
           {error && <Alert>{errorMessage(error)}</Alert>}
           <p className="text-muted-foreground">
-            With a linked account you can acknowledge incidents, see who is on call and page that
+            With a connected account you can acknowledge incidents, see who is on call and page that
             person in Telegram, with your role in each organization. You need it to get pages when
             you are on call. A message does not make a sound on a muted phone.
           </p>
           {data.linked && (
             <p>
-              Linked: <strong className="break-words">{data.name}</strong>
+              Connected: <strong className="break-words">{data.name}</strong>
               {data.linkedAt && `, since ${formatDateTime(data.linkedAt)}`}.
             </p>
           )}
           {data.linked && !data.active && (
-            <Alert tone="neutral" title="This link does not work now.">
+            <Alert tone="neutral" title="This connection does not work now.">
               {data.botUsername
-                ? "The platform admin set another bot. Link your account again."
+                ? "The platform admin set another bot. Connect your account again."
                 : "This Proreta has no Telegram bot at the moment."}
             </Alert>
           )}
           {waiting && (
             <div className="flex flex-col items-start gap-2">
               <a href={code.url} target="_blank" rel="noreferrer" className={buttonClass()}>
-                Open Telegram and press Start
+                Open Telegram
               </a>
               <p role="status" className="text-caption text-muted-foreground">
-                Waiting for Telegram. The link works once, until{" "}
-                {formatClock(Date.parse(code.expiresAt))}. Do not send it to anybody: the account
-                that opens it acts as you.
+                Press Start in Telegram. If it did not open, use this button. The link works once,
+                until {formatClock(Date.parse(code.expiresAt))}. Do not send it to anybody: the
+                account that opens it acts as you.
               </p>
             </div>
           )}
@@ -115,12 +126,12 @@ export default function TelegramAccountSection() {
                 busy={make.isPending}
                 onClick={() => make.mutate(data.active ? data.linkedAt : null)}
               >
-                {waiting ? "Make a new link" : data.linked ? "Link again" : "Link Telegram"}
+                {waiting ? "Try again" : data.linked ? "Connect again" : "Connect Telegram"}
               </Button>
             )}
             {data.linked && (
               <Button variant="secondary" onClick={() => setConfirm(true)}>
-                Unlink Telegram
+                Disconnect Telegram
               </Button>
             )}
           </div>
@@ -128,14 +139,14 @@ export default function TelegramAccountSection() {
       )}
       {confirm && (
         <ConfirmDialog
-          title="Unlink Telegram?"
-          confirmLabel="Unlink"
+          title="Disconnect Telegram?"
+          confirmLabel="Disconnect"
           busy={unlink.isPending}
           onConfirm={() => unlink.mutate()}
           onCancel={() => setConfirm(false)}
         >
-          The bot no longer knows you: its buttons and commands stop working for you. You can link
-          the account again later.
+          The bot no longer knows you: its buttons and commands stop working for you. You can
+          connect the account again later.
         </ConfirmDialog>
       )}
     </section>

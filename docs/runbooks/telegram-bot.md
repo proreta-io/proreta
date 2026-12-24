@@ -34,10 +34,12 @@ The `api` process and the `jobs` process need outgoing access to `https://api.te
 If the token leaks, send `/revoke` to `@BotFather` at once and store the new token. A person with the token can read the messages that people send to the bot and can write as the bot.
 
 ## Link your account
-1. Open your profile in Proreta, section **Telegram**, and press **Link Telegram**.
-2. Open the link and press **Start** in Telegram.
+1. Open your profile in Proreta, section **Telegram**, and press **Connect Telegram**. The bot opens in Telegram. If it does not open, press **Open Telegram**.
+2. Press **Start** in Telegram.
 
-The code in the link works once, for 10 minutes. Do not give it to another person: the Telegram account that uses it acts as you. The link belongs to your user, so it works for all your organizations. A Telegram account belongs to one user at a time: a new link replaces the earlier one. Remove the link in the same section.
+Only you can link your account. The page of an on-call schedule and its form show who connected Telegram, and warn about the people that a page cannot reach. The person who edits the schedule can copy a link to the profile page for them. That link has no code. Everybody with an organization role sees who connected Telegram, but not the Telegram name or ID.
+
+The code in the link works once, for 10 minutes. Do not give it to another person: the Telegram account that uses it acts as you. The link belongs to your user, so it works for all your organizations. A Telegram account belongs to one user at a time: a new link replaces the earlier one. To remove the link, press **Disconnect Telegram** in the same section.
 
 ## Link a group
 You need the permission `channel.manage` ([Roles and permissions](../roles.md)) and a linked account.

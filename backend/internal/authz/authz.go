@@ -453,6 +453,7 @@ var operations = map[string]Permission{
 	// On-call schedules belong to the organization. The service also asks for
 	// organization.oncall.read before it lets a project select one.
 	"listoncallschedules":  "organization.oncall.read",
+	"listoncallcontacts":   "organization.oncall.read",
 	"getoncallschedule":    "organization.oncall.read",
 	"createoncallschedule": "organization.oncall.manage",
 	"updateoncallschedule": "organization.oncall.manage",

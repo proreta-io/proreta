@@ -3,6 +3,15 @@ SELECT a.telegram_user_id, a.bot_id, a.name, a.linked_at
 FROM telegram_accounts AS a
 WHERE a.user_id = @user_id;
 
+-- name: LinkedMembers :many
+-- The members the bot can write to, by the same conditions as page_contact.
+SELECT a.user_id
+FROM telegram_accounts AS a
+JOIN memberships AS m ON m.user_id = a.user_id AND m.tenant_id = @tenant_id
+JOIN users AS u ON u.id = a.user_id
+WHERE a.bot_id = @bot_id AND u.status = 'active' AND NOT u.password_must_change
+ORDER BY a.user_id;
+
 -- name: PersonByTelegramID :one
 -- The active user behind a Telegram account. The caller still checks the organization.
 SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.email::text)::text AS label

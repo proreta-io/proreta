@@ -2296,6 +2296,28 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/on-call/contacts:
+    get:
+      operationId: listOnCallContacts
+      x-experimental: true
+      summary: Who can be reached
+      description: |
+        Which members of the organization connected Telegram, so that the bot can page them. Every
+        organization role reads it, like the schedules. It never gives a Telegram ID or name.
+      tags: [on-call]
+      responses:
+        "200":
+          description: The contacts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnCallContacts"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/on-call/schedules:
     get:
       operationId: listOnCallSchedules
@@ -10430,6 +10452,23 @@ components:
             the planned ones), from their start for planned ones. Overrides are not counted.
           items:
             $ref: "#/components/schemas/OnCallInterval"
+    OnCallContacts:
+      type: object
+      additionalProperties: false
+      required: [telegramBot, telegramUserIds]
+      properties:
+        telegramBot:
+          type: boolean
+          description: False while the installation has no bot; then nobody can connect Telegram
+        telegramUserIds:
+          type: array
+          description: |
+            The active members who connected Telegram to the bot of the installation. A member who
+            is not here cannot get a page. An account that was linked with an earlier bot does not
+            count.
+          items:
+            type: string
+            format: uuid
     OnCallPerson:
       type: object
       additionalProperties: false

@@ -1303,6 +1303,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/on-call/contacts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Who can be reached
+     * @description Which members of the organization connected Telegram, so that the bot can page them. Every
+     *     organization role reads it, like the schedules. It never gives a Telegram ID or name.
+     */
+    get: operations["listOnCallContacts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/on-call/schedules": {
     parameters: {
       query?: never;
@@ -5626,6 +5647,16 @@ export interface components {
        */
       gaps: components["schemas"]["OnCallInterval"][];
     };
+    OnCallContacts: {
+      /** @description False while the installation has no bot; then nobody can connect Telegram */
+      telegramBot: boolean;
+      /**
+       * @description The active members who connected Telegram to the bot of the installation. A member who
+       *     is not here cannot get a page. An account that was linked with an earlier bot does not
+       *     count.
+       */
+      telegramUserIds: string[];
+    };
     OnCallPerson: {
       /** Format: uuid */
       userId: string;
@@ -9620,6 +9651,29 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listOnCallContacts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The contacts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallContacts"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
       default: components["responses"]["Error"];
     };
   };

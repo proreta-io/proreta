@@ -2,7 +2,7 @@
 
 An on-call schedule says who is on call at each moment. It belongs to the organization, and each project selects one schedule or none. Proreta calculates the person from the schedule each time it is asked. No job switches the shifts.
 
-With the [Telegram bot](runbooks/telegram-bot.md) of the installation, `/oncall` shows who is on call and `/page` sends that person a message. Proreta does not call by phone, and it does not page anybody by itself.
+With the [Telegram bot](runbooks/telegram-bot.md) of the installation, `/oncall` shows who is on call and `/page` sends that person a message. The page of a schedule and its form show who connected Telegram, and warn about the people that a page cannot reach. In the API this is `listOnCallContacts`. Proreta does not call by phone, and it does not page anybody by itself.
 
 ## Where to find it
 - **Settings → On-call schedules** lists the schedules. Open one to see its shifts, the times without a shift, a planned change and the overrides.

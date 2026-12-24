@@ -561,3 +561,60 @@ describe("schedule of a project", () => {
     expect(requests(mock, "GET", "/api/v1/on-call/schedules")).toHaveLength(0);
   });
 });
+
+describe("who can be reached", () => {
+  const contacts = (telegramUserIds: string[], telegramBot = true) => ({
+    "GET /api/v1/on-call/contacts": () => json({ telegramBot, telegramUserIds }),
+  });
+  const reachable = { ...schedule, people: [anna, { ...olena, available: true }] };
+
+  it("shows who connected Telegram and gives the link for the others", async () => {
+    mockApi({ ...as("viewer"), ...withSchedule(reachable), ...contacts(["ua"]) });
+    renderApp("/on-call/s1");
+    const [first, second] = within(
+      await screen.findByRole("list", { name: "People in Day" }),
+    ).getAllByRole("listitem");
+    expect(await within(first!).findByText("Telegram connected")).toBeInTheDocument();
+    expect(within(second!).getByText("No Telegram")).toBeInTheDocument();
+    expect(screen.getByText(/^Olena\. The bot cannot write/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Link to the profile page")).toHaveValue(
+      `${window.location.origin}/profile`,
+    );
+  });
+
+  it("does not warn twice about a person who is not available", async () => {
+    mockApi({ ...as("viewer"), ...withSchedule(), ...contacts(["ua"]) });
+    renderApp("/on-call/s1");
+    expect(await screen.findByText("Telegram connected")).toBeInTheDocument();
+    expect(screen.queryByText("No Telegram")).not.toBeInTheDocument();
+    expect(screen.queryByText("A page cannot reach:")).not.toBeInTheDocument();
+  });
+
+  it("shows no status without a bot, and says when the check failed", async () => {
+    const mock = mockApi({ ...as("viewer"), ...withSchedule(reachable), ...contacts([], false) });
+    const { unmount } = renderApp("/on-call/s1");
+    await screen.findByRole("list", { name: "People in Day" });
+    await waitFor(() => expect(requests(mock, "GET", "/api/v1/on-call/contacts")).toHaveLength(1));
+    expect(screen.queryByText(/No Telegram|Telegram connected|cannot reach/)).toBeNull();
+    unmount();
+
+    mockApi({
+      ...as("viewer"),
+      ...withSchedule(reachable),
+      "GET /api/v1/on-call/contacts": () => problem(403, "No"),
+    });
+    renderApp("/on-call/s1");
+    expect(await screen.findByText("Cannot check who connected Telegram.")).toBeInTheDocument();
+  });
+
+  it("shows it in the form, for the choice and for a person who was just added", async () => {
+    mockApi({ ...as("maintainer"), ...withSchedule(reachable), ...contacts(["ua"]) });
+    renderApp("/on-call/s1/edit");
+    const select = await screen.findByLabelText("Add a person to Day");
+    await within(select).findByRole("option", {
+      name: "Anna (anna@example.com), Telegram connected",
+    });
+    await userEvent.selectOptions(select, "ub");
+    expect(screen.getByText(/^Olena, Bohdan\. The bot cannot write/)).toBeInTheDocument();
+  });
+});

@@ -152,6 +152,7 @@ export const queryKeys = {
   members: ["members"] as const,
   onCall: ["on-call"] as const,
   onCallSchedule: (id: string) => ["on-call", "schedule", id] as const,
+  onCallContacts: ["on-call", "contacts"] as const,
   onCallProject: (projectId: string) => ["on-call", "project", projectId] as const,
   invitations: ["invitations"] as const,
   invitationPreview: (token: string) => ["invitation-preview", token] as const,
@@ -1527,6 +1528,9 @@ export type OnCallShift = Schemas["OnCallShift"];
 export type OnCallPerson = Schemas["OnCallPerson"];
 export type OnCallOverrideCreate = Schemas["OnCallOverrideCreate"];
 export type OnCallNow = Schemas["OnCallNow"];
+
+/** Which members the Telegram bot can write to. */
+export const listOnCallContacts = () => unwrap(client.GET("/api/v1/on-call/contacts"));
 
 export const listOnCallSchedules = () => unwrap(client.GET("/api/v1/on-call/schedules"));
 

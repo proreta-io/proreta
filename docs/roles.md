@@ -216,6 +216,7 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `PauseMonitor` | `POST /api/v1/monitors/{monitorId}/pause` | `monitor.update` |
 | `ResumeMonitor` | `POST /api/v1/monitors/{monitorId}/resume` | `monitor.update` |
 | `GetMonitorStats` | `GET /api/v1/monitors/{monitorId}/stats` | `monitor.read` |
+| `ListOnCallContacts` | `GET /api/v1/on-call/contacts` | `organization.oncall.read` |
 | `ListOnCallSchedules` | `GET /api/v1/on-call/schedules` | `organization.oncall.read` |
 | `CreateOnCallSchedule` | `POST /api/v1/on-call/schedules` | `organization.oncall.manage` |
 | `DeleteOnCallSchedule` | `DELETE /api/v1/on-call/schedules/{scheduleId}` | `organization.oncall.manage` |

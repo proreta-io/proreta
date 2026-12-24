@@ -73,7 +73,7 @@ func (c chat) group() bool   { return c.Type == "group" || c.Type == "supergroup
 func (c chat) id() string    { return strconv.FormatInt(c.ID, 10) }
 
 const (
-	textUnlinked = "Your Telegram account is not linked to Proreta. Sign in to Proreta, open your profile and link Telegram there."
+	textUnlinked = "Your Telegram account is not linked to Proreta. Sign in to Proreta, open your profile and press Connect Telegram."
 	textNoRights = "You cannot do this. The incident does not exist, or your role in Proreta does not allow it."
 	textBadCode  = "This code is wrong, used or expired. Make a new one in Proreta: a code works once, for 10 minutes."
 	textTooMany  = "Too many wrong codes. Try again in 15 minutes."
@@ -222,7 +222,7 @@ func (s *Service) linkAccount(ctx context.Context, bot notify.Bot, m message, co
 		return err
 	}
 	s.reply(ctx, bot, m.Chat, "This Telegram account is now linked to the Proreta account <b>"+notify.Escape(label)+"</b>. "+
-		"If this is not your account, open your own profile in Proreta and link Telegram there.\n\n"+textHelp, nil)
+		"If this is not your account, open your own profile in Proreta and press Connect Telegram.\n\n"+textHelp, nil)
 	return nil
 }
 

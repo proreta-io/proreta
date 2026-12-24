@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
 
@@ -515,4 +516,51 @@ func TestIntegrationTelegramPageMergedAndSuspended(t *testing.T) {
 	if sent = w.work(); len(sent) != 1 || !strings.Contains(textOf(sent["81"]), "suspended") {
 		t.Fatalf("suspended: %v", sent)
 	}
+}
+
+func TestIntegrationTelegramOnCallContacts(t *testing.T) {
+	w := newBotWorld(t, "tgcontacts")
+	want := func(bot bool, who ...authz.Role) {
+		t.Helper()
+		r := w.call(http.StatusOK, http.MethodGet, "/api/v1/on-call/contacts", "", "viewer")
+		got := map[any]bool{}
+		for _, id := range r.body["telegramUserIds"].([]any) {
+			got[id] = true
+		}
+		ok := r.body["telegramBot"] == bot && len(r.body) == 2 && len(got) == len(who)
+		for _, name := range who {
+			ok = ok && got[w.userIDs[name]]
+		}
+		if !ok {
+			t.Fatalf("want bot %v and %v, got %s", bot, who, r.raw)
+		}
+	}
+	want(false)
+	w.setBot(botToken)
+	// Opening the bot without a code links nothing.
+	w.say(private(90, "/start"))
+	want(true)
+	w.link("owner", 91)
+	w.link("member", 92)
+	want(true, "owner", "member")
+
+	// A linked person of another organization stays invisible.
+	pgtest.MustExec(t, w.admin,
+		`INSERT INTO users (id, email, display_name) VALUES ('01920000-0000-7000-8000-0000000000c1', 'elsewhere@example.com', 'Elsewhere')`,
+		`INSERT INTO tenants (id, name, slug) VALUES ('01920000-0000-7000-8000-0000000000c2', 'Elsewhere', 'elsewhere')`,
+		`INSERT INTO memberships (tenant_id, user_id, role) VALUES ('01920000-0000-7000-8000-0000000000c2', '01920000-0000-7000-8000-0000000000c1', 'owner')`,
+		`INSERT INTO telegram_accounts (user_id, telegram_user_id, bot_id, name) VALUES ('01920000-0000-7000-8000-0000000000c1', 93, 7001, 'Elsewhere')`)
+	want(true, "owner", "member")
+
+	// Another bot cannot write to people who linked the earlier one.
+	w.setBot(otherBot)
+	want(true)
+	w.setBot(botToken)
+	want(true, "owner", "member")
+	w.call(http.StatusNoContent, http.MethodDelete, "/api/v1/admin/telegram-bot", "", "owner")
+	want(false)
+	w.setBot(botToken)
+
+	pgtest.MustExec(t, w.admin, `UPDATE users SET status = 'disabled' WHERE id = '`+w.userIDs["member"]+`'`)
+	want(true, "owner")
 }

@@ -161,6 +161,41 @@ func (q *Queries) LastMessage(ctx context.Context, arg LastMessageParams) (int64
 	return message_id, err
 }
 
+const linkedMembers = `-- name: LinkedMembers :many
+SELECT a.user_id
+FROM telegram_accounts AS a
+JOIN memberships AS m ON m.user_id = a.user_id AND m.tenant_id = $1
+JOIN users AS u ON u.id = a.user_id
+WHERE a.bot_id = $2 AND u.status = 'active' AND NOT u.password_must_change
+ORDER BY a.user_id
+`
+
+type LinkedMembersParams struct {
+	TenantID uuid.UUID
+	BotID    int64
+}
+
+// The members the bot can write to, by the same conditions as page_contact.
+func (q *Queries) LinkedMembers(ctx context.Context, arg LinkedMembersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, linkedMembers, arg.TenantID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const personByTelegramID = `-- name: PersonByTelegramID :one
 SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.email::text)::text AS label
 FROM telegram_accounts AS a
