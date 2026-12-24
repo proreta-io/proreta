@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -90,7 +91,10 @@ type Work struct {
 	Organization string
 	Attempts     int
 	Person       Contact
-	Caller       Contact
+	// Caller is empty for an automatic page.
+	Caller Contact
+	// Down is what the next message of an automatic page shows.
+	Down []Down
 	// Send: the next message to Person is due.
 	Send bool
 	// Report: Caller does not know State. GiveUp: it is too late to tell them.
@@ -104,18 +108,19 @@ var ErrClaimLost = errors.New("pages: claim lost")
 // the installation, 0 for none. tx is a tenant transaction.
 func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
 	var w Work
-	var person, caller uuid.UUID
-	var acknowledged, resolved, restricted, live, due bool
+	var person uuid.UUID
+	var caller *uuid.UUID
+	var automatic, acknowledged, resolved, restricted, live, due bool
 	var reported string
 	var age, untold float64
 	err := tx.QueryRow(ctx, `SELECT p.id, p.incident_id, p.state, coalesce(p.detail, ''), p.reason, p.attempts, p.person_id, p.caller_id, p.reported_state, t.name,
 			CASE WHEN m.id IS NOT NULL THEN m.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR m.acknowledged_at > p.created_at) ELSE i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged END,
 			CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL ELSE i.resolved_at IS NOT NULL END,
-			i.visibility <> $4 OR i.source = $5 OR coalesce(m.visibility <> $4 OR m.source = $5, false), t.status = 'active', p.next_at <= now(), extract(epoch FROM now() - p.created_at)::float8, extract(epoch FROM now() - coalesce(p.ended_at, p.created_at))::float8
+			i.visibility <> $4 OR i.source = $5 OR coalesce(m.visibility <> $4 OR m.source = $5, false), t.status = 'active', p.origin = 'automatic', p.next_at <= now(), extract(epoch FROM now() - p.created_at)::float8, extract(epoch FROM now() - coalesce(p.ended_at, p.created_at))::float8
 		FROM pages p JOIN incidents i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
 			LEFT JOIN incidents m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id JOIN tenants t ON t.id = p.tenant_id
 		WHERE p.tenant_id = $1 AND p.id = $2 AND p.claim_token = $3 FOR UPDATE OF p`, c.TenantID, c.ID, c.Token, incidents.VisibilityTenant, incidents.SourceSecurity).
-		Scan(&w.ID, &w.IncidentID, &w.State, &w.Detail, &w.Reason, &w.Attempts, &person, &caller, &reported, &w.Organization, &acknowledged, &resolved, &restricted, &live, &due, &age, &untold)
+		Scan(&w.ID, &w.IncidentID, &w.State, &w.Detail, &w.Reason, &w.Attempts, &person, &caller, &reported, &w.Organization, &acknowledged, &resolved, &restricted, &live, &automatic, &due, &age, &untold)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Work{}, ErrClaimLost
 	}
@@ -125,11 +130,30 @@ func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
 	if w.Person, err = contact(ctx, tx, person, botID); err != nil {
 		return Work{}, err
 	}
-	if w.Caller, err = contact(ctx, tx, caller, botID); err != nil {
-		return Work{}, err
+	if caller != nil {
+		if w.Caller, err = contact(ctx, tx, *caller, botID); err != nil {
+			return Work{}, err
+		}
+	}
+	if automatic {
+		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM page_open_incidents WHERE tenant_id = $1 AND page_id = $2),
+			EXISTS (SELECT 1 FROM page_incidents l JOIN incidents i ON i.tenant_id = l.tenant_id AND i.id = l.incident_id LEFT JOIN incidents m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id
+				WHERE l.tenant_id = $1 AND l.page_id = $2 AND (CASE WHEN m.id IS NOT NULL THEN m.acknowledged_at ELSE i.acknowledged_at END) IS NOT NULL)`,
+			c.TenantID, c.ID).Scan(&resolved, &acknowledged); err != nil {
+			return Work{}, fmt.Errorf("pages: open incidents: %w", err)
+		}
+		acknowledged = acknowledged && resolved
+		// Its messages show only monitors, never the incident that one of theirs was merged into.
+		restricted = false
 	}
 	w.PersonName = w.Person.Name
 	old := time.Duration(age * float64(time.Second))
+	if automatic {
+		// No caller hears that the messages did not leave, so they are tried as long as something is down.
+		// shortcut: the person stays the one of the start, also after an outage of hours; calculate it
+		// again before the first message when that matters.
+		old = 0
+	}
 	if w.State == StateWaiting || w.State == StateActive {
 		state, detail := w.State, ""
 		switch {
@@ -162,14 +186,57 @@ func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
 			}
 		}
 	}
-	w.Report, w.GiveUp = w.State != reported, untold > reportWithin.Seconds()
+	if w.Send && automatic {
+		if w.Down, err = down(ctx, tx, c.TenantID, c.ID); err != nil {
+			return Work{}, err
+		}
+		if w.Attempts == MaxAttempts-1 {
+			// The last message takes nothing new: that would be its only one. It gets a page of its own.
+			w.Down = slices.DeleteFunc(w.Down, func(d Down) bool { return d.New })
+		}
+		w.Send = len(w.Down) > 0 // over since the check above: the next claim ends the page
+	}
+	w.Report, w.GiveUp = caller != nil && w.State != reported, untold > reportWithin.Seconds()
 	return w, nil
 }
 
-// Sent records a message to the person.
-func Sent(ctx context.Context, tx pgx.Tx, c Claim) error {
-	return update(ctx, tx, c, `attempts = attempts + 1, next_at = now() + make_interval(secs => $4),
-		state = CASE state WHEN 'waiting' THEN 'active' ELSE state END`, RepeatAfter.Seconds())
+// Sent records a message to the person, and puts the new incidents it showed on the list of the page.
+func Sent(ctx context.Context, tx pgx.Tx, c Claim, w Work) error {
+	if err := update(ctx, tx, c, `attempts = attempts + 1, next_at = now() + make_interval(secs => $4),
+		state = CASE state WHEN 'waiting' THEN 'active' ELSE state END`, RepeatAfter.Seconds()); err != nil {
+		return err
+	}
+	var added []uuid.UUID
+	for _, d := range w.Down {
+		if d.New {
+			added = append(added, d.IncidentID)
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	// An answer that came during the send did not see them: they keep their own plan.
+	var person uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT person_id FROM pages WHERE tenant_id = $1 AND id = $2 AND state = 'active'`, c.TenantID, c.ID).Scan(&person)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("pages: load: %w", err)
+	}
+	// /page may have started about one of them during the send. The lock comes first, as /page takes it.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM incidents WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE`, c.TenantID, added); err != nil {
+		return fmt.Errorf("pages: lock new: %w", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT u.id FROM unnest($2::uuid[]) AS u(id) WHERE NOT EXISTS (SELECT 1 FROM pages r
+		WHERE r.tenant_id = $1 AND r.incident_id = u.id AND r.origin = 'manual' AND r.state IN ('waiting', 'active'))`, c.TenantID, added)
+	if err != nil {
+		return fmt.Errorf("pages: new: %w", err)
+	}
+	if added, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
+		return fmt.Errorf("pages: new: %w", err)
+	}
+	return join(ctx, tx, c.TenantID, c.ID, &person, added)
 }
 
 // NotSent records a message that did not leave. blocked is the reason when no message can reach the

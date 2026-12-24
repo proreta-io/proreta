@@ -287,6 +287,11 @@ func (m *Manager) RecordPaged(ctx context.Context, tx pgx.Tx, a Actor, id, perso
 	return in, err
 }
 
+// RecordPagedBySystem writes that an automatic page to person covers the incident. tx is a tenant transaction (jobs).
+func RecordPagedBySystem(ctx context.Context, tx pgx.Tx, tenantID, incidentID, person uuid.UUID) error {
+	return systemEvent(ctx, tx, tenantID, incidentID, time.Now(), "paged", map[string]any{"userId": person})
+}
+
 // RecordPageEnded writes the end of a page. actor is the person who answered, nil for the system.
 func RecordPageEnded(ctx context.Context, tx pgx.Tx, tenantID, incidentID uuid.UUID, actor *uuid.UUID, data map[string]any) error {
 	q := incidentsdb.New(tx)

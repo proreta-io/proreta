@@ -25,6 +25,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/incidents/incidentsdb"
 	"github.com/proreta-io/proreta/backend/internal/incidents/machine"
+	"github.com/proreta-io/proreta/backend/internal/pages/plan"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
 	"github.com/proreta-io/proreta/backend/internal/scheduler"
 )
@@ -55,11 +56,18 @@ const openIncidentIndex = "incidents_one_open_per_monitor_idx"
 type Service struct {
 	sched   *scheduler.Service
 	metrics *Metrics
+	pages   plan.Rule
 }
 
 // NewService returns a Service.
 func NewService(sched *scheduler.Service) *Service {
-	return &Service{sched: sched}
+	return &Service{sched: sched, pages: plan.Decide}
+}
+
+// WithPageRule replaces the answer to which incidents page the on-call person. For tests.
+func (s *Service) WithPageRule(r plan.Rule) *Service {
+	s.pages = r
+	return s
 }
 
 // WithMetrics makes CountOpened count in m.
@@ -167,6 +175,9 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 			if err := q.DeleteIncidentExclusions(ctx, incidentsdb.DeleteIncidentExclusionsParams{TenantID: in.TenantID, IncidentID: prev.ID}); err != nil {
 				return machine.Output{}, fmt.Errorf("incidents: reopen: clear page exclusions: %w", err)
 			}
+			if err := plan.Reopened(ctx, tx, plan.Incident{TenantID: in.TenantID, MonitorID: in.MonitorID, ID: prev.ID}); err != nil {
+				return machine.Output{}, err
+			}
 			if err := systemEvent(ctx, tx, in.TenantID, prev.ID, in.Result.CheckedAt.UTC(), "reopened", map[string]any{"reason": in.Result.ErrorKind}); err != nil {
 				return machine.Output{}, err
 			}
@@ -214,6 +225,12 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 			if merged {
 				out.Emit = slices.DeleteFunc(slices.Clone(out.Emit), func(k machine.Kind) bool { return k == machine.KindResolved })
 			}
+		}
+	}
+
+	if out.Transition == machine.Opened && mon.NotificationsEnabled {
+		if err := plan.Store(ctx, tx, s.pages, plan.Incident{TenantID: in.TenantID, MonitorID: in.MonitorID, ID: *incidentID}, in.Now); err != nil {
+			return machine.Output{}, err
 		}
 	}
 

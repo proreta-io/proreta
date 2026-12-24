@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proreta-io/proreta/backend/internal/notify"
@@ -51,8 +53,30 @@ func (p *Pager) Run(ctx context.Context) error {
 	}
 }
 
+// startPlanned turns the planned pages whose delay ended into pages.
+func (p *Pager) startPlanned(ctx context.Context) {
+	dueCtx, cancel := context.WithTimeout(ctx, dbTimeout)
+	due, err := pages.DuePlans(dueCtx, p.pool, pagerBatch)
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil {
+			p.log.WarnContext(ctx, "due_page_plans failed", "error", err)
+		}
+		return
+	}
+	for _, d := range due {
+		if err := p.tx(ctx, d.TenantID, func(tx pgx.Tx) error { return pages.StartPlanned(ctx, tx, d, time.Now()) }); err != nil && ctx.Err() == nil {
+			p.log.WarnContext(ctx, "planned page not started; it is tried again", "tenant_id", d.TenantID, "schedule_id", d.ScheduleID, "error", err)
+			if err := p.tx(ctx, d.TenantID, func(tx pgx.Tx) error { return pages.Postpone(ctx, tx, d) }); err != nil {
+				p.log.WarnContext(ctx, "planned page not postponed", "error", err)
+			}
+		}
+	}
+}
+
 // RunOnce works on the pages that are due and returns how many there were.
 func (p *Pager) RunOnce(ctx context.Context) int {
+	p.startPlanned(ctx)
 	claimCtx, cancel := context.WithTimeout(ctx, dbTimeout)
 	claims, err := pages.ClaimDue(claimCtx, p.pool, pagerBatch)
 	cancel()
@@ -75,15 +99,15 @@ func (p *Pager) RunOnce(ctx context.Context) int {
 	return len(claims)
 }
 
-func (p *Pager) tx(ctx context.Context, c pages.Claim, fn db.TxFunc) error {
+func (p *Pager) tx(ctx context.Context, tenant uuid.UUID, fn db.TxFunc) error {
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	return db.WithTenantTx(ctx, p.pool, c.TenantID, fn)
+	return db.WithTenantTx(ctx, p.pool, tenant, fn)
 }
 
 // next returns the bot (without a token when there is none) and what to do.
 func (p *Pager) next(ctx context.Context, c pages.Claim) (bot notify.Bot, w pages.Work, err error) {
-	err = p.tx(ctx, c, func(tx pgx.Tx) error {
+	err = p.tx(ctx, c.TenantID, func(tx pgx.Tx) error {
 		var err error
 		if bot, err = p.channels.Bot(ctx, tx); err != nil && !errors.Is(err, notify.ErrNoBot) {
 			return err
@@ -112,11 +136,14 @@ func (p *Pager) work(ctx context.Context, c pages.Claim) error {
 	if w.Report {
 		told, wait = p.report(ctx, log, bot, w)
 	}
-	return p.tx(ctx, c, func(tx pgx.Tx) error { return pages.Release(ctx, tx, c, told, wait) })
+	return p.tx(ctx, c.TenantID, func(tx pgx.Tx) error { return pages.Release(ctx, tx, c, told, wait) })
 }
 
 func (p *Pager) send(ctx context.Context, log *slog.Logger, c pages.Claim, bot notify.Bot, w pages.Work) error {
 	text := "🚨 <b>" + notify.Escape(w.Caller.Name) + " pages you</b> (" + notify.Escape(w.Organization) + ")\n\n" + notify.Escape(w.Reason) + "\n\n" + p.link(w)
+	if len(w.Down) > 0 {
+		text = p.downText(w)
+	}
 	if w.Attempts > 0 {
 		text += fmt.Sprintf("\nMessage %d of %d.", w.Attempts+1, pages.MaxAttempts)
 	}
@@ -126,14 +153,14 @@ func (p *Pager) send(ctx context.Context, log *slog.Logger, c pages.Claim, bot n
 	if err != nil {
 		blocked, wait := sendProblem(err)
 		log.WarnContext(ctx, "page message not sent", "error", err)
-		return p.tx(ctx, c, func(tx pgx.Tx) error { return pages.NotSent(ctx, tx, c, w, blocked, wait) })
+		return p.tx(ctx, c.TenantID, func(tx pgx.Tx) error { return pages.NotSent(ctx, tx, c, w, blocked, wait) })
 	}
 	// Apart from the record of the message, which only removes its button: a failure there must not send the page twice.
-	if err := p.tx(ctx, c, func(tx pgx.Tx) error { return pages.Sent(ctx, tx, c) }); err != nil {
+	if err := p.tx(ctx, c.TenantID, func(tx pgx.Tx) error { return pages.Sent(ctx, tx, c, w) }); err != nil {
 		return err
 	}
 	if sent.ID != 0 {
-		if err := p.tx(ctx, c, func(tx pgx.Tx) error {
+		if err := p.tx(ctx, c.TenantID, func(tx pgx.Tx) error {
 			return telegram.RecordMessage(ctx, tx, telegram.SentMessage{TenantID: c.TenantID, IncidentID: w.IncidentID, PageID: &w.ID, BotID: bot.ID, ChatID: chat, MessageID: sent.ID, HasButton: true})
 		}); err != nil {
 			log.WarnContext(ctx, "telegram message not recorded; its button stays", "error", err)
@@ -174,6 +201,28 @@ func (p *Pager) report(ctx context.Context, log *slog.Logger, bot notify.Bot, w 
 		return w.State, 0
 	}
 	return "", pages.RetryReport(after)
+}
+
+// pagedMonitors bounds the list in a message.
+const pagedMonitors = 10
+
+// downText is the message of an automatic page.
+func (p *Pager) downText(w pages.Work) string {
+	var b strings.Builder
+	if len(w.Down) == 1 {
+		b.WriteString("🚨 <b>A monitor is down</b>")
+	} else {
+		fmt.Fprintf(&b, "🚨 <b>%d monitors are down</b>", len(w.Down))
+	}
+	b.WriteString(" (" + notify.Escape(w.Organization) + ")\nYou are on call, and nobody acknowledged this.\n")
+	for i, d := range w.Down {
+		if i == pagedMonitors {
+			fmt.Fprintf(&b, "\nand %d more", len(w.Down)-i)
+			break
+		}
+		b.WriteString("\n• <a href=\"" + notify.IncidentURL(p.publicURL, d.IncidentID) + "\">" + notify.Escape(d.Name) + "</a>")
+	}
+	return b.String()
 }
 
 func (p *Pager) link(w pages.Work) string {

@@ -479,44 +479,11 @@ func load(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, now
 		byID[out[i].ID] = &out[i]
 	}
 
-	// A schedule created after the first query is not in byID: it is left out.
-	var sid uuid.UUID
-	var r Rotation
-	var zone string
-	rows, err = tx.Query(ctx, `SELECT schedule_id, starts_at, time_zone, shifts FROM on_call_rotations
-		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) ORDER BY starts_at`, tenantID, id)
-	if err != nil {
-		return nil, fmt.Errorf("oncall: rotations: %w", err)
-	}
-	if _, err = pgx.ForEachRow(rows, []any{&sid, &r.StartsAt, &zone, &r.Shifts}, func() (err error) {
-		if r.Location, err = time.LoadLocation(zone); err != nil {
-			return err
-		}
-		if s := byID[sid]; s != nil {
-			s.rotations = append(s.rotations, r)
-		}
-		r = Rotation{}
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("oncall: rotations: %w", err)
+	if err := loadTurns(ctx, tx, tenantID, id, byID, now); err != nil {
+		return nil, err
 	}
 
-	var o Override
-	rows, err = tx.Query(ctx, `SELECT schedule_id, id, user_id, starts_at, ends_at FROM on_call_overrides
-		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) AND ends_at > $3 ORDER BY starts_at`, tenantID, id, now)
-	if err != nil {
-		return nil, fmt.Errorf("oncall: overrides: %w", err)
-	}
-	if _, err = pgx.ForEachRow(rows, []any{&sid, &o.ID, &o.UserID, &o.StartsAt, &o.EndsAt}, func() error {
-		if s := byID[sid]; s != nil {
-			s.Overrides = append(s.Overrides, o)
-		}
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("oncall: overrides: %w", err)
-	}
-
-	var projectID uuid.UUID
+	var sid, projectID uuid.UUID
 	rows, err = tx.Query(ctx, `SELECT c.schedule_id, c.project_id FROM on_call_projects AS c
 		JOIN projects AS p ON p.tenant_id = c.tenant_id AND p.id = c.project_id AND p.deleted_at IS NULL
 		WHERE c.tenant_id = $1 AND ($2::uuid IS NULL OR c.schedule_id = $2) ORDER BY lower(p.name), p.id`, tenantID, id)
@@ -554,6 +521,61 @@ func load(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, now
 		}
 	}
 	return out, nil
+}
+
+// OnDuty returns who is on call in a schedule at now, nil for nobody. tx is a tenant transaction (jobs,
+// which may read only the turns).
+func OnDuty(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, now time.Time) (*uuid.UUID, error) {
+	s := Schedule{ID: id}
+	if err := loadTurns(ctx, tx, tenantID, &id, map[uuid.UUID]*Schedule{id: &s}, now); err != nil {
+		return nil, err
+	}
+	duty, _ := OnCall(s.rotations, s.Overrides, now)
+	if duty == nil {
+		return nil, nil
+	}
+	return &duty.UserID, nil
+}
+
+// loadTurns adds the rotations and the overrides that end after now to the schedules in byID.
+func loadTurns(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, byID map[uuid.UUID]*Schedule, now time.Time) error {
+	// A schedule created after the first query is not in byID: it is left out.
+	var sid uuid.UUID
+	var r Rotation
+	var zone string
+	rows, err := tx.Query(ctx, `SELECT schedule_id, starts_at, time_zone, shifts FROM on_call_rotations
+		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) ORDER BY starts_at`, tenantID, id)
+	if err != nil {
+		return fmt.Errorf("oncall: rotations: %w", err)
+	}
+	if _, err = pgx.ForEachRow(rows, []any{&sid, &r.StartsAt, &zone, &r.Shifts}, func() (err error) {
+		if r.Location, err = time.LoadLocation(zone); err != nil {
+			return err
+		}
+		if s := byID[sid]; s != nil {
+			s.rotations = append(s.rotations, r)
+		}
+		r = Rotation{}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("oncall: rotations: %w", err)
+	}
+
+	var o Override
+	rows, err = tx.Query(ctx, `SELECT schedule_id, id, user_id, starts_at, ends_at FROM on_call_overrides
+		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) AND ends_at > $3 ORDER BY starts_at`, tenantID, id, now)
+	if err != nil {
+		return fmt.Errorf("oncall: overrides: %w", err)
+	}
+	if _, err = pgx.ForEachRow(rows, []any{&sid, &o.ID, &o.UserID, &o.StartsAt, &o.EndsAt}, func() error {
+		if s := byID[sid]; s != nil {
+			s.Overrides = append(s.Overrides, o)
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("oncall: overrides: %w", err)
+	}
+	return nil
 }
 
 // settle fills what follows from the loaded rows at now. There are at most two rotations that
