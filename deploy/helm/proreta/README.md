@@ -101,7 +101,7 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `worker.replicas`, `.resources`, `.env`, `.terminationGracePeriodSeconds` | `2`, 50m/96Mi, `[]`, `45` | Worker Deployment. |
 | `worker.claimBatch`, `.concurrency`, `.tenantConcurrency`, `.hostConcurrency` | `100`, `50`, `5`, `2` | Check scheduling limits. |
 | `worker.location` | `default` | Probe location whose checks the worker runs (the database is seeded with `default`). |
-| `jobs.replicas`, `.resources`, `.env`, `.terminationGracePeriodSeconds` | `1` (0 or 1), 25m/64Mi, `[]`, `45` | Slack delivery and housekeeping. |
+| `jobs.replicas`, `.resources`, `.env`, `.terminationGracePeriodSeconds` | `1` (0 or 1), 25m/64Mi, `[]`, `45` | Alert and email delivery and housekeeping. |
 | `statuspage.enabled`, `.replicas`, `.httpPort`, `.resources`, `.env`, `.service.port` | `true`, `1`, `8080`, 10m/48Mi, `[]`, `8080` | Public status page renderer at `/status`. |
 | `statuspage.customDomains.enabled` | `false` | Status pages on a customer's own domain. Off: nothing below is rendered and the chart is unchanged. Needs `statuspage.enabled` and `cnameTarget`. |
 | `statuspage.customDomains.cnameTarget` | `""` | **Required when enabled.** The host customers point their CNAME at (lowercase, no trailing dot). |

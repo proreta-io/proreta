@@ -479,6 +479,8 @@ function sessionInfo(): S["SessionInfo"] {
     organization: { id: o.id, slug: o.slug, name: o.name },
     role: roleIn(o.id, u.id),
     emailInvitations: false,
+    linkedBySignIn: false,
+    currentPasswordRequired: true,
     csrfToken: "mock-csrf",
     expiresAt: day(-7),
     features: ["incident_management"],

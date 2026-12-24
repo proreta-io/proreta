@@ -22,6 +22,7 @@ var definerCalls = map[string]string{
 	"auth_create_tenant":                `SELECT auth_create_tenant(gen_random_uuid(), 'lint-probe', 'Probe')`,
 	"auth_count_other_memberships":      `SELECT auth_count_other_memberships(gen_random_uuid(), gen_random_uuid())`,
 	"auth_revoke_user_sessions":         `SELECT auth_revoke_user_sessions(gen_random_uuid())`,
+	"auth_delete_session":               `SELECT auth_delete_session(gen_random_uuid(), gen_random_uuid())`,
 	"auth_revoke_user_invitations":      `SELECT auth_revoke_user_invitations(gen_random_uuid())`,
 	"ensure_partitions":                 `SELECT ensure_partitions()`,
 	"claim_due_monitors":                `SELECT * FROM claim_due_monitors(1, 'default')`,

@@ -429,7 +429,7 @@ func (q *Queries) LockUserCredential(ctx context.Context, id uuid.UUID) (LockUse
 }
 
 const lockUserForJoin = `-- name: LockUserForJoin :one
-SELECT id, email, display_name, status, is_system_admin, password_must_change, email_verified_at
+SELECT id, email, display_name, status, is_platform_admin, is_system_admin, password_must_change, email_verified_at
 FROM users
 WHERE id = $1
 FOR SHARE
@@ -440,13 +440,15 @@ type LockUserForJoinRow struct {
 	Email              string
 	DisplayName        string
 	Status             string
+	IsPlatformAdmin    bool
 	IsSystemAdmin      bool
 	PasswordMustChange bool
 	EmailVerifiedAt    *time.Time
 }
 
-// Accepting an invitation holds the user row until the membership is committed: a deletion or a
-// deactivation in flight (FOR UPDATE) finishes first and is seen, or waits and sees the membership.
+// Accepting an invitation and switching the organization hold the user row until the membership and
+// the new session are committed: a deletion, a deactivation or a password reset in flight finishes
+// first and is seen, or waits and sees them.
 func (q *Queries) LockUserForJoin(ctx context.Context, id uuid.UUID) (LockUserForJoinRow, error) {
 	row := q.db.QueryRow(ctx, lockUserForJoin, id)
 	var i LockUserForJoinRow
@@ -455,6 +457,7 @@ func (q *Queries) LockUserForJoin(ctx context.Context, id uuid.UUID) (LockUserFo
 		&i.Email,
 		&i.DisplayName,
 		&i.Status,
+		&i.IsPlatformAdmin,
 		&i.IsSystemAdmin,
 		&i.PasswordMustChange,
 		&i.EmailVerifiedAt,

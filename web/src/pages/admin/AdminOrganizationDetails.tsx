@@ -292,8 +292,8 @@ function OrganizationInfo({ organization }: { organization: AdminOrganization })
         >
           <p>
             Its users cannot sign in and their sessions end. Its monitors are not checked, its
-            watchdogs are not evaluated and its Slack alerts wait. No data is deleted; you can
-            unsuspend it later.
+            watchdogs are not evaluated and its alerts wait. No data is deleted; you can unsuspend
+            it later.
           </p>
         </ConfirmDialog>
       )}
@@ -307,9 +307,9 @@ function OrganizationInfo({ organization }: { organization: AdminOrganization })
           onConfirm={() => update.mutate({ status: "active" })}
         >
           <p>
-            Its users can sign in again and its monitors are checked again within a minute. Slack
-            alerts that waited up to 15 minutes are sent now, older ones are dropped, and watchdogs
-            that missed their deadline meanwhile go down until their next ping.
+            Its users can sign in again and its monitors are checked again within a minute. Alerts
+            that waited up to 15 minutes are sent now, older ones are dropped, and watchdogs that
+            missed their deadline meanwhile go down until their next ping.
           </p>
         </ConfirmDialog>
       )}

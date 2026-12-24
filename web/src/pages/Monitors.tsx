@@ -562,7 +562,7 @@ function EmptyMonitors({ usage }: { usage: Usage | undefined }) {
         </h2>
         <p className="text-[14.5px] text-muted-foreground">
           Proreta checks a URL every minute, or waits for a heartbeat from your jobs, and alerts you
-          in Slack when something fails.
+          when something fails.
         </p>
       </div>
       <div className="grid max-w-[640px] gap-px bg-border-faint sm:grid-cols-2">

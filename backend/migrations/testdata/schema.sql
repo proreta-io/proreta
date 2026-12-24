@@ -1353,6 +1353,7 @@ admin_status_page_domains_list(uuid,uuid,text,text[],integer,integer) owner=pror
 admin_user_audit_tenant(uuid) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 auth_count_other_memberships(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_create_tenant(uuid,text,text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_delete_session(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_domain_lookup(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_invitation_lookup(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_login_tenant(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -2617,6 +2618,28 @@ AS $function$
     VALUES (p_id, p_slug, p_name, 'internal')
     ON CONFLICT (slug) DO NOTHING
     RETURNING id
+$function$
+CREATE OR REPLACE FUNCTION public.auth_delete_session(p_session_id uuid, p_user_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    caller text := current_setting('app.tenant_id', true);
+    t      uuid;
+    n      integer;
+BEGIN
+    SELECT s.tenant_id INTO t FROM sessions AS s WHERE s.id = p_session_id AND s.user_id = p_user_id;
+    IF NOT FOUND THEN
+        RETURN 0;
+    END IF;
+    PERFORM set_config('app.tenant_id', t::text, true);
+    DELETE FROM sessions AS s WHERE s.tenant_id = t AND s.id = p_session_id AND s.user_id = p_user_id;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    RETURN n;
+END
 $function$
 CREATE OR REPLACE FUNCTION public.auth_domain_lookup(p_domain text)
  RETURNS TABLE(tenant_id uuid, default_role text)

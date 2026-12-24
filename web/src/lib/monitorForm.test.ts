@@ -340,7 +340,7 @@ describe("describeSetup", () => {
 
   it("describes an HTTP check, with placeholders until it is filled in", () => {
     expect(sentence({})).toBe(
-      "Checks your URL every minute and alerts Slack after 2 failures in a row.",
+      "Checks your URL every minute and sends an alert after 2 failures in a row.",
     );
     expect(
       sentence({
@@ -361,9 +361,9 @@ describe("describeSetup", () => {
   it("describes a watchdog", () => {
     expect(
       sentence({ type: "heartbeat", expectedIntervalSeconds: "900", graceSeconds: "120" }),
-    ).toBe("Expects a ping every 15 min and alerts Slack if one is more than 2 min late.");
+    ).toBe("Expects a ping every 15 min and sends an alert if one is more than 2 min late.");
     expect(sentence({ type: "heartbeat", expectedIntervalSeconds: "60", graceSeconds: "0" })).toBe(
-      "Expects a ping every 1 min and alerts Slack the moment one is late.",
+      "Expects a ping every 1 min and sends an alert the moment one is late.",
     );
   });
 });

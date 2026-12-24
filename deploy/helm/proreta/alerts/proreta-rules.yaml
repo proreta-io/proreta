@@ -74,7 +74,7 @@ groups:
           summary: Proreta alert notifications are piling up
           description: >-
             More than 50 notifications have waited in the outbox for 10 minutes. Alerts are not
-            leaving: check that the jobs pod runs, whether Slack or the webhook target is down or
+            leaving: check that the jobs pod runs, whether Slack, Telegram or the webhook target is down or
             rate limiting, and the jobs logs.
 
       - alert: ProretaDeliveriesFailing
@@ -87,7 +87,7 @@ groups:
           description: >-
             At least one notification was given up in the last hour, after its retries or because
             its channel is unusable. Check the notification channels in the dashboard (a revoked
-            Slack webhook, a changed URL) and the jobs logs.
+            Slack webhook or Telegram bot token, a changed URL) and the jobs logs.
 
       - alert: ProretaApiErrors
         expr: >-

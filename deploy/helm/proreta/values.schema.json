@@ -1118,13 +1118,13 @@
     "jobs": {
       "type": "object",
       "title": "jobs",
-      "description": "Slack delivery and housekeeping (Deployment <fullname>-jobs)",
+      "description": "Alert and email delivery and housekeeping (Deployment <fullname>-jobs)",
       "additionalProperties": false,
       "properties": {
         "replicas": {
           "type": "integer",
           "title": "jobs replicas",
-          "description": "0 or 1 only: jobs must stay a singleton; 0 stops Slack delivery and housekeeping",
+          "description": "0 or 1 only: jobs must stay a singleton; 0 stops alert and email delivery and housekeeping",
           "minimum": 0,
           "maximum": 1
         },

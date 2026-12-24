@@ -381,7 +381,8 @@ export interface paths {
     put?: never;
     /**
      * Change the password of the current user
-     * @description Verifies `currentPassword`, stores `newPassword` and ends every session of the user, in
+     * @description Verifies `currentPassword` (see below for when it may be left out), stores `newPassword`
+     *     and ends every session of the user, in
      *     every organization, including the current one; the answer carries a new session in the
      *     same organization (a new cookie and a new CSRF token), so the caller stays signed in
      *     and its other devices are signed out. Any role, and also the platform admin, whose
@@ -389,6 +390,11 @@ export interface paths {
      *     the password was never changed here. This is one of the three operations a session with
      *     `mustChangePassword` may call; the current password is still required, and the answer's
      *     session no longer has the flag.
+     *
+     *     `currentPassword` may be left out while `currentPasswordRequired` of the session is false:
+     *     for 10 minutes after the sign-in with a provider that opened this session, when the
+     *     provider's email is the login of the account. Without it at any other time the answer is
+     *     422 with a `fieldErrors` entry for `currentPassword`.
      *
      *     The new password follows the registration policy (12-128 characters, not the login) and
      *     must differ from the current one; policy failures and a wrong current password are 422
@@ -4395,8 +4401,11 @@ export interface components {
       password: string;
     };
     ChangePasswordRequest: {
-      /** Format: password */
-      currentPassword: string;
+      /**
+       * Format: password
+       * @description Required unless `currentPasswordRequired` of the session is false
+       */
+      currentPassword?: string;
       /**
        * Format: password
        * @description 12-128 characters (Unicode code points); the policy is checked by the server (422)
@@ -4450,6 +4459,20 @@ export interface components {
        *     invitation can still be emailed whenever `emailEnabled` is true.
        */
       emailInvitations: boolean;
+      /**
+       * @description True only in the session opened by the provider sign-in that linked the provider to an
+       *     existing account which kept its password. The client then tells the user that the
+       *     account existed before. False when the link removed the password, for an account the
+       *     sign-in created, for a provider linked under Sign-in methods, and in later sessions.
+       */
+      linkedBySignIn: boolean;
+      /**
+       * @description Whether `POST /api/v1/auth/password` needs `currentPassword`. False for 10 minutes after
+       *     the provider sign-in that opened this session, when the provider's email is the login of
+       *     the account; switching the organization ends that. Always true while
+       *     `mustChangePassword` is true.
+       */
+      currentPasswordRequired: boolean;
       /** @description Send as `X-CSRF-Token` on unsafe requests */
       csrfToken: string;
       /**
