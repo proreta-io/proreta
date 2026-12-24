@@ -1,4 +1,4 @@
-{{- /* jobs needs the encryption keys (decrypts the Slack webhook and the queued mail), the public URL (message
+{{- /* jobs needs the encryption keys (decrypts the channel secrets and the queued mail), the public URL (message
        links). The SMTP settings are not in the environment: the platform admin sets them in the panel and jobs reads
        them (the password sealed) from the database. It connects as the worker role: it claims through the SECURITY DEFINER functions. */ -}}
 {{- $env := join "\n" (list
