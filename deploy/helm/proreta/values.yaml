@@ -51,7 +51,7 @@ config:
   mcpEnabled: false
   # PRORETA_PUBLIC_URL (api, jobs and statuspage), REQUIRED: the https URL users open, without a
   # trailing slash, for example https://proreta.example.com. Plain http is accepted only for
-  # localhost, 127.0.0.1 and [::1] (a local trial) and then needs cookieSecure: false. Linked from Slack messages and
+  # localhost, 127.0.0.1 and [::1] (a local trial) and then needs cookieSecure: false. Linked from alert messages and
   # invitations, the base of the OAuth redirect URIs, and its host is the default of
   # httpRoute.hostnames.
   publicUrl: ""
@@ -280,7 +280,7 @@ worker:
   env: []
 
 jobs:
-  replicas: 1              # 0 or 1 only (schema); 0 stops Slack and email delivery and housekeeping
+  replicas: 1              # 0 or 1 only (schema); 0 stops alert and email delivery and housekeeping
   # Up to 25 s for sends in flight on SIGTERM, then the lease expires.
   terminationGracePeriodSeconds: 45
   resources:

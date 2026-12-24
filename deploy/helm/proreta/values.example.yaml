@@ -15,7 +15,7 @@ image:
   # tag: "1.2.3"
 
 config:
-  # CHANGE. The https URL users open (no trailing slash); linked from Slack messages and
+  # CHANGE. The https URL users open (no trailing slash); linked from alert messages and
   # invitations, and the base of the OAuth redirect URIs. Its host is also the host name of the
   # HTTPRoute (set httpRoute.hostnames only to serve more names).
   publicUrl: https://proreta.example.com

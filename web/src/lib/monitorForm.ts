@@ -591,7 +591,7 @@ export const withoutHttps = (url: string) => url.replace(/^https:\/\//i, "");
  * `blank`, so the page can show them as placeholders.
  */
 export function describeSetup(v: MonitorFormValues): { text: string; blank?: boolean }[] {
-  const slack = v.notificationsEnabled;
+  const alerts = v.notificationsEnabled;
   if (v.type === "heartbeat") {
     const interval = Number(v.expectedIntervalSeconds);
     const grace = Number(v.graceSeconds);
@@ -600,7 +600,7 @@ export function describeSetup(v: MonitorFormValues): { text: string; blank?: boo
     return [
       { text: "Expects a ping every " },
       intervalOk ? { text: formatDuration(interval) } : { text: "…", blank: true },
-      { text: slack ? " and alerts Slack " : " and marks it down " },
+      { text: alerts ? " and sends an alert " : " and marks it down " },
       ...(graceOk && grace === 0
         ? [{ text: "the moment one is late." }]
         : [
@@ -620,7 +620,7 @@ export function describeSetup(v: MonitorFormValues): { text: string; blank?: boo
         ? [{ text: v.expectValue !== "" ? ", expects a matching reply," : ", sends bytes," }]
         : []),
       { text: " every minute" },
-      { text: slack ? " and alerts Slack after " : " and marks it down after " },
+      { text: alerts ? " and sends an alert after " : " and marks it down after " },
       {
         text:
           v.failureThreshold === 1
@@ -649,7 +649,7 @@ export function describeSetup(v: MonitorFormValues): { text: string; blank?: boo
     { text: " every minute" },
     ...expected.flatMap((part, i) => [{ text: i === 0 ? ", expects " : " and " }, part]),
     ...(expected.length > 0 ? [{ text: "," }] : []),
-    { text: slack ? " and alerts Slack after " : " and marks it down after " },
+    { text: alerts ? " and sends an alert after " : " and marks it down after " },
     {
       text:
         v.failureThreshold === 1

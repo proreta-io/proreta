@@ -530,13 +530,13 @@ function MonitorFormBody({
 
         <Checkbox
           name="notificationsEnabled"
-          label="Notify Slack"
+          label="Send alerts"
           description={
             heartbeat
-              ? "Slack gets a message when no ping arrives in time and when pings resume."
+              ? "The notification channels get a message when no ping arrives in time and when pings resume."
               : tcp
-                ? "Slack gets a message when it goes down and when it recovers."
-                : "Slack gets a message when it goes down and when it recovers, and a warning when the TLS certificate expires in 14 days or less."
+                ? "The notification channels get a message when it goes down and when it recovers."
+                : "The notification channels get a message when it goes down and when it recovers, and a warning when the TLS certificate expires in 14 days or less."
           }
           data-field="notificationsEnabled"
           error={errors.notificationsEnabled}

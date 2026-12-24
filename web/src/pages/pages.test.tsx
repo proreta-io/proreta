@@ -488,10 +488,10 @@ describe("monitor form", () => {
         (_, el) =>
           el?.tagName === "P" &&
           el.textContent ===
-            "Checks example.com every minute, expects HTTP 204, and alerts Slack after 3 failures in a row.",
+            "Checks example.com every minute, expects HTTP 204, and sends an alert after 3 failures in a row.",
       ),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText("Notify Slack"));
+    await userEvent.click(screen.getByLabelText("Send alerts"));
     await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
 
     expect(await screen.findByRole("heading", { name: "Website", level: 1 })).toBeInTheDocument();
@@ -550,7 +550,7 @@ describe("monitor form", () => {
         (_, el) =>
           el?.tagName === "P" &&
           el.textContent ===
-            "Connects to db.example.com:5432 every minute and alerts Slack after 2 failures in a row.",
+            "Connects to db.example.com:5432 every minute and sends an alert after 2 failures in a row.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
@@ -861,7 +861,7 @@ describe("monitor form", () => {
     expect(await screen.findByText("Header 1: cannot be set")).toBeInTheDocument();
   });
 
-  it("shows a server error about Slack under the Notify Slack choice", async () => {
+  it("shows a server error about alerts under the Send alerts choice", async () => {
     mockApi({
       ...signedIn,
       "POST /api/v1/monitors": () =>
@@ -875,7 +875,7 @@ describe("monitor form", () => {
     await userEvent.type(await screen.findByLabelText("Name"), "Website");
     await userEvent.type(screen.getByLabelText("URL"), "example.com");
     await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
-    const checkbox = await screen.findByLabelText("Notify Slack");
+    const checkbox = await screen.findByLabelText("Send alerts");
     await waitFor(() => expect(checkbox).toHaveAttribute("aria-invalid", "true"));
     expect(checkbox).toHaveAccessibleDescription(
       expect.stringContaining("No Slack webhook is configured"),
@@ -954,7 +954,7 @@ describe("monitor form", () => {
     mockApi({ ...signedIn, "GET /api/v1/channels": () => json({ items: [] }) });
     renderApp("/monitors/new");
     expect(await screen.findByText(/No notification channels yet/)).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText("Notify Slack"));
+    await userEvent.click(screen.getByLabelText("Send alerts"));
     expect(screen.queryByText(/No notification channels yet/)).not.toBeInTheDocument();
   });
 
