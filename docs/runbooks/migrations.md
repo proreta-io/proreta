@@ -33,6 +33,14 @@ The 0.x test releases were built from an earlier chain of migrations that this o
 ### The 1.1.0 migration replaces the release candidates' chain
 `20261214180000_release_1_1_0.sql` holds everything 1.1.0 adds to 1.0, in one file. The `1.1.0-rc.N` pre-releases shipped the same changes as a chain of 28 migrations (`20261204120000` to `20261214180000`); a pre-release freezes nothing, so the file replaced them before the final tag and keeps the version of the last one. A database at `1.1.0-rc.4` has that version applied, so goose skips the file (it does not mind applied versions that are no longer embedded), and its schema equals the file's result. A 1.0.x database or a new one applies it once. A database at `rc.1`, `rc.2` or `rc.3` has older versions of the chain only, so goose would run the file on top of tables that already exist and the migration Job fails without changing anything: upgrade it to `1.1.0-rc.4` first, then to 1.1.0.
 
+### One migration for each release
+`20261224110000_release_1_2_0.sql` holds everything 1.2.0 adds to 1.1. While a release is prepared, each change brings its own migration. Before the first release candidate, the migrations that no release has shipped are combined into one file `<version>_release_X_Y_Z.sql`:
+
+- The file keeps the version of the last migration it replaces, so a database that already ran all of them sees nothing pending. A database that ran only some of them cannot be upgraded with the combined file.
+- `testdata/schema.sql` does not change. A database of the previous release with data must be equal after an upgrade with the combined file and with the separate files.
+- A `NO TRANSACTION` migration (`CREATE INDEX CONCURRENTLY`) stays a separate file.
+- A migration of a published release is never combined. A migration added after a release candidate stays a separate file.
+
 ### Rules from the first release on
 - The baseline is never edited once the final release has shipped it; it is frozen at the final tag, not at a pre-release (`-rc.N`). `backend/migrations/released.sha256` pins the SHA-256 of every migration of a published release; `TestReleasedMigrationsUnchanged` (unit, runs in CI) fails on an edit, a rename or a removal of a pinned file and on a new migration with an older timestamp than a pinned one. When you cut a final release tag, append the line of each migration the release ships for the first time, the baseline first (the command is in the file header), and merge it before tagging; never change or delete a line. The `verify-tag` job of the release workflow (`scripts/check-baseline-pinned.sh`) fails a final tag whose baseline is not pinned and lets pre-releases through.
 - Every later change is a new file with a UTC timestamp later than the baseline and than every migration already merged, forward-only, expand/contract (see above), as described in [Adding a migration](#adding-a-migration).
