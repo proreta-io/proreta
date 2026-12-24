@@ -147,3 +147,10 @@ WHERE c.tenant_id = @tenant_id AND c.deleted_at IS NULL AND c.status = 'active'
               WHERE d.tenant_id = c.tenant_id AND d.incident_id = @incident_id AND d.channel_id = c.id
                 AND d.kind = 'opened' AND d.status <> 'failed')
 ORDER BY c.created_at, c.id;
+
+-- name: IncidentChatState :one
+-- What a chat message about the incident may say: a restricted or security incident never appears in one.
+SELECT (acknowledged_at IS NOT NULL)::boolean AS acknowledged, (resolved_at IS NOT NULL)::boolean AS resolved,
+       (visibility <> 'tenant' OR source = 'security')::boolean AS secret
+FROM incidents
+WHERE tenant_id = @tenant_id AND id = @id;

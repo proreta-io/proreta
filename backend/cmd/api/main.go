@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/proreta-io/proreta/backend/internal/admin"
 	"github.com/proreta-io/proreta/backend/internal/api"
 	"github.com/proreta-io/proreta/backend/internal/auth"
@@ -33,6 +35,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/specula"
 	"github.com/proreta-io/proreta/backend/internal/statuspages"
 	"github.com/proreta-io/proreta/backend/internal/statuspages/domains"
+	"github.com/proreta-io/proreta/backend/internal/telegram"
 	"github.com/proreta-io/proreta/backend/migrations"
 )
 
@@ -132,8 +135,13 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 	}
 	plansSvc := plans.NewService(pool)
 	speculaSvc := specula.NewService(pool)
+	telegramAPI := notify.NewTelegramNotifier(notifyClient).WithPoll(notify.NewTelegramPollClient(cfg.BlockedCIDRs, telegram.PollWait))
 	channelsSvc := notify.NewService(pool, keys, slack, cfg.PublicURL).
-		WithWebhook(notify.NewWebhookNotifier(notifyClient)).WithTelegram(notify.NewTelegramNotifier(notifyClient))
+		WithWebhook(notify.NewWebhookNotifier(notifyClient)).WithTelegram(telegramAPI)
+	incidentsMgr := incidents.NewManager(pool).WithMetrics(incidents.NewMetrics(reg))
+	entitlementsSvc := entitlements.NewService(pool)
+	telegramSvc := telegram.NewService(telegram.Deps{Pool: pool, Auth: authSvc, Projects: projectsSvc, Incidents: incidentsMgr, Channels: channelsSvc,
+		Entitlements: entitlementsSvc, API: telegramAPI, PublicURL: cfg.PublicURL, Log: log})
 	dnsResolver, err := domains.NewNetResolver(domains.NetResolverConfig{Server: cfg.DNS.Resolver, Timeout: cfg.DNS.Timeout})
 	if err != nil {
 		return err
@@ -160,7 +168,8 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Monitors:  monitorSvc,
 		Specula:   speculaSvc,
 		OnCall:    oncall.NewService(pool, nil),
-		Incidents: incidents.NewManager(pool).WithMetrics(incidents.NewMetrics(reg)),
+		Incidents: incidentsMgr,
+		Telegram:  telegramSvc,
 		Queries:   queries.New(pool, nil),
 		Channels:  channelsSvc,
 		Plans:     plansSvc, Projects: projectsSvc,
@@ -168,7 +177,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Admin:        adminSvc,
 		Registration: registration,
 		OAuth:        flow,
-		Entitlements: entitlements.NewService(pool),
+		Entitlements: entitlementsSvc,
 		Logger:       log,
 		Metrics:      metrics.NewHTTP(reg),
 		Pings:        api.NewPingMetrics(reg),
@@ -177,10 +186,15 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		return err
 	}
 
-	return httpx.Serve(ctx, log, cfg.ShutdownTimeout,
-		httpx.NewServer(cfg.HTTPAddr, handler, log),
-		httpx.NewServer(cfg.AdminAddr, httpx.AdminHandler(log, pool.Ping, reg), log),
-	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		return httpx.Serve(gctx, log, cfg.ShutdownTimeout,
+			httpx.NewServer(cfg.HTTPAddr, handler, log),
+			httpx.NewServer(cfg.AdminAddr, httpx.AdminHandler(log, pool.Ping, reg), log))
+	})
+	// Idle until the platform admin sets a Telegram bot.
+	g.Go(func() error { return telegramSvc.NewReader().Run(gctx) })
+	return g.Wait()
 }
 
 // oauthFlow builds the OAuth providers that have credentials; nil when there are none.

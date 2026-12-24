@@ -21,6 +21,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/logging"
+	"github.com/proreta-io/proreta/backend/internal/telegram"
 )
 
 // Notifier sends one message to a webhook; *notify.SlackNotifier implements it. It is the seam of
@@ -39,7 +40,8 @@ type WebhookNotifier interface {
 // TelegramNotifier is the seam of the channel type telegram; *notify.TelegramNotifier implements it,
 // with the same rules for failures as Notifier.
 type TelegramNotifier interface {
-	Send(ctx context.Context, token, chatID, text string) error
+	SendMessage(ctx context.Context, token string, m notify.TelegramText) (int64, error)
+	SetButtons(ctx context.Context, token, chatID string, messageID int64, buttons [][]notify.TelegramButton) error
 }
 
 // Defaults of DeliveryConfig.
@@ -69,6 +71,9 @@ type DeliveryConfig struct {
 	GaugeInterval   time.Duration
 	// PublicURL is PRORETA_PUBLIC_URL, linked from the messages.
 	PublicURL string
+	// Bot makes this the queue of the installation's Telegram bot: it delivers to linked groups only,
+	// and the organizations take turns. The default queue leaves those deliveries alone.
+	Bot bool
 }
 
 // DeliveryDeps are the Deliverer's collaborators.
@@ -78,7 +83,7 @@ type DeliveryDeps struct {
 	Notifier Notifier
 	// Webhook sends to channels of type webhook; deliveries to them fail while it is nil.
 	Webhook WebhookNotifier
-	// Telegram sends to channels of type telegram; deliveries to them fail while it is nil.
+	// Telegram sends to channels of type telegram and telegram_bot; deliveries to them fail while it is nil.
 	Telegram TelegramNotifier
 	Metrics  *Metrics
 	Log      *slog.Logger
@@ -139,7 +144,7 @@ func (r *Deliverer) Run(ctx context.Context) error {
 	sendCtx, abandon := context.WithCancel(base)
 	defer abandon()
 
-	r.d.Log.Info("delivery loop started", "concurrency", r.cfg.Concurrency)
+	r.d.Log.Info("delivery loop started", "bot", r.cfg.Bot, "concurrency", r.cfg.Concurrency)
 	tick := time.NewTicker(r.cfg.PollInterval)
 	defer tick.Stop()
 	gauge := time.NewTicker(r.cfg.GaugeInterval)
@@ -147,6 +152,7 @@ func (r *Deliverer) Run(ctx context.Context) error {
 	r.refreshPending(ctx)
 	for {
 		r.tick(ctx, sendCtx)
+		r.removeButtons(ctx, sendCtx)
 		select {
 		case <-ctx.Done():
 		case <-gauge.C:
@@ -175,6 +181,8 @@ func (r *Deliverer) Run(ctx context.Context) error {
 // RunOnce claims once and waits for those deliveries to finish (tests and tools).
 func (r *Deliverer) RunOnce(ctx context.Context) int {
 	n := r.tick(ctx, ctx)
+	r.inflight.Wait()
+	r.removeButtons(ctx, ctx)
 	r.inflight.Wait()
 	return n
 }
@@ -205,9 +213,13 @@ func (r *Deliverer) tick(ctx, sendCtx context.Context) int {
 func (r *Deliverer) claim(ctx context.Context, n int) ([]delivery, error) {
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
+	source := "claim_deliveries"
+	if r.cfg.Bot {
+		source = "claim_bot_deliveries"
+	}
 	var out []delivery
 	err := db.WithTx(ctx, r.d.Pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, tenant_id, kind, monitor_id, incident_id, channel_id, payload, attempts, claim_token, specula_id, created_at FROM claim_deliveries($1)`, n)
+		rows, err := tx.Query(ctx, `SELECT id, tenant_id, kind, monitor_id, incident_id, channel_id, payload, attempts, claim_token, specula_id, created_at FROM `+source+`($1)`, n)
 		if err != nil {
 			return err
 		}
@@ -304,6 +316,16 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	case target.Status != notify.StatusActive:
 		reason = "channel_failed"
 	}
+	var bot botMessage
+	if reason == "" && target.Type == notify.TypeTelegramBot {
+		if bot, err = r.prepareBot(ctx, dl, target); err != nil {
+			log.ErrorContext(ctx, "reading the incident of a bot message failed; the lease will expire", "error", err)
+			return
+		}
+		if bot.secret {
+			reason = "incident_restricted"
+		}
+	}
 	channelType := target.Type
 	if channelType == "" {
 		channelType = channelTypeUnknown
@@ -322,7 +344,7 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 		r.finish(ctx, log, dl, channelType, outcome{status: statusFailed, errKind: reason})
 		return
 	}
-	if target.Type == notify.TypeWebhook && r.d.Webhook == nil || target.Type == notify.TypeTelegram && r.d.Telegram == nil {
+	if target.Type == notify.TypeWebhook && r.d.Webhook == nil || (target.Type == notify.TypeTelegram || target.Type == notify.TypeTelegramBot) && r.d.Telegram == nil {
 		r.finish(ctx, log, dl, channelType, outcome{status: statusFailed, errKind: "channel_unsupported"})
 		return
 	}
@@ -330,7 +352,7 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	switch target.Type {
 	case notify.TypeWebhook:
 		text, err = target.WebhookBody(dl.Kind, dl.Payload, r.cfg.PublicURL)
-	case notify.TypeTelegram:
+	case notify.TypeTelegram, notify.TypeTelegramBot:
 		text, err = notify.TelegramMessage(dl.Kind, dl.Payload, r.cfg.PublicURL)
 	default:
 		text, err = notify.Message(dl.Kind, dl.Payload, r.cfg.PublicURL, target.Mention)
@@ -351,17 +373,24 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	}
 	start := time.Now()
 	var sendErr error
+	var messageID int64
 	switch target.Type {
 	case notify.TypeWebhook:
 		sendErr = r.d.Webhook.Send(ctx, target.WebhookURL, target.ContentType, text)
 	case notify.TypeTelegram:
-		sendErr = r.d.Telegram.Send(ctx, target.BotToken, target.ChatID, text)
+		_, sendErr = r.d.Telegram.SendMessage(ctx, target.BotToken, notify.TelegramText{ChatID: target.ChatID, Text: text})
+	case notify.TypeTelegramBot:
+		messageID, sendErr = r.d.Telegram.SendMessage(ctx, target.BotToken, notify.TelegramText{ChatID: target.ChatID, Text: text, Buttons: bot.buttons, ReplyTo: bot.replyTo})
 	default:
 		sendErr = r.d.Notifier.Send(ctx, target.WebhookURL, text)
 	}
 	r.d.Metrics.duration.WithLabelValues(channelType).Observe(time.Since(start).Seconds())
 	if sendErr != nil && ctx.Err() != nil {
 		return // abandoned at shutdown: not a real failure
+	}
+	if messageID != 0 && dl.IncidentID != nil {
+		r.recordMessage(ctx, log, telegram.SentMessage{TenantID: dl.TenantID, IncidentID: *dl.IncidentID, ChannelID: &dl.ChannelID,
+			BotID: target.BotID, ChatID: target.ChatID, MessageID: messageID, HasButton: len(bot.buttons) > 0})
 	}
 	r.finish(ctx, log, dl, channelType, decide(dl.Attempts, sendErr, r.d.Clock.Now()))
 }

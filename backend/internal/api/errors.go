@@ -77,6 +77,7 @@ const (
 	problemInternal                = "urn:proreta:problem:internal"
 	problemFeatureUnavailable      = "urn:proreta:problem:feature-unavailable"
 	problemEmailConflict           = "urn:proreta:problem:email-settings-conflict"
+	problemTelegramBotMissing      = "urn:proreta:problem:telegram-bot-missing"
 	problemSystemPlan              = "urn:proreta:problem:system-plan"
 	problemPlanInUse               = "urn:proreta:problem:plan-in-use"
 	problemDomainForbidden         = "urn:proreta:problem:domain-forbidden"
@@ -253,6 +254,9 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, admin.ErrEmailNotConfigured):
 		p.Type, p.Title, p.Status = problemEmailConflict, "No email server is configured", http.StatusConflict
 		p.Detail = "Save the SMTP connection settings first."
+	case errors.Is(err, notify.ErrNoBot):
+		p.Type, p.Title, p.Status = problemTelegramBotMissing, "No Telegram bot is set", http.StatusConflict
+		p.Detail = "The platform admin sets the bot in the admin panel."
 	case errors.Is(err, admin.ErrEmailTestPending):
 		p.Type, p.Title, p.Status = problemEmailConflict, "A test email is already on its way", http.StatusConflict
 		p.Detail = "Wait for its result, up to three minutes."

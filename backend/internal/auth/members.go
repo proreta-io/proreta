@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -443,6 +444,40 @@ func (s *Service) Organizations(ctx context.Context, userID uuid.UUID) ([]Organi
 		return nil, fmt.Errorf("auth: organizations: %w", err)
 	}
 	return out, nil
+}
+
+// MemberPrincipal is the principal of a user in an organization, for a request that another proof of
+// identity than a session authenticated. ErrUnauthenticated: the account is not active or must
+// change its password, the organization is suspended or the user is no member of it.
+func (s *Service) MemberPrincipal(ctx context.Context, userID, tenantID uuid.UUID) (Principal, error) {
+	orgs, err := s.Organizations(ctx, userID)
+	if err != nil {
+		return Principal{}, err
+	}
+	if !slices.ContainsFunc(orgs, func(o Organization) bool { return o.Tenant.ID == tenantID && o.Tenant.Status == "active" }) {
+		return Principal{}, ErrUnauthenticated
+	}
+	p := Principal{UserID: userID, TenantID: tenantID}
+	err = db.WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		q := authdb.New(tx)
+		usable, err := q.UserUsable(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("auth: member principal: user: %w", err)
+		}
+		m, err := q.GetMembershipAccess(ctx, authdb.GetMembershipAccessParams{TenantID: tenantID, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && !usable {
+			return ErrUnauthenticated
+		}
+		if err != nil {
+			return fmt.Errorf("auth: member principal: %w", err)
+		}
+		p.Role, p.IncidentAccess, p.SecurityAccess = m.Role, m.IncidentAccess, m.SecurityAccess
+		return nil
+	})
+	if err != nil {
+		return Principal{}, err
+	}
+	return p, nil
 }
 
 // ErrOrganizationNotFound means the user is not a member of a live organization with that id.

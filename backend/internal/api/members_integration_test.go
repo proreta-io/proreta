@@ -92,7 +92,12 @@ var roleCalls = map[string]struct {
 	"listAPITokens":      {authz.Viewer, http.MethodGet, "/api/v1/auth/api-tokens", ""},
 	"createAPIToken":     {authz.Viewer, http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"role matrix","scope":"read","expiresInDays":1}`},
 	"revokeAPIToken":     {authz.Viewer, http.MethodDelete, "/api/v1/auth/api-tokens/0192b9c4-7c5e-7000-8000-0000000000ff", ""},
-	"getPermissions":     {authz.Viewer, http.MethodGet, "/api/v1/permissions", ""},
+	// Any role; without a bot in this server the codes end in 409.
+	"getTelegramAccount":        {authz.Viewer, http.MethodGet, "/api/v1/telegram/account", ""},
+	"unlinkTelegramAccount":     {authz.Viewer, http.MethodDelete, "/api/v1/telegram/account", ""},
+	"createTelegramAccountCode": {authz.Viewer, http.MethodPost, "/api/v1/telegram/account/codes", ""},
+	"createTelegramGroupCode":   {authz.Maintainer, http.MethodPost, "/api/v1/telegram/group-codes", `{}`},
+	"getPermissions":            {authz.Viewer, http.MethodGet, "/api/v1/permissions", ""},
 	// Any role; without email in this server it ends in 404.
 	"resendEmailVerification": {authz.Viewer, http.MethodPost, "/api/v1/auth/resend-verification", ""},
 	// Status page: settings readable by everyone, changes for maintainers and owners.

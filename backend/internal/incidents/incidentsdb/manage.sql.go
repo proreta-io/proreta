@@ -1903,13 +1903,14 @@ WHERE i.tenant_id = $1
            WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = $8::uuid)))
   AND (NOT $9::boolean OR (i.project_id IS NULL AND i.source IN ('manual', 'security')))
   AND ($10::text IS NULL OR i.status = $10::text)
-  AND ($11::text IS NULL OR i.severity = $11::text)
-  AND ($12::text IS NULL OR i.source = $12::text)
-  AND (NOT $13::boolean OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid)
-  AND ($14::boolean = (i.archived_at IS NOT NULL OR i.merged_into_id IS NOT NULL))
-  AND ($15::timestamptz IS NULL OR (i.started_at, i.id) < ($15::timestamptz, $16::uuid))
+  AND (NOT $11::boolean OR i.resolved_at IS NULL)
+  AND ($12::text IS NULL OR i.severity = $12::text)
+  AND ($13::text IS NULL OR i.source = $13::text)
+  AND (NOT $14::boolean OR i.created_by = $7::uuid OR i.commander_user_id = $7::uuid)
+  AND ($15::boolean = (i.archived_at IS NOT NULL OR i.merged_into_id IS NOT NULL))
+  AND ($16::timestamptz IS NULL OR (i.started_at, i.id) < ($16::timestamptz, $17::uuid))
 ORDER BY i.started_at DESC, i.id DESC
-LIMIT $17::int
+LIMIT $18::int
 `
 
 type ListIncidentsParams struct {
@@ -1923,6 +1924,7 @@ type ListIncidentsParams struct {
 	ProjectID    *uuid.UUID
 	OrgOnly      bool
 	Status       *string
+	OpenOnly     bool
 	Severity     *string
 	Source       *string
 	Mine         bool
@@ -1976,6 +1978,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 		arg.ProjectID,
 		arg.OrgOnly,
 		arg.Status,
+		arg.OpenOnly,
 		arg.Severity,
 		arg.Source,
 		arg.Mine,

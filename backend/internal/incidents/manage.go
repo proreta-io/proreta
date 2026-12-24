@@ -634,6 +634,8 @@ type ListFilter struct {
 	Status    string
 	Severity  string
 	Source    string
+	// Open keeps the incidents that are not resolved.
+	Open bool
 	// Mine keeps the incidents the actor created or commands.
 	Mine bool
 	// Archived lists the archive instead of the live incidents.
@@ -650,7 +652,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 	size := pageSize(f.Page)
 	p := incidentsdb.ListIncidentsParams{
 		TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID,
-		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(),
+		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, OpenOnly: f.Open, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(),
 		MaxRows: int32(size), //nolint:gosec // pageSize caps it at MaxPage+1
 	}
 	if f.Page.After != nil {

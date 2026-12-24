@@ -87,6 +87,7 @@ func concretePath(p string) string {
 var adminOperations = []string{"adminGetStats", "adminListAuditLog", "adminListOrganizations", "adminCreateOrganization", "adminGetOrganization", "adminUpdateOrganization",
 	"adminDeleteOrganization", "adminListOrganizationUsers", "adminResetUserPassword", "adminGetEmailSettings", "adminUpdateEmailSettings",
 	"adminDeleteEmailSettings", "adminUpdateEmailFeatures", "adminSendTestEmail",
+	"adminGetTelegramBot", "adminSetTelegramBot", "adminDeleteTelegramBot", "adminTestTelegramBot",
 	"adminGetRegistration", "adminUpdateRegistration", "adminGetRetentionSettings", "adminUpdateRetentionSettings",
 	"adminListPlans", "adminCreatePlan", "adminGetPlan", "adminUpdatePlan", "adminDeletePlan",
 	"adminListAllUsers", "adminGetUser", "adminDisableUser", "adminEnableUser", "adminDeleteUser", "adminRevokeUserSessions", "adminSetPlatformAdmin",

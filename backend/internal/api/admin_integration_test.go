@@ -116,6 +116,8 @@ func adminCalls(t *testing.T, tenantID, userID string) []struct{ method, path, b
 				body = `{"status":"suspended"}`
 			case method == http.MethodPut && strings.HasSuffix(path, "/email"):
 				body = `{"host":"smtp.example.com","port":587,"tls":"starttls","from":"proreta@example.com"}`
+			case method == http.MethodPut && strings.HasSuffix(path, "/telegram-bot"):
+				body = `{"token":"7001:abcdefghijklmnopqrstuvwxyz"}`
 			case method == http.MethodPut && strings.HasSuffix(path, "/features"):
 				body = `{"sendInvitations":false,"sendEmailVerification":false,"allowPasswordReset":false}`
 			case method == http.MethodPut && strings.HasSuffix(path, "/registration"):
@@ -143,8 +145,8 @@ func adminCalls(t *testing.T, tenantID, userID string) []struct{ method, path, b
 				strings.NewReplacer("{tenantId}", tenantID, "{organizationId}", tenantID, "{userId}", userID, "{invitationId}", userID, "{projectId}", userID, "{domainId}", userID, "{speculaId}", userID, "{key}", "capped").Replace(path), body})
 		}
 	}
-	if len(out) != 57 {
-		t.Fatalf("%d admin operations in the spec, want 57", len(out))
+	if len(out) != 61 {
+		t.Fatalf("%d admin operations in the spec, want 61", len(out))
 	}
 	return out
 }

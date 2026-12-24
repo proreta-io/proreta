@@ -16,6 +16,14 @@ const TelegramHost = "api.telegram.org"
 // maxTelegramAnswer bounds how much of an answer is read: a success returns the sent message.
 const maxTelegramAnswer = 64 << 10
 
+const (
+	// updateBatch updates of the largest size fit into maxTelegramUpdates.
+	updateBatch        = 20
+	maxTelegramUpdates = 4 << 20
+	// maxPressAnswer is Telegram's limit for the answer to a button press.
+	maxPressAnswer = 200
+)
+
 var (
 	// The token becomes a path segment of the request URL, so it must not carry a separator.
 	botTokenPattern = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,100}$`)
@@ -46,57 +54,148 @@ func ValidateChatID(id string) string {
 	return ""
 }
 
-// TelegramNotifier sends messages with the sendMessage method of the Telegram Bot API.
+// TelegramNotifier calls the Telegram Bot API.
 type TelegramNotifier struct {
 	client Doer
+	poll   Doer
 	now    func() time.Time
 }
 
 // NewTelegramNotifier returns a notifier sending through client (NewSlackClient in production).
 func NewTelegramNotifier(client Doer) *TelegramNotifier {
-	return &TelegramNotifier{client: client, now: time.Now}
+	return &TelegramNotifier{client: client, poll: client, now: time.Now}
+}
+
+// WithPoll sets the client of Updates (NewTelegramPollClient in production), which waits longer for
+// an answer, and returns n.
+func (n *TelegramNotifier) WithPoll(client Doer) *TelegramNotifier {
+	n.poll = client
+	return n
 }
 
 // Send posts text (Telegram HTML) to a chat. The token and the chat id are validated again before
 // every send. Every failure is a *SendError, which never carries the request URL (it holds the token)
 // or Telegram's description.
 func (n *TelegramNotifier) Send(ctx context.Context, token, chatID, text string) error {
-	if ValidateBotToken(token) != "" {
-		return &SendError{Kind: KindBadToken, Permanent: true, Telegram: true}
+	_, err := n.SendMessage(ctx, token, TelegramText{ChatID: chatID, Text: text})
+	return err
+}
+
+// TelegramButton is a button under a message: a press sends Data (at most 64 bytes) back to the bot.
+type TelegramButton struct {
+	Text string `json:"text"`
+	Data string `json:"callback_data"`
+}
+
+// TelegramText is a message to send, in Telegram HTML.
+type TelegramText struct {
+	ChatID string
+	Text   string
+	// Buttons are the rows of buttons under the message.
+	Buttons [][]TelegramButton
+	// ReplyTo is the message this one answers, 0 for none. A deleted message is no error.
+	ReplyTo int64
+}
+
+// SendMessage is Send with buttons; it returns the id of the message (0 when Telegram accepted the
+// message with an answer that cannot be read).
+func (n *TelegramNotifier) SendMessage(ctx context.Context, token string, m TelegramText) (int64, error) {
+	if ValidateChatID(m.ChatID) != "" {
+		return 0, &SendError{Kind: KindChatNotFound, Permanent: true, Telegram: true}
 	}
-	if ValidateChatID(chatID) != "" {
-		return &SendError{Kind: KindChatNotFound, Permanent: true, Telegram: true}
+	params := map[string]any{
+		"chat_id": m.ChatID, "text": m.Text, "parse_mode": "HTML",
+		"link_preview_options": map[string]bool{"is_disabled": true},
 	}
-	movedTo, err := n.sendMessage(ctx, token, chatID, text)
+	if len(m.Buttons) > 0 {
+		params["reply_markup"] = map[string]any{"inline_keyboard": m.Buttons}
+	}
+	if m.ReplyTo != 0 {
+		params["reply_parameters"] = map[string]any{"message_id": m.ReplyTo, "allow_sending_without_reply": true}
+	}
+	var sent struct {
+		MessageID int64 `json:"message_id"`
+	}
+	movedTo, err := n.call(ctx, token, "sendMessage", params, &sent)
 	if movedTo != 0 {
 		// shortcut: a group that became a supergroup costs two calls per message until somebody
 		// stores its new id; store it here if that matters.
-		_, err = n.sendMessage(ctx, token, strconv.FormatInt(movedTo, 10), text)
+		params["chat_id"] = strconv.FormatInt(movedTo, 10)
+		_, err = n.call(ctx, token, "sendMessage", params, &sent)
 	}
-	if err != nil {
-		return err
-	}
-	return nil
+	return sent.MessageID, err
 }
 
-// sendMessage makes one call. movedTo is the new id of a group that became a supergroup, else 0.
-func (n *TelegramNotifier) sendMessage(ctx context.Context, token, chatID, text string) (movedTo int64, _ error) {
-	body, err := json.Marshal(map[string]any{
-		"chat_id": chatID, "text": text, "parse_mode": "HTML",
-		"link_preview_options": map[string]bool{"is_disabled": true},
-	})
+// SetButtons replaces the buttons of a message the bot sent; none removes them.
+func (n *TelegramNotifier) SetButtons(ctx context.Context, token, chatID string, messageID int64, buttons [][]TelegramButton) error {
+	if buttons == nil {
+		buttons = [][]TelegramButton{}
+	}
+	_, err := n.call(ctx, token, "editMessageReplyMarkup", map[string]any{
+		"chat_id": chatID, "message_id": messageID, "reply_markup": map[string]any{"inline_keyboard": buttons},
+	}, nil)
+	return err
+}
+
+// AnswerPress ends the wait of the person who pressed a button and shows text to nobody else; alert
+// makes it a dialog instead of a short notice.
+func (n *TelegramNotifier) AnswerPress(ctx context.Context, token, pressID, text string, alert bool) error {
+	_, err := n.call(ctx, token, "answerCallbackQuery", map[string]any{"callback_query_id": pressID, "text": cutUTF16(text, maxPressAnswer), "show_alert": alert}, nil)
+	return err
+}
+
+// BotInfo is a bot as Telegram knows it.
+type BotInfo struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+}
+
+// BotInfo asks Telegram which bot the token belongs to.
+func (n *TelegramNotifier) BotInfo(ctx context.Context, token string) (BotInfo, error) {
+	var out BotInfo
+	if _, err := n.call(ctx, token, "getMe", map[string]any{}, &out); err != nil {
+		return BotInfo{}, err
+	}
+	if out.ID <= 0 || out.Username == "" {
+		return BotInfo{}, &SendError{Kind: KindOther, Telegram: true}
+	}
+	return out, nil
+}
+
+// Updates waits up to wait for the updates from offset on. An offset confirms every earlier update.
+func (n *TelegramNotifier) Updates(ctx context.Context, token string, offset int64, wait time.Duration) ([]json.RawMessage, error) {
+	var out []json.RawMessage
+	_, err := n.callWith(ctx, n.poll, wait+SendTimeout, maxTelegramUpdates, token, "getUpdates", map[string]any{
+		"offset": offset, "limit": updateBatch, "timeout": int(wait / time.Second), "allowed_updates": []string{"message", "callback_query"},
+	}, &out)
+	return out, err
+}
+
+func (n *TelegramNotifier) call(ctx context.Context, token, method string, params, result any) (movedTo int64, _ error) {
+	return n.callWith(ctx, n.client, SendTimeout, maxTelegramAnswer, token, method, params, result)
+}
+
+// callWith makes one call and decodes the result. Every failure is a *SendError without the request
+// URL, the parameters or Telegram's description. movedTo is the new id of a group that became a
+// supergroup, else 0.
+func (n *TelegramNotifier) callWith(ctx context.Context, client Doer, timeout time.Duration, limit int64, token, method string, params, result any) (movedTo int64, _ error) {
+	if ValidateBotToken(token) != "" {
+		return 0, &SendError{Kind: KindBadToken, Permanent: true, Telegram: true}
+	}
+	body, err := json.Marshal(params)
 	if err != nil {
 		return 0, &SendError{Kind: KindOther, Telegram: true}
 	}
-	status, header, raw, serr := roundTrip(ctx, n.client, "https://"+TelegramHost+"/bot"+token+"/sendMessage", "application/json", body, maxTelegramAnswer)
+	status, header, raw, serr := roundTripWithin(ctx, timeout, client, "https://"+TelegramHost+"/bot"+token+"/"+method, "application/json", body, limit)
 	if serr != nil {
 		serr.Telegram = true
 		return 0, serr
 	}
 	var answer struct {
-		OK          bool   `json:"ok"`
-		ErrorCode   int    `json:"error_code"`
-		Description string `json:"description"`
+		OK          bool            `json:"ok"`
+		Result      json.RawMessage `json:"result"`
+		ErrorCode   int             `json:"error_code"`
+		Description string          `json:"description"`
 		Parameters  struct {
 			RetryAfter      int   `json:"retry_after"`
 			MigrateToChatID int64 `json:"migrate_to_chat_id"`
@@ -104,8 +203,8 @@ func (n *TelegramNotifier) sendMessage(ctx context.Context, token, chatID, text 
 	}
 	success := status >= 200 && status <= 299
 	if json.Unmarshal(raw, &answer) != nil {
-		if success {
-			return 0, nil
+		if success && method == "sendMessage" {
+			return 0, nil // sent; a retry would post it twice
 		}
 		// Not an answer of the Bot API (a proxy or an outage page): never permanent.
 		if status == http.StatusTooManyRequests {
@@ -114,6 +213,9 @@ func (n *TelegramNotifier) sendMessage(ctx context.Context, token, chatID, text 
 		return 0, &SendError{Kind: KindHTTPStatus, Status: status, Telegram: true}
 	}
 	if success && answer.OK {
+		if result != nil && json.Unmarshal(answer.Result, result) != nil && method != "sendMessage" {
+			return 0, &SendError{Kind: KindOther, Telegram: true}
+		}
 		return 0, nil
 	}
 	code := status
@@ -131,6 +233,8 @@ func (n *TelegramNotifier) sendMessage(ctx context.Context, token, chatID, text 
 		e.Kind, e.Permanent = KindBadToken, true
 	case code == http.StatusForbidden:
 		e.Kind, e.Permanent = KindBotBlocked, true
+	case code == http.StatusConflict:
+		e.Kind = KindConflict
 	case code == http.StatusBadRequest && strings.Contains(strings.ToLower(answer.Description), "chat not found"):
 		// Any other 400 is retried like a server error and leaves the channel active.
 		e.Kind, e.Permanent = KindChatNotFound, true

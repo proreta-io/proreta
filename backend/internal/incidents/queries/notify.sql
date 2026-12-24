@@ -4,7 +4,7 @@
 -- name: IncidentChannels :many
 -- The live, active channels of the incident's project that subscribe to the event. Organization-wide
 -- channels are not used: like a monitor without a selection, an incident notifies its project.
-SELECT c.id, c.allow_restricted
+SELECT c.id, c.type, c.allow_restricted
 FROM notification_channels AS c
 WHERE c.tenant_id = @tenant_id AND c.deleted_at IS NULL AND c.status = 'active'
   AND (c.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid

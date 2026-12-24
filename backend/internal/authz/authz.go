@@ -412,6 +412,10 @@ var operations = map[string]Permission{
 	"listapitokens":           "account.use",
 	"createapitoken":          "account.use",
 	"revokeapitoken":          "account.use",
+	// The Telegram account belongs to the user.
+	"gettelegramaccount":        "account.use",
+	"unlinktelegramaccount":     "account.use",
+	"createtelegramaccountcode": "account.use",
 
 	// Reading the organization's data.
 	"listmonitors":         "monitor.read",
@@ -459,10 +463,11 @@ var operations = map[string]Permission{
 	"setprojectoncall":     "project.update",
 
 	// Notification channels, members and invitations.
-	"createchannel": "channel.manage",
-	"updatechannel": "channel.manage",
-	"deletechannel": "channel.manage",
-	"testchannel":   "channel.manage",
+	"createchannel":           "channel.manage",
+	"updatechannel":           "channel.manage",
+	"deletechannel":           "channel.manage",
+	"testchannel":             "channel.manage",
+	"createtelegramgroupcode": "channel.manage",
 	// Renders a template with sample data; it touches no channel, so the permission alone decides.
 	"previewchanneltemplate": "channel.manage",
 	// Organization-wide usage counts: members and viewers learn about a reached limit
@@ -597,6 +602,10 @@ var operations = map[string]Permission{
 	"admindeleteuser":                      PlatformAdmin,
 	"adminrevokeusersessions":              PlatformAdmin,
 	"adminsetplatformadmin":                PlatformAdmin,
+	"admingettelegrambot":                  PlatformAdmin,
+	"adminsettelegrambot":                  PlatformAdmin,
+	"admindeletetelegrambot":               PlatformAdmin,
+	"admintesttelegrambot":                 PlatformAdmin,
 	"admingetemailsettings":                PlatformAdmin,
 	"adminupdateemailsettings":             PlatformAdmin,
 	"admindeleteemailsettings":             PlatformAdmin,

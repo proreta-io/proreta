@@ -106,6 +106,10 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `AdminListStatusPageDomains` | `GET /api/v1/admin/status-page-domains` | `platform admin` |
 | `AdminDisableStatusPageDomain` | `POST /api/v1/admin/status-page-domains/{domainId}/disable` | `platform admin` |
 | `AdminEnableStatusPageDomain` | `POST /api/v1/admin/status-page-domains/{domainId}/enable` | `platform admin` |
+| `AdminDeleteTelegramBot` | `DELETE /api/v1/admin/telegram-bot` | `platform admin` |
+| `AdminGetTelegramBot` | `GET /api/v1/admin/telegram-bot` | `platform admin` |
+| `AdminSetTelegramBot` | `PUT /api/v1/admin/telegram-bot` | `platform admin` |
+| `AdminTestTelegramBot` | `POST /api/v1/admin/telegram-bot/test` | `platform admin` |
 | `AdminListAllUsers` | `GET /api/v1/admin/users` | `platform admin` |
 | `AdminDeleteUser` | `DELETE /api/v1/admin/users/{userId}` | `platform admin` |
 | `AdminGetUser` | `GET /api/v1/admin/users/{userId}` | `platform admin` |
@@ -272,4 +276,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ClearStatusPagePassword` | `DELETE /api/v1/status-pages/{statusPageId}/password` | `statuspage.manage` |
 | `SetStatusPagePassword` | `PUT /api/v1/status-pages/{statusPageId}/password` | `statuspage.manage` |
 | `PreviewStatusPage` | `GET /api/v1/status-pages/{statusPageId}/preview` | `statuspage.manage` |
+| `UnlinkTelegramAccount` | `DELETE /api/v1/telegram/account` | `account.use` |
+| `GetTelegramAccount` | `GET /api/v1/telegram/account` | `account.use` |
+| `CreateTelegramAccountCode` | `POST /api/v1/telegram/account/codes` | `account.use` |
+| `CreateTelegramGroupCode` | `POST /api/v1/telegram/group-codes` | `channel.manage` |
 | `GetUsage` | `GET /api/v1/usage` | `usage.read` |

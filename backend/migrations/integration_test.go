@@ -31,7 +31,7 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 	}
 	want := "api_tokens,audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_approvals,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_org_counters,incident_projects,incident_settings,incident_status_page_exclusions,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
 		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,on_call_overrides,on_call_projects,on_call_rotations,on_call_schedules,org_auth_domains,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
-		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,tenants,users"
+		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,telegram_account_codes,telegram_accounts,telegram_bot,telegram_group_codes,telegram_messages,tenants,users"
 	if got := strings.Join(tables, ","); got != want {
 		t.Fatalf("tables = %s, want %s", got, want)
 	}
@@ -115,6 +115,17 @@ var definerAllowList = map[string][]string{
 	"purge_expired_sessions":    {"proreta_worker"},
 	"claim_deliveries":          {"proreta_worker"},
 	"finish_delivery":           {"proreta_worker"},
+	// The Telegram bot of the installation: the admin sets it, one api replica reads its updates under a
+	// lease, and jobs sends its messages from a queue of their own.
+	"admin_telegram_bot_get":      {"proreta_api"},
+	"admin_telegram_bot_set":      {"proreta_api"},
+	"admin_telegram_bot_clear":    {"proreta_api"},
+	"telegram_bot_get":            {"proreta_api", "proreta_worker"},
+	"telegram_bot_lease":          {"proreta_api"},
+	"telegram_bot_progress":       {"proreta_api"},
+	"telegram_bot_release":        {"proreta_api"},
+	"claim_bot_deliveries":        {"proreta_worker"},
+	"telegram_take_stale_buttons": {"proreta_worker"},
 	// Outbox backlog gauge of jobs.
 	"outbox_pending": {"proreta_worker"},
 	// The outgoing email queue: jobs claims, finishes, counts and purges messages.
@@ -238,8 +249,12 @@ var extraPolicies = map[string]struct {
 	"heartbeat_tokens.owner_heartbeat_read": {cmd: "r", roles: []string{"proreta_owner"}},
 	"heartbeat_tokens.owner_heartbeat_ping": {cmd: "w", roles: []string{"proreta_owner"}},
 	// enqueue_incident_reminders.
-	"incidents.owner_reminder_read":                 {cmd: "r", roles: []string{"proreta_owner"}},
-	"notification_channels.owner_reminder_read":     {cmd: "r", roles: []string{"proreta_owner"}},
+	"incidents.owner_reminder_read":             {cmd: "r", roles: []string{"proreta_owner"}},
+	"notification_channels.owner_reminder_read": {cmd: "r", roles: []string{"proreta_owner"}},
+	// admin_telegram_bot_set and admin_telegram_bot_clear.
+	"notification_channels.owner_telegram_bot_update": {cmd: "w", roles: []string{"proreta_owner"}},
+	// telegram_take_stale_buttons.
+	"telegram_messages.owner_stale_buttons":         {cmd: "*", roles: []string{"proreta_owner"}},
 	"monitor_channels.owner_reminder_read":          {cmd: "r", roles: []string{"proreta_owner"}},
 	"notification_deliveries.owner_reminder_insert": {cmd: "a", roles: []string{"proreta_owner"}},
 	// auth_invitation_lookup.

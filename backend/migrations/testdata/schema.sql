@@ -62,6 +62,11 @@ status_page_domains kind=r owner=proreta_owner rls=true force=true acl=proreta_a
 status_page_released_slugs kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 status_page_snapshots kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=arwd/proreta_owner
 status_pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+telegram_account_codes kind=r owner=proreta_owner rls=false force=false acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+telegram_accounts kind=r owner=proreta_owner rls=false force=false acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+telegram_bot kind=r owner=proreta_owner rls=false force=false acl=proreta_owner=arwdDxt/proreta_owner
+telegram_group_codes kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+telegram_messages kind=r owner=proreta_owner rls=true force=true acl=proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
 tenants kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 users kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 
@@ -355,6 +360,7 @@ notification_channels.14 content_type text
 notification_channels.15 body_template text
 notification_channels.16 allow_restricted boolean not null default false
 notification_channels.17 telegram_chat_id text
+notification_channels.18 telegram_bot_id bigint
 notification_deliveries.1 id uuid not null
 notification_deliveries.2 tenant_id uuid not null
 notification_deliveries.3 kind text not null
@@ -581,6 +587,41 @@ status_pages.12 deleted_at timestamp with time zone
 status_pages.13 project_id uuid
 status_pages.14 members_only boolean not null default false
 status_pages.15 bar_source text not null default 'checks'::text
+telegram_account_codes.1 user_id uuid not null
+telegram_account_codes.2 code_hash bytea not null
+telegram_account_codes.3 expires_at timestamp with time zone not null
+telegram_accounts.1 user_id uuid not null
+telegram_accounts.2 telegram_user_id bigint not null
+telegram_accounts.3 bot_id bigint not null
+telegram_accounts.4 name text not null
+telegram_accounts.5 linked_at timestamp with time zone not null default now()
+telegram_bot.1 id boolean not null default true
+telegram_bot.2 token_sealed bytea not null
+telegram_bot.3 bot_id bigint not null
+telegram_bot.4 username text not null
+telegram_bot.5 version uuid not null default gen_random_uuid()
+telegram_bot.6 update_offset bigint not null default 0
+telegram_bot.7 reader_id uuid
+telegram_bot.8 lease_until timestamp with time zone
+telegram_bot.9 last_read_at timestamp with time zone
+telegram_bot.10 last_error text
+telegram_bot.11 updated_at timestamp with time zone not null default now()
+telegram_bot.12 updated_by uuid
+telegram_group_codes.1 tenant_id uuid not null
+telegram_group_codes.2 code_hash bytea not null
+telegram_group_codes.3 user_id uuid not null
+telegram_group_codes.4 project_id uuid
+telegram_group_codes.5 channel_id uuid
+telegram_group_codes.6 expires_at timestamp with time zone not null
+telegram_messages.1 tenant_id uuid not null
+telegram_messages.2 id uuid not null
+telegram_messages.3 bot_id bigint not null
+telegram_messages.4 chat_id text not null
+telegram_messages.5 message_id bigint not null
+telegram_messages.6 channel_id uuid
+telegram_messages.7 incident_id uuid not null
+telegram_messages.8 has_button boolean not null
+telegram_messages.9 created_at timestamp with time zone not null default now()
 tenants.1 id uuid not null
 tenants.2 slug text not null
 tenants.3 name text not null
@@ -839,7 +880,7 @@ monitors monitors_tenant_id_id_key UNIQUE (tenant_id, id)
 monitors monitors_type_check CHECK ((type = ANY (ARRAY['http'::text, 'tcp'::text, 'heartbeat'::text])))
 notification_channels notification_channels_body_template_check CHECK ((char_length(body_template) <= 8192))
 notification_channels notification_channels_config_encrypted_check CHECK (((length(config_encrypted) >= 1) AND (length(config_encrypted) <= 4096)))
-notification_channels notification_channels_config_present CHECK (((deleted_at IS NOT NULL) OR (config_encrypted IS NOT NULL)))
+notification_channels notification_channels_config_present CHECK (((deleted_at IS NOT NULL) OR ((config_encrypted IS NOT NULL) = (type <> 'telegram_bot'::text))))
 notification_channels notification_channels_content_type_check CHECK ((content_type = ANY (ARRAY['json'::text, 'text'::text])))
 notification_channels notification_channels_events_check CHECK ((((cardinality(events) >= 1) AND (cardinality(events) <= 8)) AND (events <@ ARRAY['down'::text, 'recovered'::text, 'tls_expiring'::text, 'agent_offline'::text, 'agent_online'::text, 'incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])))
 notification_channels notification_channels_mention_check CHECK (((cardinality(mention) <= 3) AND (array_to_string(mention, ' '::text) ~ '^((@here|@channel|<!subteam\^[A-Z0-9]{2,20}>|<@[UW][A-Z0-9]{2,20}>)( |$))*$'::text)))
@@ -851,8 +892,8 @@ notification_channels notification_channels_status_check CHECK ((status = ANY (A
 notification_channels notification_channels_telegram_chat_id_check CHECK ((telegram_chat_id ~ '^(-?[1-9][0-9]{0,15}|@[A-Za-z][A-Za-z0-9_]{3,31})$'::text))
 notification_channels notification_channels_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 notification_channels notification_channels_tenant_id_id_key UNIQUE (tenant_id, id)
-notification_channels notification_channels_type_check CHECK ((type = ANY (ARRAY['slack_webhook'::text, 'webhook'::text, 'telegram'::text])))
-notification_channels notification_channels_webhook_shape CHECK ((((type = 'webhook'::text) AND (content_type IS NOT NULL) AND (body_template IS NOT NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NULL)) OR ((type = 'slack_webhook'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (telegram_chat_id IS NULL)) OR ((type = 'telegram'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NOT NULL))))
+notification_channels notification_channels_type_check CHECK ((type = ANY (ARRAY['slack_webhook'::text, 'webhook'::text, 'telegram'::text, 'telegram_bot'::text])))
+notification_channels notification_channels_webhook_shape CHECK ((((type = 'webhook'::text) AND (content_type IS NOT NULL) AND (body_template IS NOT NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NULL) AND (telegram_bot_id IS NULL)) OR ((type = 'slack_webhook'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (telegram_chat_id IS NULL) AND (telegram_bot_id IS NULL)) OR ((type = 'telegram'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NOT NULL) AND (telegram_bot_id IS NULL)) OR ((type = 'telegram_bot'::text) AND (content_type IS NULL) AND (body_template IS NULL) AND (mention = '{}'::text[]) AND (telegram_chat_id IS NOT NULL) AND (telegram_bot_id IS NOT NULL) AND (NOT allow_restricted))))
 notification_deliveries notification_deliveries_attempts_check CHECK ((attempts >= 0))
 notification_deliveries notification_deliveries_check CHECK (((status = 'in_progress'::text) = (lease_until IS NOT NULL)))
 notification_deliveries notification_deliveries_check1 CHECK (((status = 'sent'::text) = (sent_at IS NOT NULL)))
@@ -1030,6 +1071,33 @@ status_pages status_pages_slug_check CHECK (((slug ~ '^[a-z0-9][a-z0-9-]{2,62}$'
 status_pages status_pages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 status_pages status_pages_tenant_id_id_key UNIQUE (tenant_id, id)
 status_pages status_pages_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 80)))
+telegram_account_codes telegram_account_codes_code_hash_check CHECK ((octet_length(code_hash) = 32))
+telegram_account_codes telegram_account_codes_code_hash_key UNIQUE (code_hash)
+telegram_account_codes telegram_account_codes_pkey PRIMARY KEY (user_id)
+telegram_account_codes telegram_account_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+telegram_accounts telegram_accounts_name_check CHECK ((char_length(name) <= 130))
+telegram_accounts telegram_accounts_pkey PRIMARY KEY (user_id)
+telegram_accounts telegram_accounts_telegram_user_id_check CHECK ((telegram_user_id > 0))
+telegram_accounts telegram_accounts_telegram_user_id_key UNIQUE (telegram_user_id)
+telegram_accounts telegram_accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+telegram_bot telegram_bot_bot_id_check CHECK ((bot_id > 0))
+telegram_bot telegram_bot_check CHECK (((reader_id IS NULL) = (lease_until IS NULL)))
+telegram_bot telegram_bot_id_check CHECK (id)
+telegram_bot telegram_bot_last_error_check CHECK ((length(last_error) <= 40))
+telegram_bot telegram_bot_pkey PRIMARY KEY (id)
+telegram_bot telegram_bot_token_sealed_check CHECK (((octet_length(token_sealed) >= 1) AND (octet_length(token_sealed) <= 1024)))
+telegram_bot telegram_bot_username_check CHECK ((username ~ '^[A-Za-z0-9_]{1,64}$'::text))
+telegram_group_codes telegram_group_codes_code_hash_check CHECK ((octet_length(code_hash) = 32))
+telegram_group_codes telegram_group_codes_pkey PRIMARY KEY (tenant_id, code_hash)
+telegram_group_codes telegram_group_codes_tenant_id_channel_id_fkey FOREIGN KEY (tenant_id, channel_id) REFERENCES notification_channels(tenant_id, id) ON DELETE CASCADE
+telegram_group_codes telegram_group_codes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+telegram_group_codes telegram_group_codes_tenant_id_project_id_fkey FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id) ON DELETE CASCADE
+telegram_group_codes telegram_group_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+telegram_messages telegram_messages_chat_id_check CHECK (((length(chat_id) >= 1) AND (length(chat_id) <= 40)))
+telegram_messages telegram_messages_pkey PRIMARY KEY (tenant_id, id)
+telegram_messages telegram_messages_tenant_id_channel_id_fkey FOREIGN KEY (tenant_id, channel_id) REFERENCES notification_channels(tenant_id, id) ON DELETE CASCADE
+telegram_messages telegram_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+telegram_messages telegram_messages_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id) ON DELETE CASCADE
 tenants tenants_limits_is_object CHECK ((jsonb_typeof(limits) = 'object'::text))
 tenants tenants_limits_valid CHECK ((NOT jsonb_path_exists(limits, '$.keyvalue()?(@."key" like_regex "^max_(monitors|heartbeats|channels|members|projects|status_pages|agents|status_page_domains)$" && !(((@."value".type() == "number" && @."value" >= 0) && @."value" <= 2147483647) && @."value".floor() == @."value"))'::jsonpath, '{}'::jsonb, true)))
 tenants tenants_name_check CHECK (((length(name) >= 1) AND (length(name) <= 200)))
@@ -1213,6 +1281,16 @@ CREATE INDEX status_pages_project_idx ON public.status_pages USING btree (tenant
 CREATE UNIQUE INDEX status_pages_slug_idx ON public.status_pages USING btree (slug) WHERE (deleted_at IS NULL)
 CREATE UNIQUE INDEX status_pages_tenant_id_id_key ON public.status_pages USING btree (tenant_id, id)
 CREATE INDEX status_pages_tenant_idx ON public.status_pages USING btree (tenant_id) WHERE (deleted_at IS NULL)
+CREATE UNIQUE INDEX telegram_account_codes_code_hash_key ON public.telegram_account_codes USING btree (code_hash)
+CREATE UNIQUE INDEX telegram_account_codes_pkey ON public.telegram_account_codes USING btree (user_id)
+CREATE UNIQUE INDEX telegram_accounts_pkey ON public.telegram_accounts USING btree (user_id)
+CREATE UNIQUE INDEX telegram_accounts_telegram_user_id_key ON public.telegram_accounts USING btree (telegram_user_id)
+CREATE UNIQUE INDEX telegram_bot_pkey ON public.telegram_bot USING btree (id)
+CREATE INDEX telegram_group_codes_expires_idx ON public.telegram_group_codes USING btree (tenant_id, expires_at)
+CREATE UNIQUE INDEX telegram_group_codes_pkey ON public.telegram_group_codes USING btree (tenant_id, code_hash)
+CREATE INDEX telegram_messages_button_idx ON public.telegram_messages USING btree (created_at) WHERE has_button
+CREATE INDEX telegram_messages_incident_idx ON public.telegram_messages USING btree (tenant_id, incident_id, channel_id)
+CREATE UNIQUE INDEX telegram_messages_pkey ON public.telegram_messages USING btree (tenant_id, id)
 CREATE UNIQUE INDEX tenants_pkey ON public.tenants USING btree (id)
 CREATE UNIQUE INDEX tenants_slug_key ON public.tenants USING btree (slug)
 CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)
@@ -1265,6 +1343,7 @@ monitor_state tenant_isolation cmd=* permissive=true to=public using (tenant_id 
 monitors owner_claim_read cmd=r permissive=true to=proreta_owner using true
 monitors tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 notification_channels owner_reminder_read cmd=r permissive=true to=proreta_owner using true
+notification_channels owner_telegram_bot_update cmd=w permissive=true to=proreta_owner using (type = 'telegram_bot'::text) check (type = 'telegram_bot'::text)
 notification_channels tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 notification_deliveries owner_delivery_purge cmd=d permissive=true to=proreta_owner using true
 notification_deliveries owner_delivery_read cmd=r permissive=true to=proreta_owner using true
@@ -1304,6 +1383,9 @@ status_page_snapshots owner_statuspage_read cmd=r permissive=true to=proreta_own
 status_page_snapshots tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 status_pages owner_statuspage_read cmd=r permissive=true to=proreta_owner using true
 status_pages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+telegram_group_codes tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+telegram_messages owner_stale_buttons cmd=* permissive=true to=proreta_owner using true check true
+telegram_messages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 
 -- triggers
 CREATE TRIGGER incident_events_append_only BEFORE DELETE OR UPDATE ON public.incident_events FOR EACH ROW EXECUTE FUNCTION incident_events_append_only()
@@ -1314,6 +1396,7 @@ CREATE TRIGGER monitors_epoch_sync AFTER UPDATE OF paused, deleted_at, config, t
 CREATE TRIGGER status_pages_release_domains AFTER UPDATE OF deleted_at ON public.status_pages FOR EACH ROW WHEN (((old.deleted_at IS NULL) AND (new.deleted_at IS NOT NULL))) EXECUTE FUNCTION status_pages_release_domains()
 CREATE TRIGGER tenants_create_default_project AFTER INSERT ON public.tenants FOR EACH ROW EXECUTE FUNCTION tenants_create_default_project()
 CREATE TRIGGER users_erase_incident_actor AFTER UPDATE OF status ON public.users FOR EACH ROW WHEN (((new.status = 'deleted'::text) AND (old.status IS DISTINCT FROM 'deleted'::text))) EXECUTE FUNCTION incident_events_erase_user()
+CREATE TRIGGER users_telegram_forget_deleted AFTER UPDATE OF status ON public.users FOR EACH ROW WHEN ((new.status = 'deleted'::text)) EXECUTE FUNCTION telegram_forget_deleted_user()
 
 -- function privileges
 admin_audit(uuid,uuid,uuid,text,text,text,jsonb,inet) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
@@ -1351,6 +1434,9 @@ admin_set_user_status(uuid,uuid,text,uuid,inet) owner=proreta_owner definer=true
 admin_stats(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_status_page_domain_set_disabled(uuid,uuid,boolean,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_status_page_domains_list(uuid,uuid,text,text[],integer,integer) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+admin_telegram_bot_clear(uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+admin_telegram_bot_get(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+admin_telegram_bot_set(uuid,bytea,bigint,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_user_audit_tenant(uuid) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 auth_count_other_memberships(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_create_tenant(uuid,text,text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -1364,6 +1450,7 @@ auth_revoke_user_invitations(uuid) owner=proreta_owner definer=true acl=proreta_
 auth_revoke_user_sessions(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_sync_platform_admin(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_user_organizations(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+claim_bot_deliveries(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 claim_deliveries(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 claim_due_monitors(integer,text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 claim_mail(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -1436,6 +1523,12 @@ status_page_published_pages() owner=proreta_owner definer=true acl=proreta_owner
 status_page_slug_held(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_snapshot(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_statuspage=X/proreta_owner
 status_pages_release_domains() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
+telegram_bot_get() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+telegram_bot_lease(uuid,integer) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+telegram_bot_progress(uuid,uuid,bigint,text,integer) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+telegram_bot_release(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+telegram_forget_deleted_user() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
+telegram_take_stale_buttons(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 tenants_create_default_project() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 uuidv7_now() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 webhook_delivery_context(uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -2591,6 +2684,73 @@ BEGIN
     OFFSET greatest(COALESCE(p_offset, 0), 0);
 END
 $function$
+CREATE OR REPLACE FUNCTION public.admin_telegram_bot_clear(p_actor uuid, p_audit_id uuid, p_ip inet)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_old    telegram_bot%ROWTYPE;
+    v_tenant uuid;
+BEGIN
+    PERFORM admin_require_platform_admin(p_actor);
+    DELETE FROM telegram_bot RETURNING * INTO v_old;
+    IF v_old.bot_id IS NULL THEN
+        RETURN false;
+    END IF;
+    UPDATE notification_channels AS c SET status = 'failed', updated_at = now()
+    WHERE c.type = 'telegram_bot' AND c.deleted_at IS NULL AND c.status = 'active';
+    v_tenant := auth_login_tenant(p_actor);
+    IF v_tenant IS NOT NULL THEN
+        PERFORM admin_audit(v_tenant, p_actor, p_audit_id, 'admin.telegram_bot.removed', 'telegram_bot', v_old.bot_id::text,
+                            jsonb_build_object('username', v_old.username), p_ip);
+    END IF;
+    RETURN true;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.admin_telegram_bot_get(p_actor uuid)
+ RETURNS TABLE(bot_id bigint, username text, last_read_at timestamp with time zone, last_error text, updated_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+BEGIN
+    PERFORM admin_require_platform_admin(p_actor);
+    RETURN QUERY SELECT b.bot_id, b.username, b.last_read_at, b.last_error, b.updated_at FROM telegram_bot AS b;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.admin_telegram_bot_set(p_actor uuid, p_token_sealed bytea, p_bot_id bigint, p_username text, p_audit_id uuid, p_ip inet)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_old    bigint;
+    v_tenant uuid;
+BEGIN
+    PERFORM admin_require_platform_admin(p_actor);
+    SELECT b.bot_id INTO v_old FROM telegram_bot AS b FOR UPDATE;
+    INSERT INTO telegram_bot AS b (token_sealed, bot_id, username, updated_by)
+    VALUES (p_token_sealed, p_bot_id, p_username, p_actor)
+    ON CONFLICT (id) DO UPDATE
+    SET token_sealed = excluded.token_sealed, bot_id = excluded.bot_id, username = excluded.username,
+        version = gen_random_uuid(), last_error = NULL, updated_at = now(), updated_by = excluded.updated_by,
+        last_read_at = CASE WHEN b.bot_id = excluded.bot_id THEN b.last_read_at END,
+        update_offset = CASE WHEN b.bot_id = excluded.bot_id THEN b.update_offset ELSE 0 END;
+    UPDATE notification_channels AS c
+    SET status = CASE WHEN c.telegram_bot_id = p_bot_id THEN 'active' ELSE 'failed' END, updated_at = now()
+    WHERE c.type = 'telegram_bot' AND c.deleted_at IS NULL
+      AND c.status <> CASE WHEN c.telegram_bot_id = p_bot_id THEN 'active' ELSE 'failed' END;
+    v_tenant := auth_login_tenant(p_actor);
+    IF v_tenant IS NOT NULL THEN
+        PERFORM admin_audit(v_tenant, p_actor, p_audit_id, 'admin.telegram_bot.updated', 'telegram_bot', p_bot_id::text,
+                            jsonb_build_object('username', p_username, 'replaced', v_old IS NOT NULL AND v_old <> p_bot_id), p_ip);
+    END IF;
+END
+$function$
 CREATE OR REPLACE FUNCTION public.admin_user_audit_tenant(p_user_id uuid)
  RETURNS uuid
  LANGUAGE sql
@@ -2820,6 +2980,59 @@ AS $function$
       AND t.deleted_at IS NULL
     ORDER BY lower(t.name), t.id
 $function$
+CREATE OR REPLACE FUNCTION public.claim_bot_deliveries(n integer)
+ RETURNS TABLE(id uuid, tenant_id uuid, kind text, monitor_id uuid, incident_id uuid, channel_id uuid, payload jsonb, attempts integer, created_at timestamp with time zone, claim_token uuid, specula_id uuid)
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    WITH first_of_channel AS (
+        SELECT DISTINCT ON (d.channel_id) d.id, d.tenant_id, d.channel_id, d.created_at
+        FROM notification_deliveries AS d
+        JOIN notification_channels AS c ON c.id = d.channel_id AND c.type = 'telegram_bot'
+        JOIN tenants AS t ON t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
+        WHERE d.status = 'pending'
+          AND d.next_attempt_at <= now()
+          AND NOT EXISTS (
+              SELECT 1 FROM notification_deliveries AS o
+              WHERE o.monitor_id IS NOT DISTINCT FROM d.monitor_id
+                AND o.specula_id IS NOT DISTINCT FROM d.specula_id
+                AND o.channel_id = d.channel_id
+                AND o.status IN ('pending', 'in_progress')
+                AND (o.created_at, o.id) < (d.created_at, d.id)
+          )
+        ORDER BY d.channel_id, d.created_at, d.id
+    ), eligible AS (
+        SELECT f.id, f.created_at, row_number() OVER (PARTITION BY f.tenant_id ORDER BY f.created_at, f.id) AS turn
+        FROM first_of_channel AS f
+        WHERE NOT EXISTS (
+            SELECT 1 FROM notification_deliveries AS p WHERE p.channel_id = f.channel_id AND p.status = 'in_progress'
+        ) AND NOT EXISTS (
+            -- created_at only lets the index of the tenant answer; a delivery is over long before that
+            SELECT 1 FROM notification_deliveries AS p
+            WHERE p.tenant_id = f.tenant_id AND p.created_at > now() - interval '2 hours'
+              AND p.channel_id = f.channel_id AND p.status = 'sent' AND p.sent_at > now() - interval '3 seconds'
+        )
+    ), picked AS (
+        SELECT e.id FROM eligible AS e
+        ORDER BY e.turn, e.created_at, e.id
+        LIMIT least(greatest(n, 0), 100)
+    ), ready AS (
+        SELECT d.id
+        FROM notification_deliveries AS d
+        JOIN picked ON picked.id = d.id
+        WHERE d.status = 'pending'
+        FOR UPDATE OF d SKIP LOCKED
+    )
+    UPDATE notification_deliveries AS d
+    SET status = 'in_progress',
+        lease_until = now() + interval '2 minutes',
+        claim_token = gen_random_uuid()
+    FROM ready
+    WHERE d.id = ready.id
+    RETURNING d.id, d.tenant_id, d.kind, d.monitor_id, d.incident_id, d.channel_id, d.payload, d.attempts, d.created_at,
+              d.claim_token, d.specula_id
+$function$
 CREATE OR REPLACE FUNCTION public.claim_deliveries(n integer)
  RETURNS TABLE(id uuid, tenant_id uuid, kind text, monitor_id uuid, incident_id uuid, channel_id uuid, payload jsonb, attempts integer, created_at timestamp with time zone, claim_token uuid, specula_id uuid)
  LANGUAGE sql
@@ -2853,6 +3066,7 @@ AS $function$
         FROM notification_deliveries AS d
         WHERE d.status = 'pending'
           AND d.next_attempt_at <= now()
+          AND NOT EXISTS (SELECT 1 FROM notification_channels AS c WHERE c.id = d.channel_id AND c.type = 'telegram_bot')
           AND EXISTS (
               SELECT 1 FROM tenants AS t
               WHERE t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
@@ -4745,6 +4959,84 @@ BEGIN
     WHERE tenant_id = NEW.tenant_id AND page_id = NEW.id AND released_at IS NULL;
     RETURN NULL;
 END
+$function$
+CREATE OR REPLACE FUNCTION public.telegram_bot_get()
+ RETURNS TABLE(token_sealed bytea, bot_id bigint, username text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT b.token_sealed, b.bot_id, b.username FROM telegram_bot AS b
+$function$
+CREATE OR REPLACE FUNCTION public.telegram_bot_lease(p_reader uuid, p_seconds integer)
+ RETURNS TABLE(token_sealed bytea, bot_id bigint, username text, version uuid, update_offset bigint)
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    UPDATE telegram_bot AS b
+    SET reader_id = p_reader, lease_until = clock_timestamp() + make_interval(secs => least(greatest(p_seconds, 1), 300))
+    WHERE b.reader_id IS NULL OR b.reader_id = p_reader OR b.lease_until <= clock_timestamp()
+    RETURNING b.token_sealed, b.bot_id, b.username, b.version, b.update_offset
+$function$
+CREATE OR REPLACE FUNCTION public.telegram_bot_progress(p_reader uuid, p_version uuid, p_offset bigint, p_error text, p_seconds integer)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+    UPDATE telegram_bot AS b
+    SET update_offset = greatest(b.update_offset, p_offset), last_error = left(p_error, 40),
+        last_read_at = CASE WHEN p_error IS NULL THEN now() ELSE b.last_read_at END,
+        lease_until = clock_timestamp() + make_interval(secs => least(greatest(p_seconds, 1), 300))
+    WHERE b.reader_id = p_reader AND b.version = p_version AND b.lease_until > clock_timestamp();
+    RETURN FOUND;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.telegram_bot_release(p_reader uuid)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    UPDATE telegram_bot SET reader_id = NULL, lease_until = NULL WHERE reader_id = p_reader
+$function$
+CREATE OR REPLACE FUNCTION public.telegram_forget_deleted_user()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+    DELETE FROM telegram_accounts WHERE user_id = NEW.id;
+    DELETE FROM telegram_account_codes WHERE user_id = NEW.id;
+    RETURN NULL;
+END
+$function$
+CREATE OR REPLACE FUNCTION public.telegram_take_stale_buttons(n integer)
+ RETURNS TABLE(bot_id bigint, chat_id text, message_id bigint)
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    WITH old AS (
+        DELETE FROM telegram_messages AS m
+        USING incidents AS i
+        WHERE i.tenant_id = m.tenant_id AND i.id = m.incident_id AND NOT m.has_button
+          AND i.resolved_at < now() - interval '1 day'
+    ), stale AS (
+        SELECT m.tenant_id, m.id
+        FROM telegram_messages AS m
+        JOIN incidents AS i ON i.tenant_id = m.tenant_id AND i.id = m.incident_id
+        WHERE m.has_button AND (i.acknowledged_at IS NOT NULL OR i.resolved_at IS NOT NULL)
+        ORDER BY m.created_at
+        LIMIT least(greatest(n, 0), 100)
+        FOR UPDATE OF m SKIP LOCKED
+    )
+    UPDATE telegram_messages AS m SET has_button = false
+    FROM stale
+    WHERE m.tenant_id = stale.tenant_id AND m.id = stale.id
+    RETURNING m.bot_id, m.chat_id, m.message_id
 $function$
 CREATE OR REPLACE FUNCTION public.tenants_create_default_project()
  RETURNS trigger

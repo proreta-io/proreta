@@ -492,3 +492,19 @@ func nonEmpty(s string) *string {
 	}
 	return &s
 }
+
+// ChatState is what a chat message about an incident may say.
+type ChatState struct {
+	Acknowledged, Resolved bool
+	// Secret: a restricted or security incident, which never appears in a chat.
+	Secret bool
+}
+
+// StateForChat returns the ChatState of an incident. tx is a tenant transaction (jobs).
+func StateForChat(ctx context.Context, tx pgx.Tx, tenantID, incidentID uuid.UUID) (ChatState, error) {
+	r, err := incidentsdb.New(tx).IncidentChatState(ctx, incidentsdb.IncidentChatStateParams{TenantID: tenantID, ID: incidentID})
+	if err != nil {
+		return ChatState{}, fmt.Errorf("incidents: chat state: %w", err)
+	}
+	return ChatState(r), nil
+}

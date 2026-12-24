@@ -32,6 +32,7 @@ var expectedMinimum = map[Role][]string{
 	Viewer: {
 		"logout", "getMe", "getPermissions", "resendEmailVerification", "listOrganizations", "switchOrganization",
 		"changePassword", "acceptInvitation", "leaveOrganization", "listIdentities", "unlinkIdentity", "listAPITokens", "createAPIToken", "revokeAPIToken",
+		"getTelegramAccount", "unlinkTelegramAccount", "createTelegramAccountCode",
 		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorGaps", "listMonitorIncidents",
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
@@ -47,7 +48,7 @@ var expectedMinimum = map[Role][]string{
 		"requestIncidentApproval", "addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
-		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
+		"createChannel", "updateChannel", "deleteChannel", "testChannel", "createTelegramGroupCode", "previewChannelTemplate", "getUsage",
 		"decideIncidentApproval", "mergeIncident", "moveIncident", "deleteIncident", "deleteArchivedIncidents", "setPostmortemTemplate", "setIncidentTemplate", "setIncidentReopenWindow", "setFindingTemplate", "getFindingTemplate", "listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 		"createProject", "updateProject", "putProjectMember", "removeProjectMember",
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",

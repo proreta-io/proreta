@@ -69,7 +69,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 	reg := metrics.NewRegistry("jobs", version, commit)
 	m := jobs.NewMetrics(reg)
 	notifyClient := notify.NewSlackClient(cfg.BlockedCIDRs)
-	deliverer := jobs.NewDeliverer(jobs.DeliveryConfig{PublicURL: cfg.PublicURL, DrainTimeout: cfg.ShutdownTimeout}, jobs.DeliveryDeps{
+	deliveryDeps := jobs.DeliveryDeps{
 		Pool:     pool,
 		Channels: notify.NewService(pool, keys, nil, cfg.PublicURL),
 		Notifier: notify.NewSlackNotifier(notifyClient),
@@ -77,7 +77,10 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Telegram: notify.NewTelegramNotifier(notifyClient),
 		Metrics:  m,
 		Log:      log,
-	})
+	}
+	deliverer := jobs.NewDeliverer(jobs.DeliveryConfig{PublicURL: cfg.PublicURL, DrainTimeout: cfg.ShutdownTimeout}, deliveryDeps)
+	// All organizations share one Telegram bot and its limits, so its messages have a queue of their own.
+	botDeliverer := jobs.NewDeliverer(jobs.DeliveryConfig{PublicURL: cfg.PublicURL, DrainTimeout: cfg.ShutdownTimeout, Bot: true}, deliveryDeps)
 	sched := scheduler.New()
 	mon := monitors.NewService(pool, sched, incidents.NewService(sched).WithMetrics(m.Incidents))
 	domainChecks := jobs.StatusDomainsConfig{Enabled: cfg.DomainChecks.Enabled, CNAMETarget: cfg.DomainChecks.CNAMETarget, Log: log}
@@ -95,6 +98,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 			httpx.NewServer(cfg.AdminAddr, httpx.AdminHandler(log, pool.Ping, reg), log))
 	})
 	g.Go(func() error { return deliverer.Run(gctx) })
+	g.Go(func() error { return botDeliverer.Run(gctx) })
 	// The SMTP settings are read from the database (Admin, Email in the panel) for every message;
 	// until the platform admin has set a server up the loop claims nothing.
 	mailer := jobs.NewMailDeliverer(jobs.MailConfig{PublicURL: cfg.PublicURL, DrainTimeout: cfg.ShutdownTimeout}, jobs.MailDeps{

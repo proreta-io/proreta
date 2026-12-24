@@ -38,6 +38,7 @@ WHERE i.tenant_id = @tenant_id
            WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = sqlc.narg(project_id)::uuid)))
   AND (NOT @org_only::boolean OR (i.project_id IS NULL AND i.source IN ('manual', 'security')))
   AND (sqlc.narg(status)::text IS NULL OR i.status = sqlc.narg(status)::text)
+  AND (NOT @open_only::boolean OR i.resolved_at IS NULL)
   AND (sqlc.narg(severity)::text IS NULL OR i.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(source)::text IS NULL OR i.source = sqlc.narg(source)::text)
   AND (NOT @mine::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid)

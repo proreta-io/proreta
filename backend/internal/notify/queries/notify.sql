@@ -13,14 +13,14 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 -- Serialises changes of one channel (patch, delete, test outcome). NO KEY UPDATE: the key never
 -- changes, so inserts into monitor_channels and notification_deliveries (FOR KEY SHARE on the
 -- referenced row) are not blocked by it.
-SELECT id, type, config_encrypted, status, project_id, content_type, body_template, telegram_chat_id
+SELECT id, type, config_encrypted, status, project_id, content_type, body_template, telegram_chat_id, telegram_bot_id
 FROM notification_channels
 WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL
 FOR NO KEY UPDATE;
 
 -- name: InsertChannel :exec
-INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted, telegram_chat_id)
-VALUES (@id, @tenant_id, @type, @name, @config_encrypted, @events, @mention, @reminder_minutes, sqlc.narg('project_id'), sqlc.narg('content_type'), sqlc.narg('body_template'), @allow_restricted, sqlc.narg('telegram_chat_id'));
+INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted, telegram_chat_id, telegram_bot_id)
+VALUES (@id, @tenant_id, @type, @name, @config_encrypted, @events, @mention, @reminder_minutes, sqlc.narg('project_id'), sqlc.narg('content_type'), sqlc.narg('body_template'), @allow_restricted, sqlc.narg('telegram_chat_id'), sqlc.narg('telegram_bot_id'));
 
 -- name: UpdateChannel :exec
 UPDATE notification_channels
@@ -52,7 +52,7 @@ SELECT fail_deleted_channel_deliveries(@channel_id::uuid)::integer;
 -- name: GetChannel :one
 -- Delivery lookup in jobs: deleted channels are returned too, so their deliveries fail with a
 -- clear reason.
-SELECT type, config_encrypted, status, mention, content_type, body_template, telegram_chat_id, (deleted_at IS NOT NULL)::boolean AS deleted
+SELECT type, config_encrypted, status, mention, content_type, body_template, telegram_chat_id, telegram_bot_id, (deleted_at IS NOT NULL)::boolean AS deleted
 FROM notification_channels
 WHERE tenant_id = @tenant_id AND id = @id;
 
@@ -126,3 +126,17 @@ JOIN monitor_channels AS mc ON mc.tenant_id = c.tenant_id AND mc.channel_id = c.
 WHERE mc.tenant_id = @tenant_id AND mc.monitor_id = @monitor_id
 ORDER BY c.id
 FOR SHARE OF c;
+
+-- name: FindGroupChannel :one
+-- The channel a Telegram group is linked with already, in the same project (or organization-wide).
+SELECT id
+FROM notification_channels
+WHERE tenant_id = @tenant_id AND type = 'telegram_bot' AND telegram_chat_id = @telegram_chat_id
+  AND project_id IS NOT DISTINCT FROM sqlc.narg('project_id') AND deleted_at IS NULL
+ORDER BY created_at, id
+LIMIT 1;
+
+-- name: RelinkGroupChannel :exec
+UPDATE notification_channels
+SET telegram_chat_id = @telegram_chat_id, telegram_bot_id = @telegram_bot_id, status = 'active', updated_at = now()
+WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;

@@ -103,8 +103,31 @@ func (q *Queries) FailDeletedChannelDeliveries(ctx context.Context, channelID uu
 	return column_1, err
 }
 
+const findGroupChannel = `-- name: FindGroupChannel :one
+SELECT id
+FROM notification_channels
+WHERE tenant_id = $1 AND type = 'telegram_bot' AND telegram_chat_id = $2
+  AND project_id IS NOT DISTINCT FROM $3 AND deleted_at IS NULL
+ORDER BY created_at, id
+LIMIT 1
+`
+
+type FindGroupChannelParams struct {
+	TenantID       uuid.UUID
+	TelegramChatID *string
+	ProjectID      *uuid.UUID
+}
+
+// The channel a Telegram group is linked with already, in the same project (or organization-wide).
+func (q *Queries) FindGroupChannel(ctx context.Context, arg FindGroupChannelParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findGroupChannel, arg.TenantID, arg.TelegramChatID, arg.ProjectID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getChannel = `-- name: GetChannel :one
-SELECT type, config_encrypted, status, mention, content_type, body_template, telegram_chat_id, (deleted_at IS NOT NULL)::boolean AS deleted
+SELECT type, config_encrypted, status, mention, content_type, body_template, telegram_chat_id, telegram_bot_id, (deleted_at IS NOT NULL)::boolean AS deleted
 FROM notification_channels
 WHERE tenant_id = $1 AND id = $2
 `
@@ -122,6 +145,7 @@ type GetChannelRow struct {
 	ContentType     *string
 	BodyTemplate    *string
 	TelegramChatID  *string
+	TelegramBotID   *int64
 	Deleted         bool
 }
 
@@ -138,6 +162,7 @@ func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChan
 		&i.ContentType,
 		&i.BodyTemplate,
 		&i.TelegramChatID,
+		&i.TelegramBotID,
 		&i.Deleted,
 	)
 	return i, err
@@ -194,8 +219,8 @@ func (q *Queries) GetChannelInfo(ctx context.Context, arg GetChannelInfoParams) 
 }
 
 const insertChannel = `-- name: InsertChannel :exec
-INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted, telegram_chat_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+INSERT INTO notification_channels (id, tenant_id, type, name, config_encrypted, events, mention, reminder_minutes, project_id, content_type, body_template, allow_restricted, telegram_chat_id, telegram_bot_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type InsertChannelParams struct {
@@ -212,6 +237,7 @@ type InsertChannelParams struct {
 	BodyTemplate    *string
 	AllowRestricted bool
 	TelegramChatID  *string
+	TelegramBotID   *int64
 }
 
 func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) error {
@@ -229,6 +255,7 @@ func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) er
 		arg.BodyTemplate,
 		arg.AllowRestricted,
 		arg.TelegramChatID,
+		arg.TelegramBotID,
 	)
 	return err
 }
@@ -341,7 +368,7 @@ func (q *Queries) ListMonitorChannelIDs(ctx context.Context, arg ListMonitorChan
 }
 
 const lockChannel = `-- name: LockChannel :one
-SELECT id, type, config_encrypted, status, project_id, content_type, body_template, telegram_chat_id
+SELECT id, type, config_encrypted, status, project_id, content_type, body_template, telegram_chat_id, telegram_bot_id
 FROM notification_channels
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR NO KEY UPDATE
@@ -361,6 +388,7 @@ type LockChannelRow struct {
 	ContentType     *string
 	BodyTemplate    *string
 	TelegramChatID  *string
+	TelegramBotID   *int64
 }
 
 // Serialises changes of one channel (patch, delete, test outcome). NO KEY UPDATE: the key never
@@ -378,6 +406,7 @@ func (q *Queries) LockChannel(ctx context.Context, arg LockChannelParams) (LockC
 		&i.ContentType,
 		&i.BodyTemplate,
 		&i.TelegramChatID,
+		&i.TelegramBotID,
 	)
 	return i, err
 }
@@ -511,6 +540,29 @@ func (q *Queries) MarkChannelFailed(ctx context.Context, arg MarkChannelFailedPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const relinkGroupChannel = `-- name: RelinkGroupChannel :exec
+UPDATE notification_channels
+SET telegram_chat_id = $1, telegram_bot_id = $2, status = 'active', updated_at = now()
+WHERE tenant_id = $3 AND id = $4 AND deleted_at IS NULL
+`
+
+type RelinkGroupChannelParams struct {
+	TelegramChatID *string
+	TelegramBotID  *int64
+	TenantID       uuid.UUID
+	ID             uuid.UUID
+}
+
+func (q *Queries) RelinkGroupChannel(ctx context.Context, arg RelinkGroupChannelParams) error {
+	_, err := q.db.Exec(ctx, relinkGroupChannel,
+		arg.TelegramChatID,
+		arg.TelegramBotID,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
 }
 
 const replaceChannelConfig = `-- name: ReplaceChannelConfig :exec

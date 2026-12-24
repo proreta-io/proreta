@@ -14,7 +14,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 GENERATED := backend/internal/api/gen backend/internal/auth/authdb backend/internal/tenants/tenantsdb backend/internal/audit/auditdb \
 	backend/internal/scheduler/schedulerdb backend/internal/monitors/monitorsdb backend/internal/incidents/incidentsdb backend/internal/results/resultsdb \
 	backend/internal/notify/notifydb backend/internal/plans/plansdb backend/internal/projects/projectsdb \
-	backend/internal/statuspages/statuspagesdb
+	backend/internal/statuspages/statuspagesdb backend/internal/telegram/telegramdb
 
 .PHONY: generate check-generated lint test test-e2e build tidy dev-db dev-db-down dev-migrate dev-api dev-worker dev-jobs dev-statuspage dev-speculagw dev-specula dev-web
 
