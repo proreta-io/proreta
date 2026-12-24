@@ -55,7 +55,8 @@ export function passwordChangeErrors(err: unknown): {
  * Change password for the signed-in user. A success replaces the session (the other devices are
  * signed out), so the page stays as it is and says what happened. `forced` is the first-sign-in
  * screen: it takes focus, asks for the one-time password and says nothing after the change (the
- * app opens instead).
+ * app opens instead). Right after a provider sign-in the server does not need the current password,
+ * so the form does not ask for it.
  */
 export default function ChangePasswordForm({ forced = false }: { forced?: boolean }) {
   const auth = useAuth();
@@ -65,11 +66,18 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
   const [general, setGeneral] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
   const [shown, setShown] = useState(false);
+  // Set when the server asks for the current password after all: the time after the sign-in ran out.
+  const [expired, setExpired] = useState(false);
+  const askCurrent = forced || expired || auth.session?.currentPasswordRequired !== false;
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (forced) formRef.current?.querySelector<HTMLInputElement>("input[name=current]")?.focus();
   }, [forced]);
+
+  useEffect(() => {
+    if (expired) formRef.current?.querySelector<HTMLInputElement>("input[name=current]")?.focus();
+  }, [expired]);
 
   function set(field: PasswordChangeField, value: string) {
     setValues((v) => ({ ...v, [field]: value }));
@@ -84,7 +92,7 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const found = validatePasswordChange(values, auth.session?.user.login ?? "");
+    const found = validatePasswordChange(values, auth.session?.user.login ?? "", askCurrent);
     setErrors(found);
     setGeneral(undefined);
     if (Object.values(found).some(Boolean)) {
@@ -93,12 +101,17 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
     }
     setSubmitting(true);
     try {
-      await auth.changePassword(values.current, values.next);
+      await auth.changePassword(askCurrent ? values.current : undefined, values.next);
       setValues(EMPTY);
       setShown(false);
       if (!forced) toast("Password changed. Your other devices were signed out.");
     } catch (err) {
       const mapped = passwordChangeErrors(err);
+      if (!askCurrent && mapped.fields.current) {
+        setExpired(true);
+        // Reads the session again, so the text around the form agrees.
+        auth.retry();
+      }
       setErrors(mapped.fields);
       setGeneral(mapped.general);
       focusFirst(form, mapped.fields);
@@ -107,6 +120,9 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
     }
   }
 
+  const showPasswords = (controls: string) => (
+    <ShowPassword shown={shown} plural controls={controls} onToggle={() => setShown((s) => !s)} />
+  );
   const hasErrors = Object.values(errors).some(Boolean);
   const confirmMatches = values.confirm !== "" && values.confirm === values.next && !errors.confirm;
 
@@ -118,32 +134,27 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
       className={forced ? "flex flex-col gap-[18px]" : "flex max-w-[420px] flex-col gap-[18px]"}
     >
       {(general || hasErrors) && <Alert>{general ?? "Check the highlighted fields."}</Alert>}
-      <Field
-        label="Current password"
-        hint={forced ? "The password you just signed in with." : undefined}
-        error={errors.current}
-      >
-        {(c) => (
-          <Input
-            {...c}
-            name="current"
-            type={shown ? "text" : "password"}
-            autoComplete="current-password"
-            required
-            readOnly={submitting}
-            value={values.current}
-            onChange={(e) => set("current", e.target.value)}
-            action={
-              <ShowPassword
-                shown={shown}
-                plural
-                controls={c.id}
-                onToggle={() => setShown((s) => !s)}
-              />
-            }
-          />
-        )}
-      </Field>
+      {askCurrent && (
+        <Field
+          label="Current password"
+          hint={forced ? "The password you just signed in with." : undefined}
+          error={errors.current}
+        >
+          {(c) => (
+            <Input
+              {...c}
+              name="current"
+              type={shown ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              readOnly={submitting}
+              value={values.current}
+              onChange={(e) => set("current", e.target.value)}
+              action={showPasswords(c.id)}
+            />
+          )}
+        </Field>
+      )}
       <Field
         label="New password"
         hint={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters. A passphrase works well.`}
@@ -159,6 +170,7 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
             readOnly={submitting}
             value={values.next}
             onChange={(e) => set("next", e.target.value)}
+            action={askCurrent ? undefined : showPasswords(c.id)}
           />
         )}
       </Field>

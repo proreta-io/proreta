@@ -18,9 +18,10 @@ FROM users
 WHERE id = @id;
 
 -- name: LockUserForJoin :one
--- Accepting an invitation holds the user row until the membership is committed: a deletion or a
--- deactivation in flight (FOR UPDATE) finishes first and is seen, or waits and sees the membership.
-SELECT id, email, display_name, status, is_system_admin, password_must_change, email_verified_at
+-- Accepting an invitation and switching the organization hold the user row until the membership and
+-- the new session are committed: a deletion, a deactivation or a password reset in flight finishes
+-- first and is seen, or waits and sees them.
+SELECT id, email, display_name, status, is_platform_admin, is_system_admin, password_must_change, email_verified_at
 FROM users
 WHERE id = @id
 FOR SHARE;

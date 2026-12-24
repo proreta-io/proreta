@@ -252,13 +252,9 @@ describe("SignalRibbon", () => {
 describe("Checkbox", () => {
   it("describes the box with its error and its description", () => {
     render(
-      <Checkbox
-        label="Notify Slack"
-        description="Posts on changes."
-        error="Add a webhook first."
-      />,
+      <Checkbox label="Send alerts" description="Posts on changes." error="Add a webhook first." />,
     );
-    const box = screen.getByLabelText("Notify Slack");
+    const box = screen.getByLabelText("Send alerts");
     expect(box).toHaveAttribute("aria-invalid", "true");
     expect(box).toHaveAccessibleDescription("Add a webhook first. Posts on changes.");
   });

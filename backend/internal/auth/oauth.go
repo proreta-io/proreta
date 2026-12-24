@@ -509,15 +509,6 @@ func identityParams(userID uuid.UUID, id OAuthIdentity, now time.Time) authdb.In
 func (s *Service) oauthSession(ctx context.Context, tx pgx.Tx, in OAuthLoginInput, t tenants.Tenant, userID uuid.UUID, role string,
 	created bool, meta map[string]any) (LoginResult, error) {
 	q := authdb.New(tx)
-	now := s.clock.Now()
-	if !created {
-		if err := q.TouchIdentity(ctx, authdb.TouchIdentityParams{
-			Email: &in.Identity.Email, HostedDomain: optional(in.Identity.HostedDomain), Now: &now,
-			Provider: in.Identity.Provider, Subject: in.Identity.Subject,
-		}); err != nil {
-			return LoginResult{}, fmt.Errorf("touch identity: %w", err)
-		}
-	}
 	u, err := q.GetUserByID(ctx, userID)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("get user: %w", err)
@@ -525,6 +516,15 @@ func (s *Service) oauthSession(ctx context.Context, tx pgx.Tx, in OAuthLoginInpu
 	sess, err := s.insertSession(ctx, q, t.ID, userID, in.IP, in.UserAgent, false)
 	if err != nil {
 		return LoginResult{}, err
+	}
+	if !created {
+		// The time of the session, not a new one: SessionFreshFromProvider compares the two.
+		if err := q.TouchIdentity(ctx, authdb.TouchIdentityParams{
+			Email: &in.Identity.Email, HostedDomain: optional(in.Identity.HostedDomain), Now: &sess.createdAt,
+			Provider: in.Identity.Provider, Subject: in.Identity.Subject,
+		}); err != nil {
+			return LoginResult{}, fmt.Errorf("touch identity: %w", err)
+		}
 	}
 	md := map[string]any{"provider": in.Identity.Provider, "created": created}
 	for k, v := range meta {
