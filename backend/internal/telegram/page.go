@@ -255,7 +255,8 @@ func (s *Service) askIncident(ctx context.Context, bot notify.Bot, command messa
 		if len(rows) > offeredIncidents {
 			break
 		}
-		if in.Visibility != incidents.VisibilityTenant || in.Source == incidents.SourceSecurity {
+		// An incident of the whole organization has no project whose person is on call.
+		if in.ProjectID == nil || in.Visibility != incidents.VisibilityTenant || in.Source == incidents.SourceSecurity {
 			continue
 		}
 		if in, err = s.Incidents.Get(ctx, m.incidents(), in.ID); errors.Is(err, incidents.ErrNotFound) {

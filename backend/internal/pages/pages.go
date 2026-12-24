@@ -235,6 +235,13 @@ func (s *Service) Acknowledge(ctx context.Context, a incidents.Actor, id uuid.UU
 		return audit.Record(ctx, tx, audit.Entry{TenantID: a.TenantID, ActorUserID: &a.UserID, Action: ActionAcknowledged, EntityType: "page",
 			EntityID: id.String(), Metadata: map[string]any{"incidentId": p.IncidentID}, IP: a.IP})
 	})
+	if err != nil {
+		return p, err
+	}
+	// The incident to acknowledge is the one this was merged into, if any.
+	err = db.WithTenantTx(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT coalesce(merged_into_id, id) FROM incidents WHERE tenant_id = $1 AND id = $2`, a.TenantID, p.IncidentID).Scan(&p.IncidentID)
+	})
 	return p, err
 }
 

@@ -81,8 +81,8 @@ export default function TelegramGroupPanel({
         {channel ? `Link ${channel.name} to a Telegram group` : "Link a Telegram group"}
       </h3>
       <p className="text-muted-foreground">
-        The group gets the alerts, with an Acknowledge button. Everybody in the group reads them;
-        only people with a role in Proreta and a linked account can acknowledge. Restricted and
+        The group gets the alerts, with an Acknowledge button. Everybody in the group reads them.
+        Only people with a role in Proreta and a linked account can acknowledge. Restricted and
         security incidents are never sent there.
       </p>
       {make.error && <Alert title="Could not make a code.">{errorMessage(make.error)}</Alert>}

@@ -442,3 +442,50 @@ func TestIntegrationTelegramPageProblems(t *testing.T) {
 		t.Fatalf("the page of the other organization: %s", got)
 	}
 }
+
+func TestIntegrationTelegramPageMergedAndSuspended(t *testing.T) {
+	w := newBotWorld(t, "tgpagemerge")
+	w.setBot(botToken)
+	w.link("owner", 81)
+	w.link("maintainer", 82)
+	w.schedule("A", []string{w.alpha}, w.userIDs["maintainer"])
+	org := w.call(201, "POST", "/api/v1/incidents", `{"title":"Org wide","severity":"sev2","projectIds":["`+w.alpha+`"]}`, "owner").body["id"].(string)
+	first, second := w.incident(w.alpha, ""), w.incident(w.alpha, "")
+	start := func(msg int64, incident string) {
+		t.Helper()
+		cmd := command(81, msg, "/page Down", time.Now())
+		_, buttons := w.buttonsAfter(cmd)
+		if buttons["About: Org wide"] != "" || len(buttons) < 2 {
+			t.Fatalf("an incident without a project is offered (%s): %v", org, buttons)
+		}
+		data := "e:" + strings.Split(buttons["Page about a new incident"], ":")[1] + ":" + strings.Split(buttonFor(t, w, incident), ":")[2]
+		if out := w.say(answerTo(cmd, data)); !strings.Contains(out, "Paging") {
+			t.Fatalf("start: %s", out)
+		}
+	}
+
+	// The page goes on after a merge, and the answer acknowledges the incident that is left.
+	start(1, first)
+	w.work()
+	w.call(200, "POST", "/api/v1/incidents/"+first+"/merge", `{"intoId":"`+second+`"}`, "owner")
+	w.later("2 minutes")
+	sent := w.work()
+	if !strings.Contains(textOf(sent["82"]), "Message 2 of 3") {
+		t.Fatalf("after the merge: %v", sent)
+	}
+	if out := w.say(privatePress(82, buttonOf(sent["82"]))); !strings.Contains(out, "You acknowledged the page. You acknowledged the incident.") {
+		t.Fatalf("answer: %s", out)
+	}
+	if got := w.acknowledgedBy(second); got != "1 "+w.userIDs["maintainer"] {
+		t.Fatalf("acknowledged: %s", got)
+	}
+	w.work()
+
+	// Suspended while the page runs: the caller hears that it ended.
+	start(2, w.incident(w.alpha, ""))
+	w.work()
+	pgtest.MustExec(t, w.admin, `UPDATE tenants SET status = 'suspended'`)
+	if sent = w.work(); len(sent) != 1 || !strings.Contains(textOf(sent["81"]), "suspended") {
+		t.Fatalf("suspended: %v", sent)
+	}
+}

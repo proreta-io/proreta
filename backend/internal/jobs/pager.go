@@ -121,7 +121,7 @@ func (p *Pager) send(ctx context.Context, log *slog.Logger, c pages.Claim, bot n
 		text += fmt.Sprintf("\nMessage %d of %d.", w.Attempts+1, pages.MaxAttempts)
 	}
 	chat := strconv.FormatInt(w.Person.ChatID, 10)
-	id, err := p.api.SendMessage(ctx, bot.Token, notify.TelegramText{ChatID: chat, Text: text,
+	sent, err := p.api.SendMessage(ctx, bot.Token, notify.TelegramText{ChatID: chat, Text: text,
 		Buttons: [][]notify.TelegramButton{{telegram.PageButton("Acknowledge", c.TenantID, c.ID)}}})
 	if err != nil {
 		blocked, wait := sendProblem(err)
@@ -132,9 +132,9 @@ func (p *Pager) send(ctx context.Context, log *slog.Logger, c pages.Claim, bot n
 	if err := p.tx(ctx, c, func(tx pgx.Tx) error { return pages.Sent(ctx, tx, c) }); err != nil {
 		return err
 	}
-	if id != 0 {
+	if sent.ID != 0 {
 		if err := p.tx(ctx, c, func(tx pgx.Tx) error {
-			return telegram.RecordMessage(ctx, tx, telegram.SentMessage{TenantID: c.TenantID, IncidentID: w.IncidentID, PageID: &w.ID, BotID: bot.ID, ChatID: chat, MessageID: id, HasButton: true})
+			return telegram.RecordMessage(ctx, tx, telegram.SentMessage{TenantID: c.TenantID, IncidentID: w.IncidentID, PageID: &w.ID, BotID: bot.ID, ChatID: chat, MessageID: sent.ID, HasButton: true})
 		}); err != nil {
 			log.WarnContext(ctx, "telegram message not recorded; its button stays", "error", err)
 		}
@@ -198,6 +198,7 @@ func reportText(w pages.Work) string {
 	why := map[string]string{
 		pages.DetailNoBot:       "this Proreta has no Telegram bot any more",
 		pages.DetailNotLinked:   "the person has no linked Telegram account",
+		pages.DetailInactive:    "the organization is suspended",
 		pages.DetailNotMember:   "the person is not an active member of the organization",
 		notify.KindBotBlocked:   "the person blocked the bot",
 		notify.KindChatNotFound: "Telegram does not know the chat with the person",

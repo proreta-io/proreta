@@ -79,8 +79,9 @@ export default function TelegramAccountSection() {
         <div className="flex max-w-[60ch] flex-col items-start gap-4">
           {error && <Alert>{errorMessage(error)}</Alert>}
           <p className="text-muted-foreground">
-            With a linked account you can acknowledge incidents and see the open ones in Telegram,
-            with your role in each organization. A message does not make a sound on a muted phone.
+            With a linked account you can acknowledge incidents, see who is on call and page that
+            person in Telegram, with your role in each organization. You need it to get pages when
+            you are on call. A message does not make a sound on a muted phone.
           </p>
           {data.linked && (
             <p>

@@ -229,3 +229,12 @@ func (s *Service) LinkGroup(ctx context.Context, tx pgx.Tx, a Actor, l GroupLink
 	}
 	return get(ctx, q, a.TenantID, id)
 }
+
+// MoveGroup stores the new chat id of a linked group. tx is a tenant transaction (jobs).
+func (s *Service) MoveGroup(ctx context.Context, tx pgx.Tx, tenantID, channelID uuid.UUID, from, to string) error {
+	if _, err := tx.Exec(ctx, `UPDATE notification_channels SET telegram_chat_id = $4
+		WHERE tenant_id = $1 AND id = $2 AND type = 'telegram_bot' AND telegram_chat_id = $3`, tenantID, channelID, from, to); err != nil {
+		return fmt.Errorf("notify: move group: %w", err)
+	}
+	return nil
+}

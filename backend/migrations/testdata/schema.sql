@@ -360,7 +360,7 @@ notification_channels.13 project_id uuid
 notification_channels.14 content_type text
 notification_channels.15 body_template text
 notification_channels.16 allow_restricted boolean not null default false
-notification_channels.17 telegram_chat_id text
+notification_channels.17 telegram_chat_id text acl=proreta_worker=w/proreta_owner
 notification_channels.18 telegram_bot_id bigint
 notification_deliveries.1 id uuid not null
 notification_deliveries.2 tenant_id uuid not null
@@ -617,7 +617,7 @@ telegram_accounts.3 bot_id bigint not null
 telegram_accounts.4 name text not null
 telegram_accounts.5 linked_at timestamp with time zone not null default now()
 telegram_bot.1 id boolean not null default true
-telegram_bot.2 token_sealed bytea not null
+telegram_bot.2 token_sealed bytea
 telegram_bot.3 bot_id bigint not null
 telegram_bot.4 username text not null
 telegram_bot.5 version uuid not null default gen_random_uuid()
@@ -2743,7 +2743,8 @@ DECLARE
     v_tenant uuid;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
-    DELETE FROM telegram_bot RETURNING * INTO v_old;
+    UPDATE telegram_bot SET token_sealed = NULL, version = gen_random_uuid(), last_error = NULL, updated_at = now(), updated_by = p_actor
+    WHERE token_sealed IS NOT NULL RETURNING * INTO v_old;
     IF v_old.bot_id IS NULL THEN
         RETURN false;
     END IF;
@@ -2766,7 +2767,7 @@ AS $function$
 #variable_conflict use_column
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
-    RETURN QUERY SELECT b.bot_id, b.username, b.last_read_at, b.last_error, b.updated_at FROM telegram_bot AS b;
+    RETURN QUERY SELECT b.bot_id, b.username, b.last_read_at, b.last_error, b.updated_at FROM telegram_bot AS b WHERE b.token_sealed IS NOT NULL;
 END
 $function$
 CREATE OR REPLACE FUNCTION public.admin_telegram_bot_set(p_actor uuid, p_token_sealed bytea, p_bot_id bigint, p_username text, p_audit_id uuid, p_ip inet)
@@ -2780,7 +2781,7 @@ DECLARE
     v_tenant uuid;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
-    SELECT b.bot_id INTO v_old FROM telegram_bot AS b FOR UPDATE;
+    SELECT b.bot_id INTO v_old FROM telegram_bot AS b WHERE b.token_sealed IS NOT NULL FOR UPDATE;
     INSERT INTO telegram_bot AS b (token_sealed, bot_id, username, updated_by)
     VALUES (p_token_sealed, p_bot_id, p_username, p_actor)
     ON CONFLICT (id) DO UPDATE
@@ -3253,14 +3254,16 @@ AS $function$
         SELECT p.tenant_id, p.id, p.created_at,
                row_number() OVER (PARTITION BY p.tenant_id ORDER BY p.created_at, p.id) AS turn
         FROM pages AS p
-        JOIN tenants AS t ON t.id = p.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
+        JOIN tenants AS t ON t.id = p.tenant_id AND t.deleted_at IS NULL
         JOIN incidents AS i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
+        LEFT JOIN incidents AS m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id
         WHERE (p.state IN ('waiting', 'active') OR p.reported_state <> p.state)
           AND (p.lease_until IS NULL OR p.lease_until <= now())
           AND ((p.reported_state <> p.state AND p.report_at <= now())
                OR (p.state IN ('waiting', 'active')
-                   AND (p.next_at <= now() OR i.resolved_at IS NOT NULL
-                        OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))))
+                   AND (p.next_at <= now() OR t.status <> 'active'
+                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL OR m.acknowledged_at IS NOT NULL
+                                ELSE i.resolved_at IS NOT NULL OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged) END)))
     ), picked AS (
         SELECT d.tenant_id, d.id FROM due AS d
         ORDER BY d.turn, d.created_at, d.id
@@ -5062,7 +5065,7 @@ CREATE OR REPLACE FUNCTION public.telegram_bot_get()
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-    SELECT b.token_sealed, b.bot_id, b.username FROM telegram_bot AS b
+    SELECT b.token_sealed, b.bot_id, b.username FROM telegram_bot AS b WHERE b.token_sealed IS NOT NULL
 $function$
 CREATE OR REPLACE FUNCTION public.telegram_bot_lease(p_reader uuid, p_seconds integer)
  RETURNS TABLE(token_sealed bytea, bot_id bigint, username text, version uuid, update_offset bigint)
@@ -5072,7 +5075,8 @@ CREATE OR REPLACE FUNCTION public.telegram_bot_lease(p_reader uuid, p_seconds in
 AS $function$
     UPDATE telegram_bot AS b
     SET reader_id = p_reader, lease_until = clock_timestamp() + make_interval(secs => least(greatest(p_seconds, 1), 300))
-    WHERE b.reader_id IS NULL OR b.reader_id = p_reader OR b.lease_until <= clock_timestamp()
+    WHERE b.token_sealed IS NOT NULL
+      AND (b.reader_id IS NULL OR b.reader_id = p_reader OR b.lease_until <= clock_timestamp())
     RETURNING b.token_sealed, b.bot_id, b.username, b.version, b.update_offset
 $function$
 CREATE OR REPLACE FUNCTION public.telegram_bot_progress(p_reader uuid, p_version uuid, p_offset bigint, p_error text, p_seconds integer)
@@ -5083,7 +5087,7 @@ CREATE OR REPLACE FUNCTION public.telegram_bot_progress(p_reader uuid, p_version
 AS $function$
 BEGIN
     UPDATE telegram_bot AS b
-    SET update_offset = greatest(b.update_offset, p_offset), last_error = left(p_error, 40),
+    SET update_offset = p_offset, last_error = left(p_error, 40),
         last_read_at = CASE WHEN p_error IS NULL THEN now() ELSE b.last_read_at END,
         lease_until = clock_timestamp() + make_interval(secs => least(greatest(p_seconds, 1), 300))
     WHERE b.reader_id = p_reader AND b.version = p_version AND b.lease_until > clock_timestamp();
@@ -5126,7 +5130,7 @@ AS $function$
         JOIN incidents AS i ON i.tenant_id = m.tenant_id AND i.id = m.incident_id
         LEFT JOIN pages AS p ON p.tenant_id = m.tenant_id AND p.id = m.page_id
         WHERE m.has_button
-          AND (i.resolved_at IS NOT NULL
+          AND ((i.resolved_at IS NOT NULL AND (m.page_id IS NULL OR i.merged_into_id IS NULL))
                OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
                OR p.state IN ('acknowledged', 'failed', 'cancelled')
                OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))

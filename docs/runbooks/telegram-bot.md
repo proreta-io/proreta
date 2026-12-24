@@ -27,7 +27,7 @@ The bot must not have a webhook. Do not use a bot that another program already u
 The `api` process and the `jobs` process need outgoing access to `https://api.telegram.org`, port 443. Nothing connects to Proreta: the bot asks Telegram for new messages, so the installation needs no public address. The client is the guarded client of the other channels: it uses no proxy from the environment and follows no redirects.
 
 ### Replace or remove the bot
-- **A new token of the same bot** (after `/revoke`): enter it. All links stay.
+- **A new token of the same bot** (after `/revoke`): enter it within an hour. All links stay. Messages wait while Telegram refuses the token, and fail after one hour.
 - **Another bot**: every linked group becomes `failed`, and every linked account becomes inactive. People link them again. If you set the earlier bot again, its links work again.
 - **Remove**: Proreta erases the token. The links behave as with another bot.
 
@@ -77,7 +77,7 @@ The person gets a message with the reason and an **Acknowledge** button. The bot
 | Sent | The first message went out |
 | Acknowledged | The person pressed the button. This also acknowledges the incident, if the role of the person allows it. Or somebody acknowledged the incident in another place |
 | No answer | 2 minutes after the third message there is no answer. **Call the person.** A later press still counts, and you hear about it |
-| Did not reach | The person blocked the bot, has no linked account any more, left the organization, or Telegram did not take the message for 5 minutes |
+| Did not reach | The person blocked the bot, has no linked account any more, left the organization, the organization is suspended, or Telegram did not take the message for 5 minutes |
 | Resolved | The incident ended before an answer |
 
 The bot pages nobody, and says why, when nobody is on call, when the person is not active in the organization, when the person has no linked account, or when you are on call yourself. It does not page a next person.

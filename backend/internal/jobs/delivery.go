@@ -40,7 +40,7 @@ type WebhookNotifier interface {
 // TelegramNotifier is the seam of the channel type telegram; *notify.TelegramNotifier implements it,
 // with the same rules for failures as Notifier.
 type TelegramNotifier interface {
-	SendMessage(ctx context.Context, token string, m notify.TelegramText) (int64, error)
+	SendMessage(ctx context.Context, token string, m notify.TelegramText) (notify.SentMessage, error)
 	SetButtons(ctx context.Context, token, chatID string, messageID int64, buttons [][]notify.TelegramButton) error
 }
 
@@ -373,14 +373,14 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	}
 	start := time.Now()
 	var sendErr error
-	var messageID int64
+	var sent notify.SentMessage
 	switch target.Type {
 	case notify.TypeWebhook:
 		sendErr = r.d.Webhook.Send(ctx, target.WebhookURL, target.ContentType, text)
 	case notify.TypeTelegram:
 		_, sendErr = r.d.Telegram.SendMessage(ctx, target.BotToken, notify.TelegramText{ChatID: target.ChatID, Text: text})
 	case notify.TypeTelegramBot:
-		messageID, sendErr = r.d.Telegram.SendMessage(ctx, target.BotToken, notify.TelegramText{ChatID: target.ChatID, Text: text, Buttons: bot.buttons, ReplyTo: bot.replyTo})
+		sent, sendErr = r.d.Telegram.SendMessage(ctx, target.BotToken, notify.TelegramText{ChatID: target.ChatID, Text: text, Buttons: bot.buttons, ReplyTo: bot.replyTo})
 	default:
 		sendErr = r.d.Notifier.Send(ctx, target.WebhookURL, text)
 	}
@@ -388,11 +388,19 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	if sendErr != nil && ctx.Err() != nil {
 		return // abandoned at shutdown: not a real failure
 	}
-	if messageID != 0 && dl.IncidentID != nil {
-		r.recordMessage(ctx, log, telegram.SentMessage{TenantID: dl.TenantID, IncidentID: *dl.IncidentID, ChannelID: &dl.ChannelID,
-			BotID: target.BotID, ChatID: target.ChatID, MessageID: messageID, HasButton: len(bot.buttons) > 0})
+	if sent.ChatID != "" && sent.ChatID != target.ChatID && sendErr == nil {
+		r.moveGroup(ctx, log, dl, target.ChatID, sent.ChatID)
 	}
-	r.finish(ctx, log, dl, channelType, decide(dl.Attempts, sendErr, r.d.Clock.Now()))
+	if sent.ID != 0 && dl.IncidentID != nil {
+		r.recordMessage(ctx, log, telegram.SentMessage{TenantID: dl.TenantID, IncidentID: *dl.IncidentID, ChannelID: &dl.ChannelID,
+			BotID: target.BotID, ChatID: sent.ChatID, MessageID: sent.ID, HasButton: len(bot.buttons) > 0})
+	}
+	out := decide(dl.Attempts, sendErr, r.d.Clock.Now())
+	if r.cfg.Bot && out.errKind == notify.KindBadToken {
+		// The token is the installation's: the admin is replacing it, and the group is not to blame.
+		out = outcome{status: statusThrottled, errKind: out.errKind, retryAt: r.d.Clock.Now().Add(botTokenRetry)}
+	}
+	r.finish(ctx, log, dl, channelType, out)
 }
 
 // finish records the outcome with finish_delivery and, for a target that is gone, flags the channel,

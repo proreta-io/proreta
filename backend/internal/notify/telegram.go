@@ -97,11 +97,19 @@ type TelegramText struct {
 	ReplyTo int64
 }
 
+// SentMessage is where a message went.
+type SentMessage struct {
+	// ID is 0 when Telegram took the message but its answer was not readable.
+	ID int64
+	// ChatID differs from the one asked for after a group became a supergroup.
+	ChatID string
+}
+
 // SendMessage is Send with buttons; it returns the id of the message (0 when Telegram accepted the
 // message with an answer that cannot be read).
-func (n *TelegramNotifier) SendMessage(ctx context.Context, token string, m TelegramText) (int64, error) {
+func (n *TelegramNotifier) SendMessage(ctx context.Context, token string, m TelegramText) (SentMessage, error) {
 	if ValidateChatID(m.ChatID) != "" {
-		return 0, &SendError{Kind: KindChatNotFound, Permanent: true, Telegram: true}
+		return SentMessage{}, &SendError{Kind: KindChatNotFound, Permanent: true, Telegram: true}
 	}
 	params := map[string]any{
 		"chat_id": m.ChatID, "text": m.Text, "parse_mode": "HTML",
@@ -117,13 +125,16 @@ func (n *TelegramNotifier) SendMessage(ctx context.Context, token string, m Tele
 		MessageID int64 `json:"message_id"`
 	}
 	movedTo, err := n.call(ctx, token, "sendMessage", params, &sent)
+	out := SentMessage{ChatID: m.ChatID}
 	if movedTo != 0 {
-		// shortcut: a group that became a supergroup costs two calls per message until somebody
-		// stores its new id; store it here if that matters.
-		params["chat_id"] = strconv.FormatInt(movedTo, 10)
+		// A group that became a supergroup. Linked groups store the new id; a channel with its own bot
+		// token pays two calls for each message.
+		out.ChatID = strconv.FormatInt(movedTo, 10)
+		params["chat_id"] = out.ChatID
 		_, err = n.call(ctx, token, "sendMessage", params, &sent)
 	}
-	return sent.MessageID, err
+	out.ID = sent.MessageID
+	return out, err
 }
 
 // SetButtons replaces the buttons of a message the bot sent; none removes them.

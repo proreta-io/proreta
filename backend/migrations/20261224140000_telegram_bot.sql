@@ -2,12 +2,13 @@
 SET LOCAL lock_timeout = '5s';
 
 -- The Telegram bot of the installation. No runtime role reads the row directly: the platform admin
--- goes through admin_telegram_bot_*, the api and jobs through telegram_bot_*. No row: no bot.
+-- goes through admin_telegram_bot_*, the api and jobs through telegram_bot_*. No row or no token: no
+-- bot. A removed bot keeps its row, because its reader can still have a request open under the lease.
 -- reader_id and lease_until choose the one api replica that reads the updates; update_offset is the
 -- first update nobody has handled yet.
 CREATE TABLE telegram_bot (
     id            boolean PRIMARY KEY DEFAULT true CHECK (id),
-    token_sealed  bytea NOT NULL CHECK (octet_length(token_sealed) BETWEEN 1 AND 1024),
+    token_sealed  bytea CHECK (octet_length(token_sealed) BETWEEN 1 AND 1024),
     bot_id        bigint NOT NULL CHECK (bot_id > 0),
     username      text NOT NULL CHECK (username ~ '^[A-Za-z0-9_]{1,64}$'),
     version       uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -126,6 +127,8 @@ CREATE POLICY tenant_isolation ON telegram_messages
 REVOKE ALL ON telegram_group_codes, telegram_messages FROM proreta_api, proreta_worker;
 GRANT SELECT, INSERT, DELETE ON telegram_group_codes TO proreta_api;
 GRANT SELECT, INSERT ON telegram_messages TO proreta_worker;
+-- A group that becomes a supergroup gets another chat id, which jobs learns when it sends.
+GRANT UPDATE (telegram_chat_id) ON notification_channels TO proreta_worker;
 
 -- +goose StatementBegin
 CREATE FUNCTION admin_telegram_bot_get(p_actor uuid) RETURNS TABLE(bot_id bigint, username text, last_read_at timestamptz, last_error text, updated_at timestamptz)
@@ -135,7 +138,7 @@ CREATE FUNCTION admin_telegram_bot_get(p_actor uuid) RETURNS TABLE(bot_id bigint
 #variable_conflict use_column
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
-    RETURN QUERY SELECT b.bot_id, b.username, b.last_read_at, b.last_error, b.updated_at FROM telegram_bot AS b;
+    RETURN QUERY SELECT b.bot_id, b.username, b.last_read_at, b.last_error, b.updated_at FROM telegram_bot AS b WHERE b.token_sealed IS NOT NULL;
 END
 $$;
 -- +goose StatementEnd
@@ -154,7 +157,7 @@ DECLARE
     v_tenant uuid;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
-    SELECT b.bot_id INTO v_old FROM telegram_bot AS b FOR UPDATE;
+    SELECT b.bot_id INTO v_old FROM telegram_bot AS b WHERE b.token_sealed IS NOT NULL FOR UPDATE;
     INSERT INTO telegram_bot AS b (token_sealed, bot_id, username, updated_by)
     VALUES (p_token_sealed, p_bot_id, p_username, p_actor)
     ON CONFLICT (id) DO UPDATE
@@ -187,7 +190,8 @@ DECLARE
     v_tenant uuid;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
-    DELETE FROM telegram_bot RETURNING * INTO v_old;
+    UPDATE telegram_bot SET token_sealed = NULL, version = gen_random_uuid(), last_error = NULL, updated_at = now(), updated_by = p_actor
+    WHERE token_sealed IS NOT NULL RETURNING * INTO v_old;
     IF v_old.bot_id IS NULL THEN
         RETURN false;
     END IF;
@@ -211,7 +215,7 @@ CREATE FUNCTION telegram_bot_get() RETURNS TABLE(token_sealed bytea, bot_id bigi
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
-    SELECT b.token_sealed, b.bot_id, b.username FROM telegram_bot AS b
+    SELECT b.token_sealed, b.bot_id, b.username FROM telegram_bot AS b WHERE b.token_sealed IS NOT NULL
 $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION telegram_bot_get() FROM PUBLIC;
@@ -225,7 +229,8 @@ CREATE FUNCTION telegram_bot_lease(p_reader uuid, p_seconds integer) RETURNS TAB
     AS $$
     UPDATE telegram_bot AS b
     SET reader_id = p_reader, lease_until = clock_timestamp() + make_interval(secs => least(greatest(p_seconds, 1), 300))
-    WHERE b.reader_id IS NULL OR b.reader_id = p_reader OR b.lease_until <= clock_timestamp()
+    WHERE b.token_sealed IS NOT NULL
+      AND (b.reader_id IS NULL OR b.reader_id = p_reader OR b.lease_until <= clock_timestamp())
     RETURNING b.token_sealed, b.bot_id, b.username, b.version, b.update_offset
 $$;
 -- +goose StatementEnd
@@ -233,7 +238,8 @@ REVOKE ALL ON FUNCTION telegram_bot_lease(uuid,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION telegram_bot_lease(uuid,integer) TO proreta_api;
 
 -- Records what the reader did and renews its lease. False: the reader lost the lease or the bot
--- changed, so it must stop. The offset never goes back.
+-- changed, so it must stop. The offset can go back:
+-- after a week without updates Telegram starts again at a random id.
 -- +goose StatementBegin
 CREATE FUNCTION telegram_bot_progress(p_reader uuid, p_version uuid, p_offset bigint, p_error text, p_seconds integer) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -241,7 +247,7 @@ CREATE FUNCTION telegram_bot_progress(p_reader uuid, p_version uuid, p_offset bi
     AS $$
 BEGIN
     UPDATE telegram_bot AS b
-    SET update_offset = greatest(b.update_offset, p_offset), last_error = left(p_error, 40),
+    SET update_offset = p_offset, last_error = left(p_error, 40),
         last_read_at = CASE WHEN p_error IS NULL THEN now() ELSE b.last_read_at END,
         lease_until = clock_timestamp() + make_interval(secs => least(greatest(p_seconds, 1), 300))
     WHERE b.reader_id = p_reader AND b.version = p_version AND b.lease_until > clock_timestamp();

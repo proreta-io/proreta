@@ -49,7 +49,8 @@ REVOKE ALL ON pages FROM proreta_api, proreta_worker;
 GRANT SELECT, INSERT, UPDATE ON pages TO proreta_api;
 GRANT SELECT, UPDATE ON pages TO proreta_worker;
 
--- The organizations take turns: the oldest page of each one first.
+-- The organizations take turns: the oldest page of each one first. A merged incident counts with the
+-- state of the one it was merged into. A page of a suspended organization is claimed to end it.
 -- +goose StatementBegin
 CREATE FUNCTION claim_pages(n integer) RETURNS TABLE(tenant_id uuid, id uuid, claim_token uuid)
     LANGUAGE sql SECURITY DEFINER
@@ -59,14 +60,16 @@ CREATE FUNCTION claim_pages(n integer) RETURNS TABLE(tenant_id uuid, id uuid, cl
         SELECT p.tenant_id, p.id, p.created_at,
                row_number() OVER (PARTITION BY p.tenant_id ORDER BY p.created_at, p.id) AS turn
         FROM pages AS p
-        JOIN tenants AS t ON t.id = p.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
+        JOIN tenants AS t ON t.id = p.tenant_id AND t.deleted_at IS NULL
         JOIN incidents AS i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
+        LEFT JOIN incidents AS m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id
         WHERE (p.state IN ('waiting', 'active') OR p.reported_state <> p.state)
           AND (p.lease_until IS NULL OR p.lease_until <= now())
           AND ((p.reported_state <> p.state AND p.report_at <= now())
                OR (p.state IN ('waiting', 'active')
-                   AND (p.next_at <= now() OR i.resolved_at IS NOT NULL
-                        OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))))
+                   AND (p.next_at <= now() OR t.status <> 'active'
+                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL OR m.acknowledged_at IS NOT NULL
+                                ELSE i.resolved_at IS NOT NULL OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged) END)))
     ), picked AS (
         SELECT d.tenant_id, d.id FROM due AS d
         ORDER BY d.turn, d.created_at, d.id
@@ -127,7 +130,7 @@ CREATE OR REPLACE FUNCTION telegram_take_stale_buttons(n integer) RETURNS TABLE(
         JOIN incidents AS i ON i.tenant_id = m.tenant_id AND i.id = m.incident_id
         LEFT JOIN pages AS p ON p.tenant_id = m.tenant_id AND p.id = m.page_id
         WHERE m.has_button
-          AND (i.resolved_at IS NOT NULL
+          AND ((i.resolved_at IS NOT NULL AND (m.page_id IS NULL OR i.merged_into_id IS NULL))
                OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
                OR p.state IN ('acknowledged', 'failed', 'cancelled')
                OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))

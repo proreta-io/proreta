@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,6 +14,9 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/telegram"
 )
+
+// botTokenRetry is the pause while Telegram refuses the token of the bot.
+const botTokenRetry = time.Minute
 
 // buttonKinds are the messages that ask somebody to act, so they carry an Acknowledge button.
 var buttonKinds = []string{notify.DeliveryOpened, notify.DeliveryReminder, notify.DeliveryAgentOffline, notify.DeliveryIncidentOpened}
@@ -50,6 +54,14 @@ func (r *Deliverer) recordMessage(ctx context.Context, log *slog.Logger, m teleg
 	ctx = context.WithoutCancel(ctx)
 	if err := r.tenantTx(ctx, m.TenantID, func(tx pgx.Tx) error { return telegram.RecordMessage(ctx, tx, m) }); err != nil {
 		log.WarnContext(ctx, "telegram message not recorded; its button stays", "error", err)
+	}
+}
+
+// moveGroup stores the new chat id of a group that became a supergroup.
+func (r *Deliverer) moveGroup(ctx context.Context, log *slog.Logger, dl delivery, from, to string) {
+	ctx = context.WithoutCancel(ctx)
+	if err := r.tenantTx(ctx, dl.TenantID, func(tx pgx.Tx) error { return r.d.Channels.MoveGroup(ctx, tx, dl.TenantID, dl.ChannelID, from, to) }); err != nil {
+		log.WarnContext(ctx, "new chat id of a telegram group not stored", "channel_id", dl.ChannelID, "error", err)
 	}
 }
 

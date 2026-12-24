@@ -61,8 +61,9 @@ export default function AdminTelegram() {
         <div className="flex max-w-[640px] flex-col gap-10">
           <p className="text-muted-foreground">
             One bot for this installation. Organizations link their Telegram groups to it, and
-            people their accounts, to acknowledge incidents from Telegram. It is off until you store
-            a token. A message does not make a sound on a muted phone.
+            people their accounts, to acknowledge incidents and page the person on call from
+            Telegram. It is off until you store a token. A message does not make a sound on a muted
+            phone.
           </p>
           <TokenForm key={bot.data.updatedAt} bot={bot.data} />
           {bot.data.configured && <Connection bot={bot.data} />}

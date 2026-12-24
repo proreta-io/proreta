@@ -98,6 +98,10 @@ func (f *fakeBotAPI) serve(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{"id": n, "is_bot": true, "username": "proreta_" + id + "_bot"}
 	case "getUpdates":
 		offset := int64(params["offset"].(float64))
+		// Telegram ignores an offset far above the last id.
+		if q := f.queue[id]; len(q) > 0 && offset > q[len(q)-1]["update_id"].(int64)+10 {
+			offset = 0
+		}
 		f.queue[id] = slices.DeleteFunc(f.queue[id], func(u map[string]any) bool { return u["update_id"].(int64) < offset })
 		result = append([]map[string]any{}, f.queue[id]...)
 	case "sendMessage":
@@ -915,4 +919,77 @@ func TestIntegrationTelegramQueue(t *testing.T) {
 	if got := w.one(`SELECT count(*)::text FROM notification_channels WHERE type = 'telegram_bot' AND status = 'failed'`); got != "0" {
 		t.Fatal("a 429 failed a channel")
 	}
+}
+
+// After a week without updates Telegram starts again at a random id, which can be lower.
+func TestIntegrationTelegramOffsetGoesBack(t *testing.T) {
+	w := newBotWorld(t, "tgoffset")
+	w.setBot(botToken)
+	pgtest.MustExec(t, w.admin, `UPDATE telegram_bot SET update_offset = 900000000`)
+	for range 2 {
+		if out := w.say(private(71, "/help")); strings.Count(out, "/incidents shows") != 1 {
+			t.Fatalf("answers: %s", out)
+		}
+	}
+	w.tg.take("sendMessage")
+	w.read.Step(context.Background())
+	if again := w.tg.take("sendMessage"); len(again) != 0 {
+		t.Fatalf("the update is handled again: %v", again)
+	}
+}
+
+func TestIntegrationTelegramBotOutages(t *testing.T) {
+	w := newBotWorld(t, "tgoutage")
+	w.setBot(botToken)
+	w.link("owner", 72)
+	ch := w.linkGroup("owner", 72, `{"projectId":"`+w.alpha+`"}`)
+	status := func() string { return w.one(`SELECT status FROM notification_channels WHERE id = $1`, ch) }
+
+	// The token is revoked before the new one is stored: the alert waits, and the group stays linked.
+	w.incident(w.alpha, "")
+	w.tg.failNext("sendMessage", `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
+	w.bots.RunOnce(context.Background())
+	if got := w.one(`SELECT status || ' ' || last_error || ' ' || attempts FROM notification_deliveries WHERE channel_id = $1`, ch); got != "pending bad_token 0" || status() != "active" {
+		t.Fatalf("after a revoked token: %s, channel %s", got, status())
+	}
+	w.setBot(botToken2)
+	pgtest.MustExec(t, w.admin, `UPDATE notification_deliveries SET next_attempt_at = now()`)
+	if sent := w.deliver(); len(sent) != 1 {
+		t.Fatalf("the alert is lost: %v", sent)
+	}
+
+	// A group that became a supergroup: the new id is stored, and the button goes away there.
+	id := w.incident(w.alpha, "")
+	w.tg.failNext("sendMessage", `{"ok":false,"error_code":400,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-100555}}`)
+	w.deliver()
+	if got := w.one(`SELECT telegram_chat_id FROM notification_channels WHERE id = $1`, ch); got != "-100555" {
+		t.Fatalf("chat id: %s", got)
+	}
+	w.tg.take("editMessageReplyMarkup")
+	pgtest.MustExec(t, w.admin, `UPDATE incidents SET acknowledged_at = now() WHERE id = '`+id+`'`)
+	w.bots.RunOnce(context.Background())
+	if edits := w.tg.take("editMessageReplyMarkup"); len(edits) != 1 || edits[0]["chat_id"] != "-100555" {
+		t.Fatalf("button in the new chat: %v", edits)
+	}
+
+	// The bot is removed and set again while a request is open: no second reader starts.
+	second := w.reader()
+	w.tg.polled = func() {
+		w.tg.polled = nil
+		w.call(204, "DELETE", "/api/v1/admin/telegram-bot", "", "owner")
+		if got := w.one(`SELECT (token_sealed IS NULL)::text FROM telegram_bot`); got != "true" {
+			t.Error("the token of a removed bot is kept")
+		}
+		w.setBot(botToken)
+		w.tg.take("getUpdates")
+		second.Step(context.Background())
+		if n := len(w.tg.take("getUpdates")); n != 0 {
+			t.Errorf("%d requests of a second reader", n)
+		}
+	}
+	w.read.Step(context.Background())
+	if out := w.say(private(72, "/help")); !strings.Contains(out, "/incidents shows") {
+		t.Fatalf("the first reader does not go on: %s", out)
+	}
+	w.noSecrets()
 }
