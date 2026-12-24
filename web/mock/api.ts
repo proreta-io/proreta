@@ -302,6 +302,7 @@ const channels: (S["Channel"] & { orgId: string })[] = [
   ],
   ["Opsgenie webhook (EU)", "webhook", "p-pay", ["down", "recovered"], [], 0, "failed"],
   ["Ops Telegram", "telegram", "p-pay", allEvents, [], 30, "active"],
+  ["Ops on call", "telegram_bot", "p-pay", allEvents, [], 15, "active"],
   ["#node-team", "slack_webhook", "p-node", ["down"], ["@here"], 0, "active"],
   ["#internal", "slack_webhook", "p-int", allEvents, [], 60, "active"],
 ].map(([name, type, projectId, events, mention, reminderMinutes, status]) => ({
@@ -314,7 +315,7 @@ const channels: (S["Channel"] & { orgId: string })[] = [
   allowRestricted: false,
   events: events as S["ChannelEvents"],
   mention: mention as string[],
-  ...(type === "telegram" ? { chatId: "-1001234567890" } : {}),
+  ...(String(type).startsWith("telegram") ? { chatId: "-1001234567890" } : {}),
   reminderMinutes: reminderMinutes as number,
   status: status as "active" | "failed",
   createdAt: day(10),
@@ -386,6 +387,32 @@ function pageOf<T>(all: T[], query: URLSearchParams) {
 }
 
 const session = { userId: "u-me", orgId: "o-acme", signedIn: true };
+
+/** The bot of the installation and the account of the signed-in user. */
+const telegram: { botSince: string | null; linkedAt: string | null } = {
+  botSince: day(3),
+  linkedAt: null,
+};
+const telegramBot = (): S["AdminTelegramBot"] => ({
+  configured: telegram.botSince !== null,
+  username: telegram.botSince && "acme_proreta_bot",
+  botId: telegram.botSince && "7001234567",
+  lastReadAt: telegram.botSince && new Date().toISOString(),
+  error: null,
+  updatedAt: telegram.botSince,
+});
+const telegramAccount = (): S["TelegramAccount"] => ({
+  botUsername: telegram.botSince && "acme_proreta_bot",
+  linked: telegram.linkedAt !== null,
+  active: telegram.linkedAt !== null && telegram.botSince !== null,
+  name: telegram.linkedAt && "Jonathan W",
+  linkedAt: telegram.linkedAt,
+});
+const telegramCode = (parameter: string, command: string | null): S["TelegramCode"] => ({
+  url: `https://t.me/acme_proreta_bot?${parameter}=mock-code`,
+  command,
+  expiresAt: new Date(Date.now() + 600_000).toISOString(),
+});
 
 // --- views -----------------------------------------------------------------------------------
 
@@ -753,6 +780,45 @@ const routes: Route[] = [
   ],
   ["GET", "/api/v1/auth/identities", () => ok({ items: [] })],
   ["GET", "/api/v1/auth/api-tokens", () => ok({ items: [] })],
+  ["GET", "/api/v1/telegram/account", () => ok(telegramAccount())],
+  [
+    "DELETE",
+    "/api/v1/telegram/account",
+    () => {
+      telegram.linkedAt = null;
+      return noContent;
+    },
+  ],
+  [
+    "POST",
+    "/api/v1/telegram/account/codes",
+    () => {
+      // Nobody presses Start here: the account links itself after a few seconds.
+      setTimeout(() => (telegram.linkedAt = new Date().toISOString()), 6000);
+      return { status: 201, body: telegramCode("start", null) };
+    },
+  ],
+  [
+    "POST",
+    "/api/v1/telegram/group-codes",
+    ({ body }) => {
+      setTimeout(() => {
+        const linked = channels.find((c) => c.id === body.channelId);
+        if (linked) {
+          linked.updatedAt = new Date().toISOString();
+          return;
+        }
+        channels.push({
+          ...channels.find((c) => c.type === "telegram_bot")!,
+          id: id("c"),
+          name: "New Telegram group",
+          projectId: body.organizationWide ? null : String(body.projectId ?? "p-def"),
+          updatedAt: new Date().toISOString(),
+        });
+      }, 6000);
+      return { status: 201, body: telegramCode("startgroup", "/link@acme_proreta_bot mock-code") };
+    },
+  ],
   ["GET", "/api/v1/organization/auth-domains", () => ok({ items: [] })],
   [
     "GET",
@@ -1412,6 +1478,28 @@ const routes: Route[] = [
         nextCursor: end < all.length ? String(end) : null,
       });
     },
+  ],
+  ["GET", "/api/v1/admin/telegram-bot", () => ok(telegramBot())],
+  [
+    "PUT",
+    "/api/v1/admin/telegram-bot",
+    () => {
+      telegram.botSince = new Date().toISOString();
+      return ok(telegramBot());
+    },
+  ],
+  [
+    "DELETE",
+    "/api/v1/admin/telegram-bot",
+    () => {
+      telegram.botSince = null;
+      return noContent;
+    },
+  ],
+  [
+    "POST",
+    "/api/v1/admin/telegram-bot/test",
+    () => ok({ username: "acme_proreta_bot", messageSent: telegram.linkedAt !== null }),
   ],
   [
     "GET",

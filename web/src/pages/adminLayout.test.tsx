@@ -33,6 +33,7 @@ describe("the Admin Area shell", () => {
       ["Domains", "/admin/domains"],
       ["Plans", "/admin/plans"],
       ["Email", "/admin/email"],
+      ["Telegram bot", "/admin/telegram"],
       ["Registration", "/admin/registration"],
       ["Retention", "/admin/retention"],
       ["Audit log", "/admin/audit-log"],

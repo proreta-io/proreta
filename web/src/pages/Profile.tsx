@@ -11,6 +11,7 @@ import {
 } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
 import ApiTokens from "./ApiTokens";
+import TelegramAccountSection from "./TelegramAccountSection";
 import ChangePasswordForm from "../components/ChangePasswordForm";
 import { useToast } from "../components/Toasts";
 import {
@@ -111,6 +112,7 @@ export default function Profile() {
           <ChangePasswordForm />
         </section>
       )}
+      <TelegramAccountSection />
       <section aria-labelledby="api-tokens-heading" className="flex flex-col gap-3">
         <h2 id="api-tokens-heading" className="text-lead font-semibold">
           API tokens

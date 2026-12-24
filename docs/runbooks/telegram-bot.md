@@ -42,7 +42,7 @@ The code in the link works once, for 10 minutes. Do not give it to another perso
 ## Link a group
 You need the permission `channel.manage` ([Roles and permissions](../roles.md)) and a linked account.
 
-1. Open **Settings → Notification channels → Add channel** and choose **Telegram group**. Choose a project, or the whole organization.
+1. Open **Settings → Notification channels** and press **Link a Telegram group**. Choose a project, or the whole organization, and press **Make a code**.
 2. Open the link and choose the group. If the bot is already in the group, send the shown `/link` command in the group instead.
 
 The group is now a channel. Choose its events and reminders as for the other channels. Only you can use your code. If you write in the group as an anonymous administrator, the bot cannot see who you are and refuses the code.
@@ -68,7 +68,7 @@ Messages to linked groups use the queue, the retries and the results of the [Tel
 - One group gets at most one message each 3 seconds.
 - A `429` answer delays only the message that got it.
 
-When the bot is removed from a group, the channel becomes `failed`. Add the bot again and link the channel again on its page.
+When the bot is removed from a group, the channel becomes `failed`. Add the bot again, edit the channel and press **Link again or to another group**.
 
 ## How the bot reads
 One `api` process reads at a time. The others wait and take over within about 90 seconds if it stops without a warning. After a restart Proreta reads the messages again that it did not finish, so no press is lost. Telegram keeps unread messages for 24 hours.
@@ -99,4 +99,4 @@ Link groups after the rollout is complete. An `api` or `jobs` process of the pre
 | "Your Telegram account is not linked" | Link it in your profile. After another bot was set, link it again |
 | "This code is wrong, used or expired" | Make a new code. A group code works only for the person who made it |
 | A button does not disappear | Telegram did not accept the change. The button does nothing harmful: a press says that the incident is already acknowledged |
-| The channel of a group is `failed` | The bot was removed from the group or replaced. Link the channel again |
+| The channel of a group is `failed` | The bot was removed from the group or replaced. Edit the channel and link it again |

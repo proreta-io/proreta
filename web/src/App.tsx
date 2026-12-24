@@ -32,6 +32,7 @@ import OnCallSchedules from "./pages/oncall/OnCallSchedules";
 import AdminAuditLog from "./pages/admin/AdminAuditLog";
 import AdminDomains from "./pages/admin/AdminDomains";
 import AdminEmail from "./pages/admin/AdminEmail";
+import AdminTelegram from "./pages/admin/AdminTelegram";
 import AdminRegistration from "./pages/admin/AdminRegistration";
 import AdminPlanForm from "./pages/admin/AdminPlanForm";
 import AdminPlans from "./pages/admin/AdminPlans";
@@ -112,6 +113,7 @@ export default function App() {
             <Route path="plans/new" element={<AdminPlanForm />} />
             <Route path="plans/:key" element={<AdminPlanForm />} />
             <Route path="email" element={<AdminEmail />} />
+            <Route path="telegram" element={<AdminTelegram />} />
             <Route path="registration" element={<AdminRegistration />} />
             <Route path="retention" element={<AdminRetention />} />
             <Route path="audit-log" element={<AdminAuditLog />} />

@@ -40,6 +40,9 @@ export type AdminEmailFeaturesUpdate = Schemas["AdminEmailFeaturesUpdate"];
 export type AdminEmailTestResult = Schemas["AdminEmailTestResult"];
 export type AdminRegistrationSettings = Schemas["AdminRegistrationSettings"];
 export type AdminRetentionSettings = Schemas["AdminRetentionSettings"];
+export type AdminTelegramBot = Schemas["AdminTelegramBot"];
+export type TelegramAccount = Schemas["TelegramAccount"];
+export type TelegramCode = Schemas["TelegramCode"];
 export type AdminPlan = Schemas["AdminPlan"];
 /** One number per resource: a plan's limits, or the use of them. */
 export type ResourceCounts = Schemas["ResourceCounts"];
@@ -116,10 +119,12 @@ export const queryKeys = {
   publicConfig: ["public-config"] as const,
   authProviders: ["auth-providers"] as const,
   identities: ["identities"] as const,
+  telegramAccount: ["telegram", "account"] as const,
   apiTokens: ["api-tokens"] as const,
   authDomains: ["auth-domains"] as const,
   adminStats: ["admin", "stats"] as const,
   adminEmail: ["admin", "email"] as const,
+  adminTelegramBot: ["admin", "telegram-bot"] as const,
   adminRegistration: ["admin", "registration"] as const,
   adminRetention: ["admin", "retention"] as const,
   adminPlans: ["admin", "plans"] as const,
@@ -352,6 +357,15 @@ export const previewChannelTemplate = (body: ChannelTemplatePreviewRequest) =>
 export const testChannel = (channelId: string) =>
   unwrap(client.POST("/api/v1/channels/{channelId}/test", channelPath(channelId)));
 
+/** The Telegram account the user linked to the bot of the installation. */
+export const getTelegramAccount = () => unwrap(client.GET("/api/v1/telegram/account"));
+export const unlinkTelegramAccount = () => unwrap(client.DELETE("/api/v1/telegram/account"));
+export const createTelegramAccountCode = () =>
+  unwrap(client.POST("/api/v1/telegram/account/codes"));
+/** A one-time code that links a Telegram group as a channel, or links an existing channel again. */
+export const createTelegramGroupCode = (body: Schemas["TelegramGroupCodeCreate"]) =>
+  unwrap(client.POST("/api/v1/telegram/group-codes", { body }));
+
 export const getUsage = () => unwrap(client.GET("/api/v1/usage"));
 
 export const getPermissions = () => unwrap(client.GET("/api/v1/permissions"));
@@ -557,6 +571,12 @@ export const deleteAdminEmailSettings = () => unwrap(client.DELETE("/api/v1/admi
 
 export const updateAdminEmailFeatures = (body: AdminEmailFeaturesUpdate) =>
   unwrap(client.PUT("/api/v1/admin/email/features", { body }));
+
+export const getAdminTelegramBot = () => unwrap(client.GET("/api/v1/admin/telegram-bot"));
+export const setAdminTelegramBot = (token: string) =>
+  unwrap(client.PUT("/api/v1/admin/telegram-bot", { body: { token } }));
+export const deleteAdminTelegramBot = () => unwrap(client.DELETE("/api/v1/admin/telegram-bot"));
+export const testAdminTelegramBot = () => unwrap(client.POST("/api/v1/admin/telegram-bot/test"));
 
 export const getAdminRegistration = () => unwrap(client.GET("/api/v1/admin/registration"));
 

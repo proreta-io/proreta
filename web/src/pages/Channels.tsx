@@ -10,9 +10,10 @@ export default function Channels() {
         </h1>
         <p className="max-w-[560px] text-muted-foreground">
           Slack channels Proreta posts to through Incoming Webhooks, Telegram chats a bot writes to,
-          and webhooks that receive a message of your own template. Each channel chooses its events
-          and an optional reminder until an incident is acknowledged or resolved; a Slack channel
-          also an optional mention for down alerts.
+          groups linked to the Telegram bot of this Proreta, and webhooks that receive a message of
+          your own template. Each channel chooses its events and an optional reminder until an
+          incident is acknowledged or resolved; a Slack channel also an optional mention for down
+          alerts.
         </p>
       </div>
       <NotificationChannels />

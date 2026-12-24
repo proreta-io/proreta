@@ -5,6 +5,7 @@ import { ApiError, errorMessage } from "../api/client";
 import {
   createChannel,
   deleteChannel,
+  getTelegramAccount,
   listChannels,
   queryKeys,
   testChannel,
@@ -40,15 +41,15 @@ import {
   WriteOnlyValue,
   Loading,
   Segmented,
-  Select,
 } from "../components/ui";
+import ChannelProjectField, { useChannelProjects } from "./ChannelProjectField";
+import TelegramGroupPanel from "./TelegramGroupPanel";
 import WebhookFields from "./WebhookFields";
 import {
   CHANNEL_NAME_MAX,
   channelEvents,
   channelTypeLabel,
   emptyChannelForm,
-  ORGANIZATION_WIDE,
   eventsLabel,
   REMINDER_MAX,
   reminderLabel,
@@ -220,8 +221,13 @@ function PlanUsage() {
   );
 }
 
-/** Which form is open: none, a new channel, or the edit form of one channel. */
-type Editing = { mode: "none" } | { mode: "create" } | { mode: "edit"; channel: Channel };
+/** Which form is open below the list. */
+type Editing =
+  | { mode: "none" }
+  | { mode: "create" }
+  | { mode: "edit"; channel: Channel }
+  /** Linking a Telegram group: a new channel, or another group for an existing one. */
+  | { mode: "group"; channel?: Channel };
 
 type TestResult = { channel: Channel } & (
   { ok: true; at: number } | { ok: false; message: string }
@@ -234,6 +240,11 @@ export function NotificationChannels() {
   const toast = useToast();
   const usage = useUsage();
   const channels = useQuery({ queryKey: queryKeys.channels, queryFn: () => listChannels() });
+  const telegram = useQuery({
+    queryKey: queryKeys.telegramAccount,
+    queryFn: getTelegramAccount,
+    enabled: canManage,
+  });
   const projects = useProjectScope().projects.data?.items;
   const multiProject = (projects?.length ?? 0) > 1;
   const [editing, setEditing] = useState<Editing>({ mode: "none" });
@@ -400,7 +411,7 @@ export function NotificationChannels() {
           A failed channel was refused by the service behind it: its webhook or bot token was
           probably removed there, or the Telegram bot cannot write to the chat. Nothing is sent to
           it until you edit it: store a new webhook URL or bot token, or, once the bot can write to
-          the chat, save the Telegram channel again.
+          the chat, save the Telegram channel again. Link a failed Telegram group again.
         </p>
       )}
 
@@ -419,13 +430,24 @@ export function NotificationChannels() {
         <p className="text-caption text-muted-foreground">{ROLE_HINTS.manageChannels}</p>
       ) : editing.mode === "none" ? (
         <div className="flex flex-col items-start gap-2">
-          <Button
-            variant={items.length === 0 ? "primary" : "secondary"}
-            disabled={full}
-            onClick={() => setEditing({ mode: "create" })}
-          >
-            Add channel
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant={items.length === 0 ? "primary" : "secondary"}
+              disabled={full}
+              onClick={() => setEditing({ mode: "create" })}
+            >
+              Add channel
+            </Button>
+            {telegram.data?.botUsername && (
+              <Button
+                variant="secondary"
+                disabled={full}
+                onClick={() => setEditing({ mode: "group" })}
+              >
+                Link a Telegram group
+              </Button>
+            )}
+          </div>
           {limit !== undefined && (
             <span className="text-caption text-muted-foreground">
               {full
@@ -433,6 +455,16 @@ export function NotificationChannels() {
                 : `${countOf(usage.data?.usage.channels ?? items.length, "channel", "channels")} of ${limit} on your plan.`}
             </span>
           )}
+        </div>
+      ) : editing.mode === "group" ? (
+        <div className="max-w-[560px]">
+          <TelegramGroupPanel
+            channel={editing.channel}
+            onClose={() => {
+              setEditing({ mode: "none" });
+              refresh();
+            }}
+          />
         </div>
       ) : (
         <div className="max-w-[560px]">
@@ -444,6 +476,7 @@ export function NotificationChannels() {
               refresh();
             }}
             onCancel={() => setEditing({ mode: "none" })}
+            onLinkGroup={(channel) => setEditing({ mode: "group", channel })}
           />
         </div>
       )}
@@ -471,6 +504,7 @@ const testHint: Record<Channel["type"], string> = {
   slack_webhook: "Look for it in your Slack channel.",
   webhook: "Check what your endpoint received.",
   telegram: "Look for it in your Telegram chat.",
+  telegram_bot: "Look for it in the Telegram group.",
 };
 
 /** The write-only field of each channel type: the webhook URL, or the bot token of Telegram. */
@@ -514,6 +548,7 @@ const nameFields: Record<Channel["type"], { hint: string; placeholder: string }>
     placeholder: "Incident tool",
   },
   telegram: { hint: "Usually the Telegram chat, such as Ops alerts.", placeholder: "Ops alerts" },
+  telegram_bot: { hint: "Usually the Telegram group.", placeholder: "Ops alerts" },
 };
 
 /** Creates a channel, or edits one (the stored secret is kept unless a new one is typed). */
@@ -521,29 +556,17 @@ function ChannelForm({
   channel,
   onDone,
   onCancel,
+  onLinkGroup,
 }: {
   channel?: Channel;
   onDone: () => void;
   onCancel: () => void;
+  onLinkGroup: (channel: Channel) => void;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const creating = channel === undefined;
-  const scope = useProjectScope();
-  const can = usePermissions();
-  const projects = scope.projects.data?.items;
-  // A new channel starts in the project of ?project=<id> (the monitor form's link), the one the
-  // shell is filtered to, or the Default project.
-  // Only projects the select offers (those the user manages channels of).
-  const asked = new URLSearchParams(useLocation().search).get("project");
-  const manageable = projects?.filter((p) => canManageChannelOf(can, p.id)) ?? [];
-  const defaultProject =
-    [asked, scope.projectId].find((id) => manageable.some((p) => p.id === id)) ??
-    manageable.find((p) => p.isDefault)?.id ??
-    manageable[0]?.id ??
-    // The select (shown with projects) then offers only Organization-wide; without it, "" is the
-    // Default project.
-    (projects?.length && canManageChannelOf(can, null) ? ORGANIZATION_WIDE : "");
+  const { defaultProject } = useChannelProjects();
   const [values, setValues] = useState<ChannelFormValues>(
     channel ? valuesFromChannel(channel) : emptyChannelForm,
   );
@@ -604,7 +627,7 @@ function ChannelForm({
     });
   }
 
-  const secret = secretFields[values.type];
+  const secret = values.type === "telegram_bot" ? undefined : secretFields[values.type];
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -655,7 +678,20 @@ function ChannelForm({
           )}
         </Field>
 
-        {replacing ? (
+        {!secret ? (
+          channel && (
+            <div className="flex flex-col items-start gap-1.5">
+              <p className="text-caption text-muted-foreground">
+                Linked to the Telegram group <span className="font-mono">{channel.chatId}</span>.
+                Everybody in the group reads the messages. Restricted and security incidents are
+                never sent there.
+              </p>
+              <Button variant="secondary" size="small" onClick={() => onLinkGroup(channel)}>
+                Link again or to another group
+              </Button>
+            </div>
+          )
+        ) : replacing ? (
           <Field
             label={creating ? secret.label : secret.newLabel}
             hint={creating ? secret.hint : secret.newHint}
@@ -743,41 +779,21 @@ function ChannelForm({
           </span>
         </fieldset>
 
-        <Checkbox
-          name="allowRestricted"
-          label="Also send restricted security incidents"
-          description="Off: this channel never hears of a restricted incident, not even its title. On: it gets their events like any other incident's, so choose a channel only the right people read."
-          checked={values.allowRestricted}
-          onChange={(e) => update("allowRestricted", e.target.checked)}
-        />
-
-        {projects && projects.length > 0 && (
-          <Field
-            label="Project"
-            hint="Monitors of this project can select the channel, and it gets their alerts when a monitor selects no channel. An organization-wide channel can be selected by every project's monitors. Moving it removes it from monitors of other projects."
-            error={errors.project}
-          >
-            {(c) => (
-              <Select
-                {...c}
-                name="project"
-                value={values.project || defaultProject}
-                onChange={(e) => update("project", e.target.value)}
-              >
-                {projects
-                  .filter((p) => canManageChannelOf(can, p.id))
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                {canManageChannelOf(can, null) && (
-                  <option value={ORGANIZATION_WIDE}>Organization-wide</option>
-                )}
-              </Select>
-            )}
-          </Field>
+        {values.type !== "telegram_bot" && (
+          <Checkbox
+            name="allowRestricted"
+            label="Also send restricted security incidents"
+            description="Off: this channel never hears of a restricted incident, not even its title. On: it gets their events like any other incident's, so choose a channel only the right people read."
+            checked={values.allowRestricted}
+            onChange={(e) => update("allowRestricted", e.target.checked)}
+          />
         )}
+
+        <ChannelProjectField
+          value={values.project || defaultProject}
+          error={errors.project}
+          onChange={(project) => update("project", project)}
+        />
 
         {values.type === "slack_webhook" && (
           <Field

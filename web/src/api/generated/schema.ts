@@ -3200,6 +3200,139 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/telegram-bot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The Telegram bot of the installation
+     * @description The bot that organizations link their groups and people their accounts to, and the state of its
+     *     connection. Without a bot Proreta makes no request to Telegram for it. The token is
+     *     write-only: it is never returned. Platform admins only.
+     */
+    get: operations["adminGetTelegramBot"];
+    /**
+     * Set the Telegram bot
+     * @description Asks Telegram which bot the token belongs to and stores the token encrypted. A new token of
+     *     the same bot keeps every link. Another bot makes the linked groups fail and the linked accounts
+     *     inactive until they are linked again; they work again when the earlier bot comes back.
+     *     422 on `token` when it is not a bot token or Telegram does not know it, 502 when Telegram cannot
+     *     be reached. Audited as `admin.telegram_bot.updated`. Platform admins only.
+     */
+    put: operations["adminSetTelegramBot"];
+    post?: never;
+    /**
+     * Remove the Telegram bot
+     * @description Erases the token. The linked groups fail and the linked accounts are inactive until the same bot is
+     *     set again. Audited as `admin.telegram_bot.removed`. Platform admins only.
+     */
+    delete: operations["adminDeleteTelegramBot"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/telegram-bot/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test the Telegram bot
+     * @description Asks Telegram for the bot and, when the admin has linked a Telegram account, sends a test message
+     *     to it. 409 `urn:proreta:problem:telegram-bot-missing` when no bot is set, 502 when Telegram
+     *     refuses or cannot be reached. Limited like the test email (429 with Retry-After). Platform
+     *     admins only.
+     */
+    post: operations["adminTestTelegramBot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/telegram/account": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The Telegram account of the current user
+     * @description Whether the installation has a Telegram bot and which Telegram account the user has linked with it. The link
+     *     belongs to the user, not to the organization. Any role.
+     */
+    get: operations["getTelegramAccount"];
+    put?: never;
+    post?: never;
+    /**
+     * Unlink the Telegram account
+     * @description Removes the link and an open code; no error when there is none. Audited as
+     *     `account.telegram_unlinked`. Any role.
+     */
+    delete: operations["unlinkTelegramAccount"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/telegram/account/codes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a code that links a Telegram account
+     * @description Returns a link that opens a private chat with the bot. The Telegram account that starts the
+     *     bot with it is linked to the user. The code works once, for 10 minutes, and replaces an
+     *     earlier one. 409 `urn:proreta:problem:telegram-bot-missing` when no bot is set. An API token
+     *     cannot make a code. Any role.
+     */
+    post: operations["createTelegramAccountCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/telegram/group-codes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a code that links a Telegram group
+     * @description Returns a link that adds the bot to a group, and a command to send in a group the bot is in
+     *     already. The group becomes a channel of type `telegram_bot`: of `projectId`, of the whole
+     *     organization (`organizationWide`), or of the Default project; with `channelId` an existing
+     *     channel of that type moves to the group. Only the person who made the code can use it, with a linked
+     *     Telegram account, once, for 10 minutes. 409 `urn:proreta:problem:telegram-bot-missing` when no bot is
+     *     set. An API token cannot make a code. Needs `channel.manage` in the project (through the
+     *     organization role for an organization-wide channel).
+     */
+    post: operations["createTelegramGroupCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/incidents": {
     parameters: {
       query?: never;
@@ -5127,10 +5260,10 @@ export interface components {
       items: components["schemas"]["Incident"][];
     };
     /**
-     * @description `slack_webhook`: a Slack Incoming Webhook; `webhook`: any https endpoint, which receives the channel's message template as a POST; `telegram`: a Telegram chat that a bot writes to
+     * @description `slack_webhook`: a Slack Incoming Webhook; `webhook`: any https endpoint, which receives the channel's message template as a POST; `telegram`: a Telegram chat that a bot of your own writes to; `telegram_bot`: a Telegram group linked to the bot of the installation (`createTelegramGroupCode`, never `createChannel`)
      * @enum {string}
      */
-    ChannelType: "slack_webhook" | "webhook" | "telegram";
+    ChannelType: "slack_webhook" | "webhook" | "telegram" | "telegram_bot";
     /**
      * @description `down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again; `incident_opened`, `incident_updated` (a public update or a status change) and `incident_resolved`: a manual or security incident of the channel's project (organization-wide channels do not get them)
      * @enum {string}
@@ -5229,7 +5362,7 @@ export interface components {
       /** @description The message template of a `webhook` channel (not a secret); absent for the other types and when `configHidden` is true */
       bodyTemplate?: string;
       /**
-       * @description The chat of a `telegram` channel (not a secret); absent for the other types and when `configHidden` is true
+       * @description The chat of a `telegram` or `telegram_bot` channel (not a secret); absent for the other types and when `configHidden` is true
        * @example -1001234567890
        */
       chatId?: string;
@@ -5914,6 +6047,61 @@ export interface components {
      * @enum {string}
      */
     AdminEmailTls: "starttls" | "tls" | "none";
+    AdminTelegramBot: {
+      /** @description Whether a bot is set */
+      configured: boolean;
+      /** @description The bot's username without `@` */
+      username: string | null;
+      /** @description The numeric id of the bot */
+      botId: string | null;
+      /**
+       * Format: date-time
+       * @description When Proreta last read the messages of the bot
+       */
+      lastReadAt: string | null;
+      /** @description Why the last read failed, null when it did not: `conflict` (another program reads this bot, or it has a webhook), `bad_token` (the token was revoked), `rate_limited`, or a connection failure such as `connect`, `dns`, `tls`, `timeout`, `blocked_address`, `http_status`, `other` */
+      error: string | null;
+      /** Format: date-time */
+      updatedAt: string | null;
+    };
+    AdminTelegramBotUpdate: {
+      /** @description The bot token from @BotFather. It is never returned. */
+      token: string;
+    };
+    AdminTelegramBotTest: {
+      username: string;
+      /** @description Whether a test message went to the linked Telegram account of the admin; false when none is linked */
+      messageSent: boolean;
+    };
+    TelegramAccount: {
+      /** @description The bot of the installation, null while none is set */
+      botUsername: string | null;
+      linked: boolean;
+      /** @description False when the account was linked with an earlier bot; link it again */
+      active: boolean;
+      /** @description The name of the Telegram account when it was linked */
+      name: string | null;
+      /** Format: date-time */
+      linkedAt: string | null;
+    };
+    TelegramCode: {
+      /** @description Opens Telegram and sends the code to the bot */
+      url: string;
+      /** @description What to send in a group instead; null for an account */
+      command: string | null;
+      /** Format: date-time */
+      expiresAt: string;
+    };
+    TelegramGroupCodeCreate: {
+      /** Format: uuid */
+      projectId?: string;
+      organizationWide?: boolean;
+      /**
+       * Format: uuid
+       * @description Link this channel again instead of making one; not with the other two
+       */
+      channelId?: string;
+    };
     AdminEmailTestResult: {
       /** @enum {string} */
       state: "pending" | "succeeded" | "failed";
@@ -7441,6 +7629,7 @@ export interface components {
      *     | `urn:proreta:problem:email-taken` | 409 | The email is already registered |
      *     | `urn:proreta:problem:invitation-email-mismatch` | 409 | The invitation is bound to another email address than the one used |
      *     | `urn:proreta:problem:email-settings-conflict` | 409 | The email settings do not allow this now: no server configured, no successful test of the current settings, or a test already pending |
+     *     | `urn:proreta:problem:telegram-bot-missing` | 409 | The platform admin has not set a Telegram bot |
      *     | `urn:proreta:problem:plan-limit-reached` | 409 | The plan allows no more of a resource; carries `limit` and `max` |
      *     | `urn:proreta:problem:system-plan` | 409 | The seeded plan (Internal) cannot be deleted |
      *     | `urn:proreta:problem:plan-in-use` | 409 | An organization, a deleted one too, is still on the plan |
@@ -12499,6 +12688,220 @@ export interface operations {
       409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminGetTelegramBot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The bot, or `configured` false */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminTelegramBot"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminSetTelegramBot: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminTelegramBotUpdate"];
+      };
+    };
+    responses: {
+      /** @description The bot after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminTelegramBot"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminDeleteTelegramBot: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The bot is removed, or there was none */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminTestTelegramBot: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Telegram accepted the token */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminTelegramBotTest"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+      429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getTelegramAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The link of the user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelegramAccount"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      default: components["responses"]["Error"];
+    };
+  };
+  unlinkTelegramAccount: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Telegram account is linked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createTelegramAccountCode: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The code */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelegramCode"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createTelegramGroupCode: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TelegramGroupCodeCreate"];
+      };
+    };
+    responses: {
+      /** @description The code */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelegramCode"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

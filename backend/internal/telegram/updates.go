@@ -78,7 +78,7 @@ const (
 	textTooMany  = "Too many wrong codes. Try again in 15 minutes."
 	textFeature  = "The plan of this organization does not include incident management."
 	textPrivate  = "Send this command to me in a private chat."
-	textHelp     = "/incidents shows the open incidents.\n\nTo link a group, make a code in Proreta: Alerts, Link a Telegram group."
+	textHelp     = "/incidents shows the open incidents.\n\nTo link a group, make a code in Proreta: Notification channels, Link a Telegram group."
 )
 
 // handle does what one update asks for. An error means nothing is known to be done, and the
