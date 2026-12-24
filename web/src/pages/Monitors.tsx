@@ -12,6 +12,7 @@ import {
   type MonitorListItem,
   type Usage,
 } from "../api/endpoints";
+import OnCallNow from "../components/OnCallNow";
 import {
   Badge,
   Button,
@@ -187,6 +188,8 @@ export default function Monitors() {
           </div>
         )}
       </div>
+
+      <OnCallNow projectId={projectId} projects={projects.data?.items ?? []} now={now} />
 
       {monitors.isPending ? (
         <LoadingTable />

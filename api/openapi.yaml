@@ -39,7 +39,8 @@ info:
       other lists may gain cursor pagination as optional parameters and response fields, without
       breaking existing clients.
     - Operations marked `x-experimental: true` (the platform admin API, the status page domain
-      operations, the Specula slot losses, the monitor gaps and incident management) may change in any release.
+      operations, the Specula slot losses, the monitor gaps, the on-call schedules and incident
+      management) may change in any release.
 
     Roles: the same four roles exist at two levels. A role on the organization applies to every
     project of it; a direct role on a project applies to that project only; the effective role in
@@ -95,6 +96,13 @@ tags:
       of its projects or with chosen ones; a monitor can run at one of them (see `location` of a
       monitor). Owners and maintainers register, share and revoke them; every role that sees a
       project reads the ones it may use. The token is shown once, when the Specula is created.
+  - name: on-call
+    description: |
+      On-call schedules: who gets the call. A schedule belongs to the organization and a project
+      selects at most one. It has shifts, each with its own days, times, list of people and turn
+      length; an override wins over the shifts. The person on call is calculated for the moment of
+      the request. Organization owners and maintainers manage the schedules. Every operation of
+      this tag is experimental (`x-experimental: true`).
   - name: monitors
     description: HTTPS and heartbeat (watchdog) monitors, their status, statistics, checks and incidents
   - name: heartbeat
@@ -2281,6 +2289,307 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/on-call/schedules:
+    get:
+      operationId: listOnCallSchedules
+      x-experimental: true
+      summary: List the on-call schedules
+      description: |
+        Every schedule of the organization by name, with its settings and who is on call now. Every
+        organization role reads them. A person without an organization role gets 403, and reads
+        `getProjectOnCall` instead.
+      tags: [on-call]
+      responses:
+        "200":
+          description: The schedules
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnCallScheduleList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createOnCallSchedule
+      x-experimental: true
+      summary: Create an on-call schedule
+      description: |
+        Organization owners and maintainers. The settings are in force at once; the first day of a
+        shift says when that shift starts. `gaps` of the answer shows the times without a shift.
+        Business-rule failures (shifts that overlap, an unknown time zone, a person who is not an
+        active member of the organization, a name in use) are 422 with `fieldErrors`. An organization
+        can have 50 schedules. Audited as `on_call.schedule_created`.
+      tags: [on-call]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnCallScheduleCreate"
+      responses:
+        "201":
+          description: The created schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnCallSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/on-call/schedules/{scheduleId}:
+    parameters:
+      - $ref: "#/components/parameters/OnCallScheduleId"
+    get:
+      operationId: getOnCallSchedule
+      x-experimental: true
+      summary: One on-call schedule
+      description: |
+        Every organization role.
+      tags: [on-call]
+      responses:
+        "200":
+          description: The schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnCallSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateOnCallSchedule
+      x-experimental: true
+      summary: Rename a schedule or change its settings
+      description: |
+        Changes the given fields. `rotation` never edits the settings in force: it plans new settings
+        that start at `startsAt`, exactly then, also in the middle of a shift. Without `startsAt` they
+        start when the running shift ends (at once when no shift runs), so the person on call does not
+        change before that. A schedule has one planned change (`planned`); a new one replaces it. To
+        cancel a planned change, send the current settings again. Every person in `rotation` must be an
+        active member of the organization. Audited as `on_call.schedule_updated`.
+      tags: [on-call]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnCallScheduleUpdate"
+      responses:
+        "200":
+          description: The updated schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnCallSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteOnCallSchedule
+      x-experimental: true
+      summary: Delete an on-call schedule
+      description: |
+        Deletes the schedule and its overrides. A schedule that a project selects is not deleted: 409
+        `urn:proreta:problem:on-call-schedule-in-use`. Audited as `on_call.schedule_deleted`.
+      tags: [on-call]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/on-call/schedules/{scheduleId}/overrides:
+    parameters:
+      - $ref: "#/components/parameters/OnCallScheduleId"
+    post:
+      operationId: createOnCallOverride
+      x-experimental: true
+      summary: Put one person on call for a time
+      description: |
+        From `startsAt` (included) to `endsAt` (excluded) the person is on call whatever the shifts
+        say, for example for a vacation or a swap. It may cover a part of a shift, several shifts or a
+        time without a shift. Overrides of one schedule cannot overlap, and end within a year; a
+        schedule can have 100 that have not ended. Audited as `on_call.override_created`.
+      tags: [on-call]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnCallOverrideCreate"
+      responses:
+        "201":
+          description: The schedule with the override
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnCallSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/on-call/schedules/{scheduleId}/overrides/{overrideId}:
+    parameters:
+      - $ref: "#/components/parameters/OnCallScheduleId"
+      - $ref: "#/components/parameters/OnCallOverrideId"
+    delete:
+      operationId: deleteOnCallOverride
+      x-experimental: true
+      summary: Delete an override
+      description: |
+        The shifts decide again at once. Audited as `on_call.override_deleted`.
+      tags: [on-call]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/on-call:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProjectOnCall
+      x-experimental: true
+      summary: Who is on call for a project now
+      description: |
+        Every role in the project. The answer names the person on call now, also when the reader has
+        only a project role and does not see the other people of the organization. `schedule` is null
+        when the project selects no schedule, and `now` is then null too.
+      tags: [on-call]
+      responses:
+        "200":
+          description: The schedule of the project and who is on call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectOnCall"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setProjectOnCall
+      x-experimental: true
+      summary: Select the on-call schedule of a project
+      description: |
+        Owners and maintainers of the project who also have a role in the organization, because the
+        choice is between the schedules of the organization. `scheduleId` null selects none. Audited as
+        `project.on_call_schedule_changed`.
+      tags: [on-call]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectOnCallPut"
+      responses:
+        "200":
+          description: The schedule of the project and who is on call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectOnCall"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/members:
@@ -7915,6 +8224,22 @@ components:
       schema:
         type: string
         format: uuid
+    OnCallScheduleId:
+      name: scheduleId
+      in: path
+      required: true
+      description: On-call schedule id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
+    OnCallOverrideId:
+      name: overrideId
+      in: path
+      required: true
+      description: Override id; a value that is not a UUID is answered with 400
+      schema:
+        type: string
+        format: uuid
     ChannelId:
       name: channelId
       in: path
@@ -9739,6 +10064,308 @@ components:
         speculaId:
           type: string
           format: uuid
+    OnCallShift:
+      type: object
+      additionalProperties: false
+      description: |
+        A shift in the local time of the schedule. An `end` that is not after `start` is on the next
+        day, and equal times are a shift of 24 hours. A shift that passes midnight belongs to the day
+        on which it starts. A local time that the clock skips means the moment of the clock change,
+        and one that occurs twice means the first.
+      required: [name, start, end, days, userIds, turnDays, firstDay]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: Night
+        start:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: "21:00"
+        end:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: "09:00"
+        days:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          description: The days of the week on which the shift starts, 1 (Monday) to 7 (Sunday)
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        userIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: The people in the order of their turns; the first one starts on `firstDay`. A person may be in the list more than once
+          items:
+            type: string
+            format: uuid
+        turnDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          description: How many calendar days one person keeps the shift, 7 for a week. Days on which the shift does not start count too
+        firstDay:
+          type: string
+          format: date
+          description: The date from which the shift exists
+    OnCallRotationInput:
+      type: object
+      additionalProperties: false
+      description: The settings of a schedule. Shifts must not overlap
+      required: [timeZone, shifts]
+      properties:
+        timeZone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: IANA time zone
+          example: Europe/Kyiv
+        shifts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/OnCallShift"
+    OnCallRotationChange:
+      type: object
+      additionalProperties: false
+      description: New settings of a schedule and when they start
+      required: [timeZone, shifts]
+      properties:
+        timeZone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: IANA time zone
+          example: Europe/Kyiv
+        shifts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/OnCallShift"
+        startsAt:
+          type: string
+          format: date-time
+          description: When the new settings start, not in the past and within a year. Default is the end of the running shift
+    OnCallInterval:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+          description: Excluded
+    OnCallRotation:
+      type: object
+      additionalProperties: false
+      required: [timeZone, shifts, startsAt, gaps]
+      properties:
+        timeZone:
+          type: string
+          description: IANA time zone
+        shifts:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnCallShift"
+        startsAt:
+          type: string
+          format: date-time
+          description: When these settings took or take effect
+        gaps:
+          type: array
+          description: |
+            The times without a shift in 14 days: from now for the current settings (up to the start of
+            the planned ones), from their start for planned ones. Overrides are not counted.
+          items:
+            $ref: "#/components/schemas/OnCallInterval"
+    OnCallPerson:
+      type: object
+      additionalProperties: false
+      required: [userId, displayName, available]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          description: Empty when the person has not set one or the account was deleted
+        available:
+          type: boolean
+          description: |
+            False when the person left the organization or the account is not active. The person keeps
+            the place in the shifts, so the turns of the others do not move; replace the person or
+            add an override.
+    OnCallOverride:
+      type: object
+      additionalProperties: false
+      required: [id, userId, startsAt, endsAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+          description: Excluded
+    OnCallOverrideCreate:
+      type: object
+      additionalProperties: false
+      required: [userId, startsAt, endsAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: An active member of the organization
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+    OnCallNow:
+      type: object
+      additionalProperties: false
+      description: Who is on call at the moment of the request
+      required: [person, shift, override, until]
+      properties:
+        person:
+          nullable: true
+          description: Null when nobody is on call
+          allOf:
+            - $ref: "#/components/schemas/OnCallPerson"
+        shift:
+          type: string
+          nullable: true
+          description: The name of the running shift; null when nobody is on call or an override decides
+        override:
+          type: boolean
+          description: Whether an override decides
+        until:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When the person on call changes, or when the next person starts if nobody is on call. Null
+            when that does not happen within 366 days.
+    OnCallSchedule:
+      type: object
+      additionalProperties: false
+      required: [id, name, current, planned, overrides, projectIds, people, now]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        current:
+          $ref: "#/components/schemas/OnCallRotation"
+        planned:
+          nullable: true
+          description: The change of the settings that has not started yet
+          allOf:
+            - $ref: "#/components/schemas/OnCallRotation"
+        overrides:
+          type: array
+          description: The overrides that have not ended, in the order of their start
+          items:
+            $ref: "#/components/schemas/OnCallOverride"
+        projectIds:
+          type: array
+          description: The projects that select the schedule
+          items:
+            type: string
+            format: uuid
+        people:
+          type: array
+          description: Everybody the shifts and the overrides name
+          items:
+            $ref: "#/components/schemas/OnCallPerson"
+        now:
+          $ref: "#/components/schemas/OnCallNow"
+    OnCallScheduleList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnCallSchedule"
+    OnCallScheduleCreate:
+      type: object
+      additionalProperties: false
+      required: [name, rotation]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Unique in the organization, ignoring case
+          example: Backend
+        rotation:
+          $ref: "#/components/schemas/OnCallRotationInput"
+    OnCallScheduleUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        rotation:
+          $ref: "#/components/schemas/OnCallRotationChange"
+    ProjectOnCall:
+      type: object
+      additionalProperties: false
+      required: [schedule, now]
+      properties:
+        schedule:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/OnCallScheduleRef"
+        now:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/OnCallNow"
+    OnCallScheduleRef:
+      type: object
+      additionalProperties: false
+      required: [id, name, timeZone]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        timeZone:
+          type: string
+          description: IANA time zone of the settings in force
+    ProjectOnCallPut:
+      type: object
+      additionalProperties: false
+      required: [scheduleId]
+      properties:
+        scheduleId:
+          type: string
+          format: uuid
+          nullable: true
     ChannelList:
       type: object
       additionalProperties: false
@@ -13055,6 +13682,7 @@ components:
         | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
         | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
         | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
+        | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule |
         | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
         | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
         | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |

@@ -1303,6 +1303,155 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/on-call/schedules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the on-call schedules
+     * @description Every schedule of the organization by name, with its settings and who is on call now. Every
+     *     organization role reads them. A person without an organization role gets 403, and reads
+     *     `getProjectOnCall` instead.
+     */
+    get: operations["listOnCallSchedules"];
+    put?: never;
+    /**
+     * Create an on-call schedule
+     * @description Organization owners and maintainers. The settings are in force at once; the first day of a
+     *     shift says when that shift starts. `gaps` of the answer shows the times without a shift.
+     *     Business-rule failures (shifts that overlap, an unknown time zone, a person who is not an
+     *     active member of the organization, a name in use) are 422 with `fieldErrors`. An organization
+     *     can have 50 schedules. Audited as `on_call.schedule_created`.
+     */
+    post: operations["createOnCallSchedule"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules/{scheduleId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * One on-call schedule
+     * @description Every organization role.
+     */
+    get: operations["getOnCallSchedule"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an on-call schedule
+     * @description Deletes the schedule and its overrides. A schedule that a project selects is not deleted: 409
+     *     `urn:proreta:problem:on-call-schedule-in-use`. Audited as `on_call.schedule_deleted`.
+     */
+    delete: operations["deleteOnCallSchedule"];
+    options?: never;
+    head?: never;
+    /**
+     * Rename a schedule or change its settings
+     * @description Changes the given fields. `rotation` never edits the settings in force: it plans new settings
+     *     that start at `startsAt`, exactly then, also in the middle of a shift. Without `startsAt` they
+     *     start when the running shift ends (at once when no shift runs), so the person on call does not
+     *     change before that. A schedule has one planned change (`planned`); a new one replaces it. To
+     *     cancel a planned change, send the current settings again. Every person in `rotation` must be an
+     *     active member of the organization. Audited as `on_call.schedule_updated`.
+     */
+    patch: operations["updateOnCallSchedule"];
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules/{scheduleId}/overrides": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Put one person on call for a time
+     * @description From `startsAt` (included) to `endsAt` (excluded) the person is on call whatever the shifts
+     *     say, for example for a vacation or a swap. It may cover a part of a shift, several shifts or a
+     *     time without a shift. Overrides of one schedule cannot overlap, and end within a year; a
+     *     schedule can have 100 that have not ended. Audited as `on_call.override_created`.
+     */
+    post: operations["createOnCallOverride"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules/{scheduleId}/overrides/{overrideId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+        /** @description Override id; a value that is not a UUID is answered with 400 */
+        overrideId: components["parameters"]["OnCallOverrideId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete an override
+     * @description The shifts decide again at once. Audited as `on_call.override_deleted`.
+     */
+    delete: operations["deleteOnCallOverride"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/projects/{projectId}/on-call": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Who is on call for a project now
+     * @description Every role in the project. The answer names the person on call now, also when the reader has
+     *     only a project role and does not see the other people of the organization. `schedule` is null
+     *     when the project selects no schedule, and `now` is then null too.
+     */
+    get: operations["getProjectOnCall"];
+    /**
+     * Select the on-call schedule of a project
+     * @description Owners and maintainers of the project who also have a role in the organization, because the
+     *     choice is between the schedules of the organization. `scheduleId` null selects none. Audited as
+     *     `project.on_call_schedule_changed`.
+     */
+    put: operations["setProjectOnCall"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/members": {
     parameters: {
       query?: never;
@@ -5272,6 +5421,174 @@ export interface components {
       /** Format: uuid */
       speculaId?: string;
     };
+    /**
+     * @description A shift in the local time of the schedule. An `end` that is not after `start` is on the next
+     *     day, and equal times are a shift of 24 hours. A shift that passes midnight belongs to the day
+     *     on which it starts. A local time that the clock skips means the moment of the clock change,
+     *     and one that occurs twice means the first.
+     */
+    OnCallShift: {
+      /** @example Night */
+      name: string;
+      /** @example 21:00 */
+      start: string;
+      /** @example 09:00 */
+      end: string;
+      /** @description The days of the week on which the shift starts, 1 (Monday) to 7 (Sunday) */
+      days: number[];
+      /** @description The people in the order of their turns; the first one starts on `firstDay`. A person may be in the list more than once */
+      userIds: string[];
+      /** @description How many calendar days one person keeps the shift, 7 for a week. Days on which the shift does not start count too */
+      turnDays: number;
+      /**
+       * Format: date
+       * @description The date from which the shift exists
+       */
+      firstDay: string;
+    };
+    /** @description The settings of a schedule. Shifts must not overlap */
+    OnCallRotationInput: {
+      /**
+       * @description IANA time zone
+       * @example Europe/Kyiv
+       */
+      timeZone: string;
+      shifts: components["schemas"]["OnCallShift"][];
+    };
+    /** @description New settings of a schedule and when they start */
+    OnCallRotationChange: {
+      /**
+       * @description IANA time zone
+       * @example Europe/Kyiv
+       */
+      timeZone: string;
+      shifts: components["schemas"]["OnCallShift"][];
+      /**
+       * Format: date-time
+       * @description When the new settings start, not in the past and within a year. Default is the end of the running shift
+       */
+      startsAt?: string;
+    };
+    OnCallInterval: {
+      /** Format: date-time */
+      from: string;
+      /**
+       * Format: date-time
+       * @description Excluded
+       */
+      to: string;
+    };
+    OnCallRotation: {
+      /** @description IANA time zone */
+      timeZone: string;
+      shifts: components["schemas"]["OnCallShift"][];
+      /**
+       * Format: date-time
+       * @description When these settings took or take effect
+       */
+      startsAt: string;
+      /**
+       * @description The times without a shift in 14 days: from now for the current settings (up to the start of
+       *     the planned ones), from their start for planned ones. Overrides are not counted.
+       */
+      gaps: components["schemas"]["OnCallInterval"][];
+    };
+    OnCallPerson: {
+      /** Format: uuid */
+      userId: string;
+      /** @description Empty when the person has not set one or the account was deleted */
+      displayName: string;
+      /**
+       * @description False when the person left the organization or the account is not active. The person keeps
+       *     the place in the shifts, so the turns of the others do not move; replace the person or
+       *     add an override.
+       */
+      available: boolean;
+    };
+    OnCallOverride: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      userId: string;
+      /** Format: date-time */
+      startsAt: string;
+      /**
+       * Format: date-time
+       * @description Excluded
+       */
+      endsAt: string;
+    };
+    OnCallOverrideCreate: {
+      /**
+       * Format: uuid
+       * @description An active member of the organization
+       */
+      userId: string;
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date-time */
+      endsAt: string;
+    };
+    /** @description Who is on call at the moment of the request */
+    OnCallNow: {
+      /** @description Null when nobody is on call */
+      person: components["schemas"]["OnCallPerson"] | null;
+      /** @description The name of the running shift; null when nobody is on call or an override decides */
+      shift: string | null;
+      /** @description Whether an override decides */
+      override: boolean;
+      /**
+       * Format: date-time
+       * @description When the person on call changes, or when the next person starts if nobody is on call. Null
+       *     when that does not happen within 366 days.
+       */
+      until: string | null;
+    };
+    OnCallSchedule: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      current: components["schemas"]["OnCallRotation"];
+      /** @description The change of the settings that has not started yet */
+      planned: components["schemas"]["OnCallRotation"] | null;
+      /** @description The overrides that have not ended, in the order of their start */
+      overrides: components["schemas"]["OnCallOverride"][];
+      /** @description The projects that select the schedule */
+      projectIds: string[];
+      /** @description Everybody the shifts and the overrides name */
+      people: components["schemas"]["OnCallPerson"][];
+      now: components["schemas"]["OnCallNow"];
+    };
+    OnCallScheduleList: {
+      items: components["schemas"]["OnCallSchedule"][];
+    };
+    OnCallScheduleCreate: {
+      /**
+       * @description Unique in the organization, ignoring case
+       * @example Backend
+       */
+      name: string;
+      rotation: components["schemas"]["OnCallRotationInput"];
+    };
+    OnCallScheduleUpdate: {
+      name?: string;
+      rotation?: components["schemas"]["OnCallRotationChange"];
+    };
+    ProjectOnCall: {
+      schedule: components["schemas"]["OnCallScheduleRef"] | null;
+      now: components["schemas"]["OnCallNow"] | null;
+    };
+    OnCallScheduleRef: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description IANA time zone of the settings in force */
+      timeZone: string;
+    };
+    ProjectOnCallPut: {
+      /** Format: uuid */
+      scheduleId: string | null;
+    };
     ChannelList: {
       items: components["schemas"]["Channel"][];
     };
@@ -7149,6 +7466,7 @@ export interface components {
      *     | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
      *     | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
      *     | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
+     *     | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule |
      *     | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
      *     | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
      *     | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |
@@ -7302,6 +7620,10 @@ export interface components {
     MonitorId: string;
     /** @description Specula id; a value that is not a UUID is answered with 400 */
     SpeculaId: string;
+    /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+    OnCallScheduleId: string;
+    /** @description Override id; a value that is not a UUID is answered with 400 */
+    OnCallOverrideId: string;
     /** @description Notification channel id; a value that is not a UUID is answered with 400 */
     ChannelId: string;
     /** @description Plan key (a slug) */
@@ -9109,6 +9431,287 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listOnCallSchedules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedules */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallScheduleList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OnCallScheduleCreate"];
+      };
+    };
+    responses: {
+      /** @description The created schedule */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedule */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  updateOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OnCallScheduleUpdate"];
+      };
+    };
+    responses: {
+      /** @description The updated schedule */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createOnCallOverride: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OnCallOverrideCreate"];
+      };
+    };
+    responses: {
+      /** @description The schedule with the override */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteOnCallOverride: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+        /** @description Override id; a value that is not a UUID is answered with 400 */
+        overrideId: components["parameters"]["OnCallOverrideId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getProjectOnCall: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedule of the project and who is on call */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectOnCall"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setProjectOnCall: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectOnCallPut"];
+      };
+    };
+    responses: {
+      /** @description The schedule of the project and who is on call */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectOnCall"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

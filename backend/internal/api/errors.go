@@ -22,6 +22,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/incidents"
 	"github.com/proreta-io/proreta/backend/internal/monitors"
 	"github.com/proreta-io/proreta/backend/internal/notify"
+	"github.com/proreta-io/proreta/backend/internal/oncall"
 	"github.com/proreta-io/proreta/backend/internal/plans"
 	"github.com/proreta-io/proreta/backend/internal/platform/httpx"
 	"github.com/proreta-io/proreta/backend/internal/platform/logging"
@@ -88,6 +89,7 @@ const (
 	problemIncidentLimit           = "urn:proreta:problem:incident-limit"
 	problemIncidentRestricted      = "urn:proreta:problem:incident-restricted"
 	problemPostmortemRule          = "urn:proreta:problem:postmortem-rule"
+	problemOnCallInUse             = "urn:proreta:problem:on-call-schedule-in-use"
 )
 
 // badRequestError is a request the handler itself rejected (the validator catches most).
@@ -187,6 +189,9 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, projects.ErrNotEmpty):
 		p.Type, p.Title, p.Status = problemProjectNotEmpty, "The project is not empty", http.StatusConflict
 		p.Detail = "Move or delete its monitors, channels and status pages first."
+	case errors.Is(err, oncall.ErrInUse):
+		p.Type, p.Title, p.Status = problemOnCallInUse, "A project uses this schedule", http.StatusConflict
+		p.Detail = "Select another schedule, or none, in its projects first."
 	case errors.Is(err, projects.ErrDefault):
 		p.Type, p.Title, p.Status = problemDefaultProject, "The Default project cannot be deleted", http.StatusConflict
 	case errors.Is(err, authz.ErrForbidden):
@@ -350,7 +355,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, errNotFound), errors.Is(err, routers.ErrPathNotFound), errors.Is(err, monitors.ErrNotFound), errors.Is(err, queries.ErrNotFound), errors.Is(err, admin.ErrNotFound),
 		errors.Is(err, notify.ErrChannelNotFound), errors.Is(err, auth.ErrMemberNotFound), errors.Is(err, auth.ErrAPITokenNotFound), errors.Is(err, auth.ErrInvitationNotFound),
 		errors.Is(err, auth.ErrOrganizationNotFound), errors.Is(err, projects.ErrNotFound), errors.Is(err, projects.ErrMemberNotFound),
-		errors.Is(err, statuspages.ErrNotFound), errors.Is(err, specula.ErrNotFound), errors.Is(err, incidents.ErrNotFound), errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrAuthDomainNotFound),
+		errors.Is(err, statuspages.ErrNotFound), errors.Is(err, specula.ErrNotFound), errors.Is(err, oncall.ErrNotFound), errors.Is(err, incidents.ErrNotFound), errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrAuthDomainNotFound),
 		errors.Is(err, auth.ErrVerificationInvalid), errors.Is(err, auth.ErrResetInvalid), errors.Is(err, auth.ErrEmailDisabled):
 		p.Type, p.Title, p.Status = problemNotFound, "Not found", http.StatusNotFound
 	case errors.Is(err, errMethodNotAllowed), errors.Is(err, routers.ErrMethodNotAllowed):

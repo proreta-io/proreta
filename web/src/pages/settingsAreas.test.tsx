@@ -19,11 +19,12 @@ const everywhere = (role: MembershipRole) => [
 const only = (role: MembershipRole) => [{ id: "a", name: "Alpha", role }];
 
 const NAV = ["Monitors", "Status pages", "Channels", "Specula", "Settings"];
-const PEOPLE = ["People", "Projects"];
+const PEOPLE = ["People", "Projects", "On-call schedules"];
 const MANAGE_ORG = [
   "People and invitations",
   "Projects",
   "Notification channels",
+  "On-call schedules",
   "Status pages",
   "Plan and usage",
 ];
@@ -46,7 +47,7 @@ const personas: Persona[] = [
       "Incident template",
       "Finding template",
     ),
-    organization: [...MANAGE_ORG.slice(0, 4), "Sign-in domains", "Plan and usage"],
+    organization: [...MANAGE_ORG.slice(0, 5), "Sign-in domains", "Plan and usage"],
     managed: ["Default", "Alpha"],
   },
   {

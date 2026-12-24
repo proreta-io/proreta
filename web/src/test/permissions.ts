@@ -8,6 +8,7 @@ const PROJECT_VIEWER = [
   "channel.read",
   "incident.read",
   "monitor.read",
+  "oncall.read",
   "postmortem.read",
   "project.members.read",
   "project.read",
@@ -42,12 +43,17 @@ export const PROJECT_PERMISSIONS: Record<MembershipRole, string[]> = {
   maintainer: PROJECT_MAINTAINER,
   owner: [...PROJECT_MAINTAINER, "project.delete"],
 };
-const ORGANIZATION_READ = ["organization.members.read", "organization.statuspages.read"];
+const ORGANIZATION_READ = [
+  "organization.members.read",
+  "organization.oncall.read",
+  "organization.statuspages.read",
+];
 const ORGANIZATION_MANAGE = [
   ...ORGANIZATION_READ,
   "incident.delete",
   "incident.settings",
   "organization.members.manage",
+  "organization.oncall.manage",
   "organization.statuspages.manage",
   "project.create",
   "specula.manage",

@@ -29,6 +29,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/monitors"
 	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/oauth"
+	"github.com/proreta-io/proreta/backend/internal/oncall"
 	"github.com/proreta-io/proreta/backend/internal/plans"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/httpx"
@@ -94,6 +95,8 @@ type Deps struct {
 	StatusPages *statuspages.Service
 	// Specula manages the executors that run inside customer networks.
 	Specula *specula.Service
+	// OnCall manages the on-call schedules.
+	OnCall *oncall.Service
 	// Incidents manages manual and security incidents, postmortems and findings.
 	Incidents *incidents.Manager
 	// Admin serves /api/v1/admin; nil answers those operations with 500.
@@ -129,6 +132,7 @@ type server struct {
 	projects  *projects.Service
 	pages     *statuspages.Service
 	specula   *specula.Service
+	oncall    *oncall.Service
 	incidents *incidents.Manager
 	admin     *admin.Service
 	oauth     *oauth.Flow
@@ -164,7 +168,7 @@ func NewHandler(cfg Config, deps Deps) (http.Handler, error) {
 	if pings == nil {
 		pings = NewPingMetrics(prometheus.NewRegistry())
 	}
-	s := &server{cfg: cfg, auth: deps.Auth, monitors: deps.Monitors, queries: deps.Queries, channels: deps.Channels, plans: deps.Plans, projects: deps.Projects, pages: deps.StatusPages, specula: deps.Specula, incidents: deps.Incidents, admin: deps.Admin, registration: deps.Registration, oauth: deps.OAuth, entitlements: deps.Entitlements, log: deps.Logger,
+	s := &server{cfg: cfg, auth: deps.Auth, monitors: deps.Monitors, queries: deps.Queries, channels: deps.Channels, plans: deps.Plans, projects: deps.Projects, pages: deps.StatusPages, specula: deps.Specula, oncall: deps.OnCall, incidents: deps.Incidents, admin: deps.Admin, registration: deps.Registration, oauth: deps.OAuth, entitlements: deps.Entitlements, log: deps.Logger,
 		channelTests:    auth.NewLimiter(1, channelTestInterval, 10_000, clk),
 		emailTestBurst:  auth.NewLimiter(1, emailTestInterval, 100, clk),
 		emailTestHourly: auth.NewLimiter(20, time.Hour, 100, clk),

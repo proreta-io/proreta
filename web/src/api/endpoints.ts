@@ -145,6 +145,9 @@ export const queryKeys = {
   adminSpecula: (id: string) => ["admin", "organization", id, "specula"] as const,
   organizations: ["organizations"] as const,
   members: ["members"] as const,
+  onCall: ["on-call"] as const,
+  onCallSchedule: (id: string) => ["on-call", "schedule", id] as const,
+  onCallProject: (projectId: string) => ["on-call", "project", projectId] as const,
   invitations: ["invitations"] as const,
   invitationPreview: (token: string) => ["invitation-preview", token] as const,
 };
@@ -1490,5 +1493,62 @@ export const updateSecurityFinding = (findingId: string, body: SecurityFindingUp
     client.PATCH("/api/v1/security-findings/{findingId}", {
       params: { path: { findingId } },
       body,
+    }),
+  );
+
+// The on-call schedules of the organization (experimental operations).
+
+export type OnCallSchedule = Schemas["OnCallSchedule"];
+export type OnCallScheduleCreate = Schemas["OnCallScheduleCreate"];
+export type OnCallScheduleUpdate = Schemas["OnCallScheduleUpdate"];
+export type OnCallRotation = Schemas["OnCallRotation"];
+export type OnCallRotationInput = Schemas["OnCallRotationInput"];
+export type OnCallShift = Schemas["OnCallShift"];
+export type OnCallPerson = Schemas["OnCallPerson"];
+export type OnCallOverrideCreate = Schemas["OnCallOverrideCreate"];
+export type OnCallNow = Schemas["OnCallNow"];
+
+export const listOnCallSchedules = () => unwrap(client.GET("/api/v1/on-call/schedules"));
+
+const onCallPath = (scheduleId: string) => ({ params: { path: { scheduleId } } });
+
+export const getOnCallSchedule = (scheduleId: string) =>
+  unwrap(client.GET("/api/v1/on-call/schedules/{scheduleId}", onCallPath(scheduleId)));
+
+export const createOnCallSchedule = (body: OnCallScheduleCreate) =>
+  unwrap(client.POST("/api/v1/on-call/schedules", { body }));
+
+export const updateOnCallSchedule = (scheduleId: string, body: OnCallScheduleUpdate) =>
+  unwrap(
+    client.PATCH("/api/v1/on-call/schedules/{scheduleId}", { ...onCallPath(scheduleId), body }),
+  );
+
+export const deleteOnCallSchedule = (scheduleId: string) =>
+  unwrap(client.DELETE("/api/v1/on-call/schedules/{scheduleId}", onCallPath(scheduleId)));
+
+export const createOnCallOverride = (scheduleId: string, body: OnCallOverrideCreate) =>
+  unwrap(
+    client.POST("/api/v1/on-call/schedules/{scheduleId}/overrides", {
+      ...onCallPath(scheduleId),
+      body,
+    }),
+  );
+
+export const deleteOnCallOverride = (scheduleId: string, overrideId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/on-call/schedules/{scheduleId}/overrides/{overrideId}", {
+      params: { path: { scheduleId, overrideId } },
+    }),
+  );
+
+/** Who is on call for a project now; everybody who sees the project may ask. */
+export const getProjectOnCall = (projectId: string) =>
+  unwrap(client.GET("/api/v1/projects/{projectId}/on-call", { params: { path: { projectId } } }));
+
+export const setProjectOnCall = (projectId: string, scheduleId: string | null) =>
+  unwrap(
+    client.PUT("/api/v1/projects/{projectId}/on-call", {
+      params: { path: { projectId } },
+      body: { scheduleId },
     }),
   );
