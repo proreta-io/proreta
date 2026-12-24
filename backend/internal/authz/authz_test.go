@@ -32,7 +32,7 @@ var expectedMinimum = map[Role][]string{
 	Viewer: {
 		"logout", "getMe", "getPermissions", "resendEmailVerification", "listOrganizations", "switchOrganization",
 		"changePassword", "acceptInvitation", "leaveOrganization", "listIdentities", "unlinkIdentity", "listAPITokens", "createAPIToken", "revokeAPIToken",
-		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorIncidents",
+		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorGaps", "listMonitorIncidents",
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
 		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",

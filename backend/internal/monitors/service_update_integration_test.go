@@ -1,6 +1,7 @@
 package monitors_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,7 +10,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/checks"
+	"github.com/proreta-io/proreta/backend/internal/monitorrequest"
 	"github.com/proreta-io/proreta/backend/internal/monitors"
+	"github.com/proreta-io/proreta/backend/internal/platform/crypto"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
 
@@ -70,6 +74,18 @@ func TestIntegrationUpdateFieldsAndErrors(t *testing.T) {
 		{name: "headers added", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Headers: &[]monitors.HeaderInput{{Name: "X-A", Value: ptr("1")}}}}), want: "http.headers"},
 		{name: "header without a value", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Headers: &[]monitors.HeaderInput{{Name: "X-A"}}}}), err: "http.headers[0].value"},
 		{name: "post with body", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Method: ptr("POST"), Body: ptr("b")}}), want: "http.method,http.body"},
+		{name: "content rule", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "contains", Value: "ok"}}}), want: "http.content"},
+		{name: "json field rule and time limit", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{
+			Content: &checks.Content{Mode: "json_field", Field: "checks.0.status", Value: "ok"}, MaxResponseMs: ptr(800)}}), want: "http.content,http.maxResponseMs"},
+		{name: "no rule to remove", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "contains"}, MaxResponseMs: ptr(0)}}), want: ""},
+		{name: "content with HEAD", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Method: ptr("HEAD"), Content: &checks.Content{Mode: "contains", Value: "ok"}}}), err: "http.content"},
+		{name: "content of an unknown mode", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "regex", Value: "ok"}}}), err: "http.content"},
+		{name: "json field without a field", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "json_field", Value: "ok"}}}), err: "http.content"},
+		{name: "json field with an empty part", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "json_field", Field: "a..b", Value: "ok"}}}), err: "http.content"},
+		{name: "json field too deep", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "json_field", Field: strings.Repeat("a.", 10) + "a", Value: "ok"}}}), err: "http.content"},
+		{name: "a field with contains", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{Content: &checks.Content{Mode: "contains", Field: "a", Value: "ok"}}}), err: "http.content"},
+		{name: "content too long, limit too high", make: mkHTTP, in: in(monitors.UpdateInput{HTTP: &monitors.HTTPSettings{
+			Content: &checks.Content{Mode: "contains", Value: strings.Repeat("a", 513)}, MaxResponseMs: ptr(10001)}}), err: "http.content,http.maxResponseMs"},
 		{name: "viewer with bad input is refused first", make: mkHTTP, a: func(w *world) monitors.Actor { return w.projViewer },
 			in: in(monitors.UpdateInput{Name: ptr(" ")}), err: "<" + authz.ErrProjectForbidden.Error() + ">"},
 
@@ -397,4 +413,88 @@ func TestIntegrationUpdateLocation(t *testing.T) {
 	if _, err := w.svc.Update(w.ctx, w.owner, hb.ID, monitors.UpdateInput{Location: &monitors.Location{SpeculaID: &w.specAll}}); fieldsOf(err) != "location.speculaId" {
 		t.Fatalf("heartbeat location: %v", err)
 	}
+}
+
+// The rule is stored for the reader and sealed with the request for the executor. A change of the
+// rule asks a new question, so the monitor starts again; a change of the time limit does not.
+func TestIntegrationUpdateContent(t *testing.T) {
+	w := newWorld(t, "mon_update_content")
+	m := w.must(w.svc.Create(w.ctx, w.owner, monitors.CreateInput{Name: "web", HTTP: &monitors.HTTPSettings{URL: ptr(publicURL),
+		Headers: &[]monitors.HeaderInput{{Name: "X-A", Value: ptr("1")}}, Content: &checks.Content{Mode: "contains", Value: "ok"}, MaxResponseMs: ptr(500)}}))
+	sealed := func() (sec monitorrequest.Secrets) {
+		t.Helper()
+		var raw string
+		if err := w.admin.QueryRow(w.ctx, `SELECT COALESCE(config ->> 'request', '') FROM monitors WHERE id = $1`, m.ID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if raw == "" {
+			return sec
+		}
+		keys, err := crypto.NewKeyring(map[string][]byte{"k1": bytes.Repeat([]byte{7}, 32)}, "k1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sec, err = monitorrequest.Open(keys, w.owner.TenantID, m.ID, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sec
+	}
+	config := func(key string) string {
+		t.Helper()
+		var v string
+		if err := w.admin.QueryRow(w.ctx, `SELECT COALESCE(config ->> $2, '') FROM monitors WHERE id = $1`, m.ID, key).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	update := func(h monitors.HTTPSettings) {
+		t.Helper()
+		w.setUp(m.ID)
+		w.must(w.svc.Update(w.ctx, w.owner, m.ID, monitors.UpdateInput{HTTP: &h}))
+	}
+	if sec := sealed(); sec.Content == nil || sec.Content.Value != "ok" || len(sec.Headers) != 1 || config("maxResponseMs") != "500" {
+		t.Fatalf("created: %+v, limit %q", sec, config("maxResponseMs"))
+	}
+
+	update(monitors.HTTPSettings{MaxResponseMs: ptr(900)})
+	if s := w.status(m.ID); s != "up" || config("maxResponseMs") != "900" {
+		t.Errorf("a new time limit: status %s, limit %q", s, config("maxResponseMs"))
+	}
+	update(monitors.HTTPSettings{Content: &checks.Content{Mode: "not_contains", Value: "error"}})
+	if sec := sealed(); w.status(m.ID) != "unknown" || sec.Content == nil || sec.Content.Mode != "not_contains" || len(sec.Headers) != 1 {
+		t.Errorf("a new rule: status %s, sealed %+v", w.status(m.ID), sec)
+	}
+	// A change of something else keeps the rule in both places.
+	update(monitors.HTTPSettings{Headers: &[]monitors.HeaderInput{}})
+	if sec := sealed(); sec.Content == nil || sec.Content.Value != "error" || len(sec.Headers) != 0 || config("content") == "" {
+		t.Errorf("without the headers: %+v", sec)
+	}
+	// An edit by an older version drops the visible rule only. The next edit removes the sealed one too.
+	pgtest.MustExec(t, w.admin, `UPDATE monitors SET config = config - 'content' WHERE id = '`+m.ID.String()+`'`)
+	update(monitors.HTTPSettings{FailureThreshold: ptr(3)})
+	if sec := sealed(); sec.Content != nil {
+		t.Errorf("the hidden rule stayed: %+v", sec)
+	}
+	update(monitors.HTTPSettings{Content: &checks.Content{Mode: "not_contains", Value: "error"}})
+	if err := w.updateErr(m.ID, monitors.HTTPSettings{Method: ptr("HEAD")}); fieldsOf(err) != "http.content" {
+		t.Errorf("HEAD on a monitor with a rule: %v", err)
+	}
+	update(monitors.HTTPSettings{Content: &checks.Content{Mode: "contains"}, MaxResponseMs: ptr(0)})
+	if sec := sealed(); sec.Content != nil || config("content") != "" || config("maxResponseMs") != "" {
+		t.Errorf("removed: %+v, content %q, limit %q", sec, config("content"), config("maxResponseMs"))
+	}
+
+	// The time limit needs no key; the rule does.
+	if _, err := w.plain.Create(w.ctx, w.owner, monitors.CreateInput{Name: "limit", HTTP: &monitors.HTTPSettings{URL: ptr(publicURL), MaxResponseMs: ptr(500)}}); err != nil {
+		t.Errorf("a time limit without keys: %v", err)
+	}
+	if _, err := w.plain.Create(w.ctx, w.owner, monitors.CreateInput{Name: "rule", HTTP: &monitors.HTTPSettings{URL: ptr(publicURL), Content: &checks.Content{Mode: "contains", Value: "ok"}}}); err == nil {
+		t.Error("a rule was accepted without keys")
+	}
+}
+
+func (w *world) updateErr(id uuid.UUID, h monitors.HTTPSettings) error {
+	_, err := w.svc.Update(w.ctx, w.owner, id, monitors.UpdateInput{HTTP: &h})
+	return err
 }

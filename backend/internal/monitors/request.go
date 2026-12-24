@@ -34,7 +34,7 @@ func (s *Service) WithRequestKeys(k *crypto.Keyring) *Service {
 	return s
 }
 
-// planRequest applies the method, headers and body of h to cur (a zero httpConfig on create).
+// planRequest applies the method, headers, body and answer rules of h to cur (a zero httpConfig on create).
 // It returns the new config without the sealed value, the secrets to seal when dirty is true,
 // and the changed field names. Values never reach verr or the field names.
 func (s *Service) planRequest(verr *validation.Error, cur httpConfig, tenantID, id uuid.UUID, h *HTTPSettings) (cfg httpConfig, sec monitorrequest.Secrets, dirty bool, changed []string, err error) {
@@ -56,8 +56,17 @@ func (s *Service) planRequest(verr *validation.Error, cur httpConfig, tenantID, 
 		cfg.Method = method
 	}
 
+	changed = append(changed, planContent(verr, &cfg, h, method)...)
+	contentChanged := slices.Contains(changed, fieldContent)
+	if !contentChanged && cfg.Content == nil && cur.Request != "" {
+		// An edit by a version without content rules drops the visible rule and keeps the sealed one:
+		// remove it too. A blob that cannot be opened is reported below, when it is needed.
+		if stale, oerr := monitorrequest.Open(s.requestKeys, tenantID, id, cur.Request); oerr == nil && stale.Content != nil {
+			changed, contentChanged = append(changed, fieldContent), true
+		}
+	}
 	bodySet := cfg.BodySet
-	if h.Headers != nil || h.Body != nil {
+	if h.Headers != nil || h.Body != nil || contentChanged {
 		if cur.Request != "" {
 			if sec, err = monitorrequest.Open(s.requestKeys, tenantID, id, cur.Request); err != nil {
 				return cfg, sec, false, nil, fmt.Errorf("monitor request: %w", err)
@@ -65,6 +74,7 @@ func (s *Service) planRequest(verr *validation.Error, cur httpConfig, tenantID, 
 		}
 	}
 	old := sec
+	sec.Content = cfg.Content
 	if h.Headers != nil {
 		next := make([]monitorrequest.Header, 0, len(*h.Headers))
 		for i, in := range *h.Headers {
@@ -106,7 +116,10 @@ func (s *Service) planRequest(verr *validation.Error, cur httpConfig, tenantID, 
 	if (slices.Contains(changed, fieldHeaders) || slices.Contains(changed, fieldBody)) && !sec.Empty() && s.requestKeys == nil {
 		verr.Add(fieldHeaders, "headers and body are not available on this installation")
 	}
-	dirty = slices.Contains(changed, fieldHeaders) || slices.Contains(changed, fieldBody)
+	if contentChanged && cfg.Content != nil && s.requestKeys == nil {
+		verr.Add(fieldContent, "a content check is not available on this installation")
+	}
+	dirty = slices.Contains(changed, fieldHeaders) || slices.Contains(changed, fieldBody) || contentChanged
 	if dirty {
 		cfg.HeaderNames, cfg.BodySet = sec.Names(), bodySet
 		if len(cfg.HeaderNames) == 0 {

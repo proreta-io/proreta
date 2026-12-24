@@ -51,6 +51,9 @@ type Secrets struct {
 	// Probe is the send and expect setting of a tcp monitor. Only the bytes to send are secret;
 	// the rest rides in the same blob so the schedule queries need no new column.
 	Probe *TCPProbe `json:"p,omitempty"`
+	// Content is the content rule of an http monitor. It is not a secret; it rides here for the
+	// same reason as the rest of Probe.
+	Content *checks.Content `json:"c,omitempty"`
 }
 
 // TCPProbe is what a tcp check says and expects after it connects. ExpectMode is "contains" or
@@ -64,7 +67,9 @@ type TCPProbe struct {
 }
 
 // Empty reports whether there is nothing to seal.
-func (s Secrets) Empty() bool { return len(s.Headers) == 0 && s.Body == "" && s.Probe == nil }
+func (s Secrets) Empty() bool {
+	return len(s.Headers) == 0 && s.Body == "" && s.Probe == nil && s.Content == nil
+}
 
 // HTTPHeader returns the headers in the form the prober takes.
 func (s Secrets) HTTPHeader() http.Header {

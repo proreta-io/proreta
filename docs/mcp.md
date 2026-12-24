@@ -36,7 +36,7 @@ Each tool is one REST operation that accepts a token, so it behaves exactly as t
 | Tool | Access | What it does |
 |---|---|---|
 | `listMonitors`, `getMonitor` | read | Monitors of the organization and one monitor |
-| `getMonitorStats`, `listMonitorChecks`, `listMonitorIncidents` | read | Uptime figures, recent check results and incidents of a monitor |
+| `getMonitorStats`, `listMonitorChecks`, `listMonitorGaps`, `listMonitorIncidents` | read | Uptime figures, recent check results, the checks a Specula skipped, and incidents of a monitor |
 | `listProjects`, `getProject`, `listProjectMembers` | read | Projects you can see and who is in them |
 | `createProject`, `updateProject`, `deleteProject` | write | Create and rename projects; delete an empty one (the API refuses a project with monitors or channels, and the Default project) |
 | `listChannels` | read | Notification channels (secrets are never returned) |

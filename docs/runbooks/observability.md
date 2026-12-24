@@ -49,7 +49,7 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 ### worker
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `proreta_worker_checks_total` | counter | `result` (`ok`, `failed`) | Checks run and recorded for writing |
+| `proreta_worker_checks_total` | counter | `result` (`ok`, `failed`) | Checks run and recorded for writing. An answer over the response time limit of its monitor counts as `ok` here, because Proreta applies the limit later, when it stores the result |
 | `proreta_worker_check_duration_seconds` | histogram | | One check including redirects |
 | `proreta_worker_scheduler_lag_seconds` | histogram | | Claim time minus `next_run_at` |
 | `proreta_worker_stale_results_total` | counter | | Results discarded because their lease expired or was taken over |

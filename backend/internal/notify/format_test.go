@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/proreta-io/proreta/backend/internal/checks"
 )
 
 const publicURL = "https://proreta.example.com"
@@ -260,5 +262,14 @@ func TestFormatOpenedAgain(t *testing.T) {
 	p.Reopened = true
 	if got := slackMarkup.opened(p, "https://p.example"); !strings.Contains(got, "*API* is down again") {
 		t.Errorf("reopened: %q", got)
+	}
+}
+
+// The kinds of the content check and the time limit are explained in words.
+func TestReasonTextOfAnswerChecks(t *testing.T) {
+	for _, kind := range []string{checks.KindUnexpectedContent, checks.KindUnreadableContent, checks.KindContentTooLarge, checks.KindSlowResponse} {
+		if got := reasonText(kind); !strings.HasPrefix(got, kind+" (") {
+			t.Errorf("%s: %q has no explanation", kind, got)
+		}
 	}
 }

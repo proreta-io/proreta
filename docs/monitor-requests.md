@@ -1,6 +1,6 @@
 # Monitor requests
 
-An HTTP monitor calls its URL once a minute. By default that is a plain `GET`. The monitor form also lets you choose the method and add headers and a body, for endpoints that need a token or a JSON `POST`.
+An HTTP monitor calls its URL once a minute. By default that is a plain `GET`. The monitor form also lets you choose the method and add headers and a body, for endpoints that need a token or a JSON `POST`. Two optional settings check the answer itself: its [content](#check-the-content) and its [response time](#response-time-limit).
 
 ## Method
 `GET` (default), `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`. Nothing else.
@@ -26,6 +26,44 @@ Header values and the body can hold tokens, so they are write-only:
 - The audit log records which fields changed (`http.headers`, `http.body`, `http.method`), never their content.
 
 Installations that have no request keys (the Secret `<release>-request`, see the [chart README](../deploy/helm/proreta/README.md)) accept a method but refuse headers and a body with an error on the form.
+
+## Check the content
+By default a check looks only at the status code. The form section **Check the answer** adds one rule for the body. Proreta applies the rule after the status code matched.
+
+| Answer must | The check passes when |
+|---|---|
+| Contain | the body contains the text |
+| Not contain | the body does not contain the text |
+| Have a JSON field | the body is JSON and the field has exactly the expected value |
+
+- The text has at most 512 characters. Upper and lower case count.
+- The JSON field is a path of names with dots between them, such as `status` or `checks.0.status`. A number selects an item of a list and starts at 0. The path has at most 10 parts. You cannot select a name that contains a dot.
+- Write a string value without quotes. Write a number, `true`, `false` or `null` as the answer writes it: `1.0` is not equal to `1`. An object or a list never matches.
+- The rule has no regular expressions and no variables.
+- You cannot use the rule with `HEAD`, because that answer has no body.
+- Everyone who can see the monitor can see the rule. **Do not enter a secret in it.** The audit log records only that `http.content` changed.
+- The rule needs the request keys (the Secret `<release>-request`). The response time limit does not.
+
+Proreta reads at most 256 KiB of the body, inside the 10 s timeout of the check. It asks for an uncompressed answer (`Accept-Encoding: identity`, unless the monitor sets this header) and does not open a compressed one. The answer is never stored, logged or shown. You see only the reason of the failure:
+
+| Reason | Meaning |
+|---|---|
+| `unexpected_content` | The answer did not pass the rule. A missing JSON field has this reason too. |
+| `content_too_large` | The body is larger than 256 KiB, and the text is not in the first 256 KiB. A JSON body over the limit always has this reason. |
+| `unreadable_content` | The body is compressed, incomplete, not UTF-8 text or, for a JSON field, not JSON. |
+| `timeout` | The body did not arrive before the timeout. |
+
+A change of the rule starts the monitor again: its status is *unknown* until the next check. A result from before the change that a Specula delivers late can still set the status for that time.
+
+## Response time limit
+A limit in milliseconds, from 1 to 10000. A correct answer that took longer is a failed check with the reason `slow_response`. It counts for **Alert after** like any other failure. The time is the response time that the monitor page shows: from the start of the request, with DNS, TLS and redirects, to the response headers. It does not include the body.
+
+Proreta applies the limit when it stores a result. A change of the limit applies from the next stored result and does not change the results before it. A result that a [Specula](runbooks/specula.md) delivers late is compared with the limit in force when it arrives.
+
+## Upgrade and rollback
+- During an upgrade, a process of the previous version ignores both settings. Add them after all Proreta processes run the new version.
+- A monitor with a content rule at a Specula needs an executor that supports it. See [Specula](runbooks/specula.md#use-it-in-a-monitor). The response time limit works with every executor version.
+- Remove both settings before you roll back to a version without them. The older version checks only the status. When someone edits a monitor in the older version, the settings disappear from the monitor. After the next upgrade Proreta can still apply the old content rule until you save the monitor once.
 
 ## Redirects
 A check with custom headers or a body follows redirects only on the same host. A redirect to another host ends the check with the error kind `redirect`, so a token or a body is never sent to a third party. A plain `GET` without headers or body keeps following redirects (up to three, HTTPS only) as before. Every hop goes through the same address checks as the first request. At a [Specula](runbooks/specula.md) there are no address checks, and a redirect to `http` is followed as well.

@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/checks"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/pagecursor"
@@ -85,6 +86,9 @@ type Monitor struct {
 	Method      string
 	HeaderNames []string
 	BodySet     bool
+	// Content and MaxResponseMs are the optional rules for the answer of an http monitor.
+	Content       *checks.Content
+	MaxResponseMs *int
 	// SendSet, Expect, ReadTimeoutSeconds and MaxResponseBytes are the optional send and expect
 	// settings of a tcp monitor; the sent bytes are sealed and never read here.
 	SendSet            bool
@@ -92,12 +96,14 @@ type Monitor struct {
 	ReadTimeoutSeconds *int
 	MaxResponseBytes   *int
 	// SpeculaID and SpeculaName are set when an http monitor runs at a Specula.
-	SpeculaID            *uuid.UUID
-	SpeculaName          string
-	IntervalSeconds      int
-	TimeoutSeconds       int
-	FailureThreshold     int
-	NotificationsEnabled bool
+	SpeculaID   *uuid.UUID
+	SpeculaName string
+	// SpeculaUpgradeRequired: the Specula has connected but its version cannot run this check.
+	SpeculaUpgradeRequired bool
+	IntervalSeconds        int
+	TimeoutSeconds         int
+	FailureThreshold       int
+	NotificationsEnabled   bool
 	// IncidentsOnStatusPage says whether status pages list the monitor's automatic incidents.
 	IncidentsOnStatusPage bool
 	// IncidentsEnabled says whether a failing monitor opens incidents.
@@ -154,6 +160,11 @@ SELECT m.id, m.project_id, m.type, m.name, COALESCE(m.config ->> 'url', ''), COA
        lr.latency_ms, h.last_ping_at,
        CASE WHEN m.type = 'heartbeat' THEN (m.config ->> 'graceSeconds')::numeric::integer END,
        sp.id, sp.name,
+       -- The conditions of claim_due_monitors and specula_schedule on what the executor announced.
+       COALESCE(sp.last_seen_at IS NOT NULL AND sp.revoked_at IS NULL AND NOT CASE
+           WHEN m.type = 'tcp' THEN 'tcp' = ANY (sp.capabilities) AND (NOT (m.config ? 'expect') OR 'tcp/probe' = ANY (sp.capabilities))
+           ELSE NOT (m.config ? 'content') OR 'http/content' = ANY (sp.capabilities) END, false),
+       m.config -> 'content', (m.config ->> 'maxResponseMs')::integer,
        COALESCE(m.config ->> 'host', ''), COALESCE((m.config ->> 'port')::integer, 0),
        COALESCE((m.config ->> 'sendSet')::boolean, false), m.config -> 'expect',
        (m.config ->> 'readTimeoutSeconds')::integer, (m.config ->> 'maxResponseBytes')::integer
@@ -162,7 +173,7 @@ JOIN monitor_state AS s ON s.tenant_id = m.tenant_id AND s.monitor_id = m.id
 LEFT JOIN heartbeat_tokens AS h ON h.tenant_id = m.tenant_id AND h.monitor_id = m.id
 -- The Specula an http monitor runs at: the one whose location holds its schedule.
 LEFT JOIN LATERAL (
-    SELECT a.id, a.name
+    SELECT a.id, a.name, a.last_seen_at, a.revoked_at, a.capabilities
     FROM monitor_location_state AS mls
     JOIN specula_agents AS a ON a.tenant_id = mls.tenant_id AND a.location_id = mls.location_id
     WHERE mls.tenant_id = m.tenant_id AND mls.monitor_id = m.id
@@ -191,7 +202,7 @@ func scanMonitor(row pgx.Row) (Monitor, error) {
 	var speculaName *string
 	err := row.Scan(&m.ID, &m.ProjectID, &m.Type, &m.Name, &m.URL, &m.ExpectedStatus, &m.Method, &m.HeaderNames, &m.BodySet, &interval, &timeout, &threshold, &m.NotificationsEnabled, &m.IncidentsOnStatusPage, &m.IncidentsEnabled, &m.Paused,
 		&m.CreatedAt, &m.UpdatedAt, &m.Status, &m.StatusSince, &m.LastErrorKind, &m.LastCheckedAt, &m.TLSExpiresAt,
-		&incID, &incStarted, &incReason, &latency, &m.LastPingAt, &grace, &m.SpeculaID, &speculaName, &m.Host, &m.Port,
+		&incID, &incStarted, &incReason, &latency, &m.LastPingAt, &grace, &m.SpeculaID, &speculaName, &m.SpeculaUpgradeRequired, &m.Content, &m.MaxResponseMs, &m.Host, &m.Port,
 		&m.SendSet, &m.Expect, &m.ReadTimeoutSeconds, &m.MaxResponseBytes)
 	if err != nil {
 		return Monitor{}, err

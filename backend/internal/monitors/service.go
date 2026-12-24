@@ -19,6 +19,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/audit"
 	"github.com/proreta-io/proreta/backend/internal/authz"
+	"github.com/proreta-io/proreta/backend/internal/checks"
 	"github.com/proreta-io/proreta/backend/internal/incidents"
 	"github.com/proreta-io/proreta/backend/internal/monitorrequest"
 	"github.com/proreta-io/proreta/backend/internal/monitors/monitorsdb"
@@ -163,9 +164,13 @@ type HTTPSettings struct {
 	ExpectedStatus *string
 	// Method defaults to GET. Headers replaces the custom headers (nil keeps them). Body
 	// replaces the body: nil keeps it, an empty string removes it.
-	Method           *string
-	Headers          *[]HeaderInput
-	Body             *string
+	Method  *string
+	Headers *[]HeaderInput
+	Body    *string
+	// Content is the rule for the answer's body (content.go); nil keeps it, an empty Value removes
+	// it. MaxResponseMs is the response time limit; nil keeps it, 0 removes it.
+	Content          *checks.Content
+	MaxResponseMs    *int
 	IntervalSeconds  *int
 	TimeoutSeconds   *int
 	FailureThreshold *int
@@ -214,12 +219,15 @@ type UpdateInput struct {
 type httpConfig struct {
 	URL            string `json:"url"`
 	ExpectedStatus string `json:"expectedStatus"`
-	// Method is omitted for GET. Request is the sealed headers and body (monitorrequest); the
-	// names and the flag are kept in the clear so reads never open it.
-	Method      string   `json:"method,omitempty"`
-	HeaderNames []string `json:"headerNames,omitempty"`
-	BodySet     bool     `json:"bodySet,omitempty"`
-	Request     string   `json:"request,omitempty"`
+	// Method is omitted for GET. Request is the sealed headers, body and content rule
+	// (monitorrequest); the names, the flag and the rule are kept in the clear so reads never open it.
+	// The schedule functions look at the key "content", internal/checkresult at "maxResponseMs".
+	Method        string          `json:"method,omitempty"`
+	HeaderNames   []string        `json:"headerNames,omitempty"`
+	BodySet       bool            `json:"bodySet,omitempty"`
+	Request       string          `json:"request,omitempty"`
+	Content       *checks.Content `json:"content,omitempty"`
+	MaxResponseMs int             `json:"maxResponseMs,omitempty"`
 }
 
 // tcpConfig is monitors.config for type tcp.
@@ -399,6 +407,9 @@ func (s *Service) planHTTP(verr *validation.Error, a Actor, in CreateInput, p *c
 	}
 	threshold := orDefault(h.FailureThreshold, DefaultFailureThreshold)
 	checkThreshold(verr, fieldFailureThreshold, threshold)
+	if h.Content != nil && h.Content.Value == "" { // only an update removes a rule
+		verr.Add(fieldContent, "value is required")
+	}
 	p.httpCfg = httpConfig{URL: target, ExpectedStatus: expected}
 	var perr error
 	if p.httpCfg, p.httpSec, _, _, perr = s.planRequest(verr, p.httpCfg, a.TenantID, uuid.Nil, h); perr != nil {
@@ -597,11 +608,11 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 }
 
 // restartIfRetargeted restarts the monitor when the update gave it a new target (URL, host, port
-// or location, or a new send or expect rule): its history says nothing about the new check. A
+// or location, or a new send, expect or content rule): its history says nothing about the new check. A
 // monitor whose executor cannot run the new rule would otherwise keep a stale "up" forever. Like resume, and an open incident ends
 // without a notification.
 func (s *Service) restartIfRetargeted(ctx context.Context, tx pgx.Tx, q *monitorsdb.Queries, a Actor, id uuid.UUID, e *monitorEdit) error {
-	if !slices.Contains(e.changed, fieldURL) && !slices.Contains(e.changed, fieldHost) && !slices.Contains(e.changed, fieldPort) && !slices.Contains(e.changed, fieldTCPSend) && !slices.Contains(e.changed, fieldTCPExpect) && !e.locChanged {
+	if !slices.Contains(e.changed, fieldURL) && !slices.Contains(e.changed, fieldHost) && !slices.Contains(e.changed, fieldPort) && !slices.Contains(e.changed, fieldTCPSend) && !slices.Contains(e.changed, fieldTCPExpect) && !slices.Contains(e.changed, fieldContent) && !e.locChanged {
 		return nil
 	}
 	if err := s.restart(ctx, tx, q, a.TenantID, id, true); err != nil {

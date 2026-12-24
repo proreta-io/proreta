@@ -8,6 +8,7 @@ import {
   getMonitor,
   getMonitorStats,
   listChecks,
+  listGaps,
   listIncidents,
   pauseMonitor,
   POLL_MS,
@@ -70,6 +71,7 @@ import {
 } from "../lib/heartbeat";
 import {
   checkSettings,
+  contentSummary,
   tcpCheckSettings,
   tcpProbeSummary,
   targetText,
@@ -81,6 +83,7 @@ import {
   statusText,
 } from "../lib/monitors";
 import { axisLabels, incidentSpans, seriesSpan } from "../lib/ribbon";
+import { gapText } from "../lib/specula";
 import { useNow } from "../lib/useNow";
 import { ROLE_HINTS } from "../lib/roles";
 
@@ -316,6 +319,11 @@ function Header({
           {monitor.http && (
             <span className="text-caption text-muted-foreground">
               {checkSettings(monitor.http)}
+            </span>
+          )}
+          {monitor.http?.content && (
+            <span className="text-caption break-words text-muted-foreground">
+              Check: {contentSummary(monitor.http.content)}
             </span>
           )}
           {monitor.tcp && (
@@ -582,7 +590,60 @@ function ResponseTime({
           </p>
         </>
       )}
+      {monitor.location?.type === "specula" && (
+        <SkippedChecks key={monitor.id} monitorId={monitor.id} range={range} />
+      )}
     </section>
+  );
+}
+
+/** How many gaps are listed before "Show all". */
+const GAPS_SHOWN = 3;
+
+/** The checks the Specula skipped, under the chart; nothing when there are none. */
+function SkippedChecks({ monitorId, range }: { monitorId: string; range: StatsRange }) {
+  const [all, setAll] = useState(false);
+  // The API goes back 7 days at most.
+  const gapsRange = range === "30d" ? "7d" : range;
+  const gaps = useQuery({
+    queryKey: queryKeys.gaps(monitorId, gapsRange),
+    queryFn: async () => ({ ...(await listGaps(monitorId, gapsRange)), range: gapsRange }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 4 * POLL_MS,
+  });
+  if (gaps.isPending) return null;
+  if (!gaps.data) {
+    return (
+      <ErrorState
+        variant="section"
+        title="Cannot load skipped checks"
+        onRetry={() => void gaps.refetch()}
+      />
+    );
+  }
+  const items = gaps.data.items;
+  if (items.length === 0) return null;
+  return (
+    <div role="group" aria-labelledby="skipped-checks" className="flex flex-col gap-2">
+      <h3 id="skipped-checks" className="text-[14px] font-semibold">
+        Skipped checks, last {gaps.data.range === "7d" ? "7 days" : "24 hours"}
+      </h3>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {(all ? items : items.slice(0, GAPS_SHOWN)).map((g) => (
+          <li key={`${g.from}-${g.to}`}>{gapText(g)}</li>
+        ))}
+      </ul>
+      {items.length > GAPS_SHOWN && (
+        <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${items.length}`}
+        </Button>
+      )}
+      <p className="text-caption text-muted-foreground">
+        The reason is what the Specula reported for that hour, for all its monitors together. Gaps
+        of the last 24 hours can still fill: a Specula that was offline sends its results late.
+        {items.length === 100 && " Only the newest 100 gaps are listed."}
+      </p>
+    </div>
   );
 }
 

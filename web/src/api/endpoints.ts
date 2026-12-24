@@ -19,6 +19,8 @@ export type SpeculaUpdate = Schemas["SpeculaUpdate"];
 export type SpeculaCreated = Schemas["SpeculaCreated"];
 export type SpeculaStatus = Schemas["SpeculaStatus"];
 export type SlotLossReason = Schemas["SlotLossReason"];
+export type MonitorGap = Schemas["MonitorGap"];
+export type GapsRange = Exclude<StatsRange, "30d">;
 export type MonitorLocationInput = Schemas["MonitorLocationInput"];
 export type Channel = Schemas["Channel"];
 export type ChannelCreate = Schemas["ChannelCreate"];
@@ -95,6 +97,7 @@ export const queryKeys = {
   monitor: (id: string) => ["monitors", id] as const,
   stats: (id: string, range: StatsRange) => ["monitors", id, "stats", range] as const,
   checks: (id: string) => ["monitors", id, "checks"] as const,
+  gaps: (id: string, range: GapsRange) => ["monitors", id, "gaps", range] as const,
   incidents: (id: string) => ["monitors", id, "incidents"] as const,
   specula: ["specula"] as const,
   speculaLosses: (id: string, range: StatsRange) => ["specula", id, "slot-losses", range] as const,
@@ -282,6 +285,14 @@ export const listChecks = (monitorId: string, limit = 20) =>
   unwrap(
     client.GET("/api/v1/monitors/{monitorId}/checks", {
       params: { path: { monitorId }, query: { limit } },
+    }),
+  );
+
+/** The checks a Specula skipped for the monitor, newest first, at most 100. */
+export const listGaps = (monitorId: string, range: GapsRange) =>
+  unwrap(
+    client.GET("/api/v1/monitors/{monitorId}/gaps", {
+      params: { path: { monitorId }, query: { range } },
     }),
   );
 

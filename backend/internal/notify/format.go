@@ -12,6 +12,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+
+	"github.com/proreta-io/proreta/backend/internal/checks"
 )
 
 // Kinds of outbox deliveries (notification_deliveries.kind).
@@ -290,6 +292,14 @@ func reasonText(kind string) string {
 		return "unknown"
 	case "heartbeat_missed": // monitors.ErrorKindHeartbeatMissed
 		return "heartbeat_missed (no ping within the expected interval and grace)"
+	case checks.KindUnexpectedContent:
+		return "unexpected_content (the answer did not pass the content check)"
+	case checks.KindUnreadableContent:
+		return "unreadable_content (the answer is compressed, incomplete, not text or not JSON, so the content check cannot run)"
+	case checks.KindContentTooLarge:
+		return "content_too_large (the answer is too large for the content check)"
+	case checks.KindSlowResponse:
+		return "slow_response (the answer was slower than the response time limit)"
 	}
 	return kind
 }

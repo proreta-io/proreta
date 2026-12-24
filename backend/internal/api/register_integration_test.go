@@ -446,6 +446,7 @@ func TestIntegrationRegisteredTenantsAreIsolated(t *testing.T) {
 	for _, rq := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/monitors/" + id, ""},
 		{http.MethodGet, "/api/v1/monitors/" + id + "/checks", ""},
+		{http.MethodGet, "/api/v1/monitors/" + id + "/gaps", ""},
 		{http.MethodGet, "/api/v1/monitors/" + id + "/stats", ""},
 		{http.MethodGet, "/api/v1/monitors/" + id + "/incidents", ""},
 		{http.MethodGet, "/api/v1/monitors/" + hbID + "/incidents", ""},

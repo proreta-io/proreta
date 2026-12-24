@@ -834,6 +834,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/monitors/{monitorId}/gaps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Checks a Specula skipped for a monitor
+     * @description The gaps in the history of a monitor that runs at a Specula: runs of checks its schedule
+     *     expected in the range ending now and that have no result, newest first, at most 100. A
+     *     pause ends a gap, an edit of the monitor does not. A monitor that never ran at a Specula
+     *     has none.
+     *
+     *     A gap of the last 24 hours can still fill: a Specula that was offline sends its results up
+     *     to 24 hours late. Checks of the last three minutes are not listed yet, and neither is a gap
+     *     that lies wholly in the first three minutes after the monitor was created, resumed or edited:
+     *     the Specula learns the new schedule in that time. For an older executor that does not run
+     *     from a schedule the numbers are approximate, and a single skipped check is not listed.
+     *
+     *     `reason` is a best effort: the reason the Specula reported most in the UTC hours of the
+     *     gap, for all its monitors together. Proreta counts a loss in the hour it was told about it,
+     *     which after an outage is later than the skipped check. `unknown` means that the Specula
+     *     reported nothing in those hours. The other values are explained in `getSpeculaSlotLosses`.
+     */
+    get: operations["listMonitorGaps"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/monitors/{monitorId}/incidents": {
     parameters: {
       query?: never;
@@ -4521,6 +4558,29 @@ export interface components {
      *     Write-only: stored encrypted and never returned. On update an empty string removes the body.
      */
     HttpBody: string;
+    /**
+     * @description What the answer's body must or must not contain, checked after the status. `contains` and
+     *     `not_contains` look for `value` as a case-sensitive text. `json_field` compares the JSON
+     *     field at `field` with `value`: a string without its quotes, a number, `true`, `false` or
+     *     `null` as the answer writes it. An object or an array never matches. The check reads at
+     *     most 256 KiB of the body. A larger body in which the text was not found, a compressed body
+     *     and a body that is not text (for `json_field`: not JSON) fail the check in every mode. The
+     *     body is never stored or returned. The rule is returned as saved, so do not put a secret in
+     *     it. On update an empty `value` removes the rule.
+     */
+    HttpContent: {
+      /** @enum {string} */
+      mode: "contains" | "not_contains" | "json_field";
+      /** @example ok */
+      value: string;
+      /**
+       * @description Required for `json_field`, refused for the other modes. The path of the field: names
+       *     separated by dots, at most 10 parts. A whole number selects an array element, as in
+       *     `checks.0.status`. A name that contains a dot cannot be selected.
+       * @example status
+       */
+      field?: string;
+    };
     /** @description The settings of an HTTPS monitor in a create request */
     HttpSettings: {
       /**
@@ -4533,6 +4593,12 @@ export interface components {
       /** @description Custom request headers, at most 10; a name may appear once */
       headers?: components["schemas"]["HttpHeaderInput"][];
       body?: components["schemas"]["HttpBody"];
+      content?: components["schemas"]["HttpContent"];
+      /**
+       * @description Response time limit in milliseconds. A correct answer with a longer response time
+       *     (measured to the response headers) is a failed check, `slow_response`. 0 means no limit.
+       */
+      maxResponseMs?: number;
       /**
        * @description Check interval in seconds; 60 is the only accepted value (422 otherwise)
        * @default 60
@@ -4613,6 +4679,12 @@ export interface components {
       /** @description Replaces the custom headers; omit to keep them, send `[]` to remove them all */
       headers?: components["schemas"]["HttpHeaderInput"][];
       body?: components["schemas"]["HttpBody"];
+      content?: components["schemas"]["HttpContent"];
+      /**
+       * @description Response time limit in milliseconds. A correct answer with a longer response time
+       *     (measured to the response headers) is a failed check, `slow_response`. 0 means no limit.
+       */
+      maxResponseMs?: number;
       /** @description Accepted only with the current value (60) */
       intervalSeconds?: number;
       /** @description Accepted only with the current value (10) */
@@ -4709,7 +4781,11 @@ export interface components {
      *     answer within the timeout), `blocked_address` (the target resolved to a blocked, for
      *     example private, address), `bad_port` (a connection or redirect to a port other than 443),
      *     `redirect` (too many redirects or a redirect to a non-HTTPS URL), `unexpected_status`
-     *     (the answer's status did not match `expectedStatus`), `other` (any other failure) and,
+     *     (the answer's status did not match `expectedStatus`), `unexpected_content` (the answer did
+     *     not pass the `content` rule), `unreadable_content` (the `content` rule could not be checked:
+     *     the body is compressed, incomplete, not text or not JSON), `content_too_large` (the text was
+     *     not found in the first 256 KiB, or the JSON is larger), `slow_response` (the answer was
+     *     correct but took longer than `maxResponseMs`), `other` (any other failure) and,
      *     for heartbeats, `heartbeat_missed` (no ping before the deadline) and, for a monitor that runs on
      *     a Specula, `agent_offline` (the Specula went silent). New values may be added:
      *     clients must show an unknown value as it is.
@@ -4807,6 +4883,9 @@ export interface components {
       headerNames: string[];
       /** @description Whether the monitor sends a body; the body itself is never returned */
       bodySet: boolean;
+      content?: components["schemas"]["HttpContent"];
+      /** @description Response time limit in milliseconds; absent when there is none */
+      maxResponseMs?: number;
       /** @description Check interval in seconds */
       intervalSeconds: number;
       /** @description Request deadline in seconds, including redirects */
@@ -4967,6 +5046,39 @@ export interface components {
       /** Format: double */
       p95Ms: number | null;
       series: components["schemas"]["LatencyPoint"][];
+    };
+    /**
+     * @description A `SlotLossReason`, or `unknown`
+     * @enum {string}
+     */
+    MonitorGapReason:
+      | "busy"
+      | "late"
+      | "scheduleExpired"
+      | "bufferSize"
+      | "bufferAge"
+      | "rejected"
+      | "superseded"
+      | "tooOld"
+      | "unreadable"
+      | "unknown";
+    MonitorGap: {
+      /**
+       * Format: date-time
+       * @description Scheduled time of the first skipped check
+       */
+      from: string;
+      /**
+       * Format: date-time
+       * @description Scheduled time of the last skipped check; equal to `from` when one was skipped
+       */
+      to: string;
+      /** @description How many checks were skipped */
+      skippedSlots: number;
+      reason: components["schemas"]["MonitorGapReason"];
+    };
+    MonitorGapList: {
+      items: components["schemas"]["MonitorGap"][];
     };
     Check: {
       /** Format: date-time */
@@ -5265,6 +5377,11 @@ export interface components {
       speculaId?: string;
       /** @description Its name, when `type` is `specula` */
       speculaName?: string;
+      /**
+       * @description True when the Specula's version cannot run this monitor's check. The check does not run
+       *     and the monitor is `unknown` until you upgrade the Specula. Absent otherwise.
+       */
+      upgradeRequired?: boolean;
     };
     /**
      * @description `cloud` runs the monitor from Proreta (public HTTPS targets, or public hosts for tcp). `specula` runs it at a
@@ -8529,6 +8646,36 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CheckList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listMonitorGaps: {
+    parameters: {
+      query?: {
+        /** @description Time range ending now, at most 7 days */
+        range?: "24h" | "7d";
+      };
+      header?: never;
+      path: {
+        /** @description Monitor id; a value that is not a UUID is answered with 400 */
+        monitorId: components["parameters"]["MonitorId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The gaps in the range */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MonitorGapList"];
         };
       };
       400: components["responses"]["BadRequest"];

@@ -41,6 +41,9 @@ type Recorder struct {
 // opened says the result created an incident; the caller counts it (Incidents.CountOpened) once its
 // transaction has committed.
 func (r Recorder) Write(ctx context.Context, tx pgx.Tx, lease scheduler.Lease, interval time.Duration, res checks.Result) (ok, opened bool, permanent string, err error) {
+	if err := limitResponseTime(ctx, tx, lease.TenantID, lease.MonitorID, &res); err != nil {
+		return false, false, "", err
+	}
 	if err := results.Insert(ctx, tx, results.Row{
 		TenantID: lease.TenantID, MonitorID: lease.MonitorID, LocationID: lease.LocationID, CheckedAt: res.CheckedAt,
 		OK: res.OK, StatusCode: res.StatusCode, LatencyMs: res.LatencyMs, ErrorKind: res.ErrorKind, TLSNotAfter: res.TLSNotAfter,
@@ -53,6 +56,24 @@ func (r Recorder) Write(ctx context.Context, tx pgx.Tx, lease scheduler.Lease, i
 	}
 	opened, permanent, err = r.apply(ctx, tx, lease.TenantID, lease.MonitorID, lease.LocationID, r.Clock.Now(), false, res)
 	return err == nil, opened, permanent, err
+}
+
+// limitResponseTime fails a passed check that was slower than the monitor's limit. It runs here, on
+// the reported latency, so the limit holds for every executor, also one that does not know it. The
+// limit is the one in force now, also for a replayed slot.
+func limitResponseTime(ctx context.Context, tx pgx.Tx, tenantID, monitorID uuid.UUID, res *checks.Result) error {
+	if !res.OK {
+		return nil
+	}
+	var limit *int
+	err := tx.QueryRow(ctx, `SELECT (config ->> 'maxResponseMs')::integer FROM monitors WHERE tenant_id = $1 AND id = $2`, tenantID, monitorID).Scan(&limit)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) { // a missing monitor is handled below, as before
+		return err
+	}
+	if limit != nil && res.LatencyMs > *limit {
+		res.OK, res.ErrorKind = false, checks.KindSlowResponse
+	}
+	return nil
 }
 
 // apply runs the state machine in a nested savepoint: a permanent error undoes only its part, the
@@ -105,6 +126,9 @@ const rollupLookback = 3 * time.Hour
 // There is no lease. late says the slot is a replay (see incidents.ResultInput.Late). The caller has validated the slot against the monitor's epoch. opened
 // and permanent have the meaning they have for Write.
 func (r Recorder) WriteSlot(ctx context.Context, tx pgx.Tx, tenantID, monitorID, locationID uuid.UUID, res checks.Result, late bool) (opened bool, permanent string, err error) {
+	if err := limitResponseTime(ctx, tx, tenantID, monitorID, &res); err != nil {
+		return false, "", err
+	}
 	if err := results.Insert(ctx, tx, results.Row{
 		TenantID: tenantID, MonitorID: monitorID, LocationID: locationID, CheckedAt: res.CheckedAt,
 		OK: res.OK, StatusCode: res.StatusCode, LatencyMs: res.LatencyMs, ErrorKind: res.ErrorKind, TLSNotAfter: res.TLSNotAfter,

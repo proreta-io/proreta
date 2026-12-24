@@ -418,6 +418,7 @@ var operations = map[string]Permission{
 	"getmonitor":           "monitor.read",
 	"getmonitorstats":      "monitor.read",
 	"listmonitorchecks":    "monitor.read",
+	"listmonitorgaps":      "monitor.read",
 	"listmonitorincidents": "incident.read",
 	"listchannels":         "channel.read",
 	"listspecula":          "specula.read",
