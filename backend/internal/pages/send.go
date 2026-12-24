@@ -104,7 +104,7 @@ func Next(ctx context.Context, tx pgx.Tx, c Claim, botID int64) (Work, error) {
 	var reported string
 	var age, untold float64
 	err := tx.QueryRow(ctx, `SELECT p.id, p.incident_id, p.state, coalesce(p.detail, ''), p.reason, p.attempts, p.person_id, p.caller_id, p.reported_state, t.name,
-			CASE WHEN m.id IS NOT NULL THEN m.acknowledged_at IS NOT NULL ELSE i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged END,
+			CASE WHEN m.id IS NOT NULL THEN m.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR m.acknowledged_at > p.created_at) ELSE i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged END,
 			CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL ELSE i.resolved_at IS NOT NULL END, t.status = 'active', p.next_at <= now(), extract(epoch FROM now() - p.created_at)::float8, extract(epoch FROM now() - coalesce(p.ended_at, p.created_at))::float8
 		FROM pages p JOIN incidents i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
 			LEFT JOIN incidents m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id JOIN tenants t ON t.id = p.tenant_id

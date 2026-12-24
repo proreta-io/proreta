@@ -50,7 +50,8 @@ GRANT SELECT, INSERT, UPDATE ON pages TO proreta_api;
 GRANT SELECT, UPDATE ON pages TO proreta_worker;
 
 -- The organizations take turns: the oldest page of each one first. A merged incident counts with the
--- state of the one it was merged into. A page of a suspended organization is claimed to end it.
+-- state of the one it was merged into. An acknowledge from before a page does not end the page if its
+-- incident was acknowledged already. A page of a suspended organization is claimed to end it.
 -- +goose StatementBegin
 CREATE FUNCTION claim_pages(n integer) RETURNS TABLE(tenant_id uuid, id uuid, claim_token uuid)
     LANGUAGE sql SECURITY DEFINER
@@ -68,7 +69,8 @@ CREATE FUNCTION claim_pages(n integer) RETURNS TABLE(tenant_id uuid, id uuid, cl
           AND ((p.reported_state <> p.state AND p.report_at <= now())
                OR (p.state IN ('waiting', 'active')
                    AND (p.next_at <= now() OR t.status <> 'active'
-                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL OR m.acknowledged_at IS NOT NULL
+                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL
+                                     OR (m.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR m.acknowledged_at > p.created_at))
                                 ELSE i.resolved_at IS NOT NULL OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged) END)))
     ), picked AS (
         SELECT d.tenant_id, d.id FROM due AS d
@@ -128,12 +130,15 @@ CREATE OR REPLACE FUNCTION telegram_take_stale_buttons(n integer) RETURNS TABLE(
         SELECT m.tenant_id, m.id
         FROM telegram_messages AS m
         JOIN incidents AS i ON i.tenant_id = m.tenant_id AND i.id = m.incident_id
+        LEFT JOIN incidents AS into_i ON into_i.tenant_id = i.tenant_id AND into_i.id = i.merged_into_id
         LEFT JOIN pages AS p ON p.tenant_id = m.tenant_id AND p.id = m.page_id
         WHERE m.has_button
           AND ((i.resolved_at IS NOT NULL AND (m.page_id IS NULL OR i.merged_into_id IS NULL))
                OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
                OR p.state IN ('acknowledged', 'failed', 'cancelled')
-               OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))
+               OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged)
+               OR (p.state = 'no_answer' AND (into_i.resolved_at IS NOT NULL
+                   OR (into_i.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR into_i.acknowledged_at > p.created_at)))))
         ORDER BY m.created_at
         LIMIT least(greatest(n, 0), 100)
         FOR UPDATE OF m SKIP LOCKED

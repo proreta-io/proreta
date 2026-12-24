@@ -407,6 +407,9 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 // in one tenant transaction. It runs even if the send context was cancelled meanwhile.
 func (r *Deliverer) finish(ctx context.Context, log *slog.Logger, dl delivery, channelType string, o outcome) {
 	ctx = context.WithoutCancel(ctx)
+	if o.status == statusThrottled && r.d.Clock.Now().Sub(dl.CreatedAt) >= throttledMax {
+		o.status = statusFailed // finish_delivery ends it too; here so that the metric and the log say it
+	}
 	var errText *string
 	if o.errKind != "" {
 		errText = &o.errKind

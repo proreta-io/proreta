@@ -481,6 +481,33 @@ func TestIntegrationTelegramPageMergedAndSuspended(t *testing.T) {
 	}
 	w.work()
 
+	// A page about an acknowledged incident goes on when that is merged into another one that was
+	// acknowledged before the page. Unanswered, its buttons go away with the incident that is left.
+	third, fourth := w.incident(w.alpha, ""), w.incident(w.alpha, "")
+	pgtest.MustExec(t, w.admin, `UPDATE incidents SET acknowledged_at = now() - interval '1 hour' WHERE id IN ('`+third+`', '`+fourth+`')`)
+	start(3, third)
+	w.work()
+	w.call(200, "POST", "/api/v1/incidents/"+third+"/merge", `{"intoId":"`+fourth+`"}`, "owner")
+	for range 2 {
+		w.later("2 minutes")
+		if sent = w.work(); !strings.Contains(textOf(sent["82"]), "of 3") {
+			t.Fatalf("an acknowledge from before the page ended it: %v", sent)
+		}
+	}
+	w.later("2 minutes")
+	w.work()
+	buttons := func() string {
+		return w.one(`SELECT count(*)::text FROM telegram_messages m JOIN pages p ON p.id = m.page_id WHERE m.has_button AND p.incident_id = $1`, third)
+	}
+	if got := w.one(`SELECT state FROM pages WHERE incident_id = $1`, third); got != "no_answer" || buttons() != "3" {
+		t.Fatalf("unanswered: %s, %s buttons", got, buttons())
+	}
+	pgtest.MustExec(t, w.admin, `UPDATE incidents SET status = 'resolved', resolved_at = now(), resolve_reason = 'recovered' WHERE id = '`+fourth+`'`)
+	w.bots.RunOnce(context.Background())
+	if buttons() != "0" {
+		t.Fatalf("%s buttons stay", buttons())
+	}
+
 	// Suspended while the page runs: the caller hears that it ended.
 	start(2, w.incident(w.alpha, ""))
 	w.work()

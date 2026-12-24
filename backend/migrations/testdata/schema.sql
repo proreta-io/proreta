@@ -3262,7 +3262,8 @@ AS $function$
           AND ((p.reported_state <> p.state AND p.report_at <= now())
                OR (p.state IN ('waiting', 'active')
                    AND (p.next_at <= now() OR t.status <> 'active'
-                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL OR m.acknowledged_at IS NOT NULL
+                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL
+                                     OR (m.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR m.acknowledged_at > p.created_at))
                                 ELSE i.resolved_at IS NOT NULL OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged) END)))
     ), picked AS (
         SELECT d.tenant_id, d.id FROM due AS d
@@ -5128,12 +5129,15 @@ AS $function$
         SELECT m.tenant_id, m.id
         FROM telegram_messages AS m
         JOIN incidents AS i ON i.tenant_id = m.tenant_id AND i.id = m.incident_id
+        LEFT JOIN incidents AS into_i ON into_i.tenant_id = i.tenant_id AND into_i.id = i.merged_into_id
         LEFT JOIN pages AS p ON p.tenant_id = m.tenant_id AND p.id = m.page_id
         WHERE m.has_button
           AND ((i.resolved_at IS NOT NULL AND (m.page_id IS NULL OR i.merged_into_id IS NULL))
                OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
                OR p.state IN ('acknowledged', 'failed', 'cancelled')
-               OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged))
+               OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged)
+               OR (p.state = 'no_answer' AND (into_i.resolved_at IS NOT NULL
+                   OR (into_i.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR into_i.acknowledged_at > p.created_at)))))
         ORDER BY m.created_at
         LIMIT least(greatest(n, 0), 100)
         FOR UPDATE OF m SKIP LOCKED

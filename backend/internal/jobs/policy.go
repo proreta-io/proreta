@@ -32,6 +32,9 @@ const (
 	statusThrottled = "throttled"
 )
 
+// throttledMax is how long finish_delivery retries a throttled delivery.
+const throttledMax = time.Hour
+
 // outcome is what to record for one attempt.
 type outcome struct {
 	status string
