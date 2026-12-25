@@ -375,14 +375,15 @@ func TestIntegrationSpeculaWithoutContentCapability(t *testing.T) {
 		caps           string
 		changed        int
 		content, probe string
-	}{{`{tcp,tcp/probe,http/content}`, 0, "up", "up"}, {`{tcp,http/content}`, 1, "up", "unknown"},
-		{`{tcp,tcp/probe}`, 1, "unknown", "unknown"}, {`{tcp}`, 0, "unknown", "unknown"}} {
+		connect        string
+	}{{`{tcp,tcp/probe,http/content}`, 0, "up", "up", "up"}, {`{tcp,http/content}`, 1, "up", "unknown", "up"},
+		{`{tcp,tcp/probe}`, 1, "unknown", "unknown", "up"}, {`{tcp}`, 0, "unknown", "unknown", "up"}, {`{}`, 1, "unknown", "unknown", "unknown"}} {
 		pgtest.MustExec(t, admin, `UPDATE specula_agents SET last_seen_at = now(), capabilities = '`+step.caps+`' WHERE id = '`+s.ID.String()+`'`)
 		var n int
 		if err := db.WithTx(ctx, worker, func(tx pgx.Tx) error { return tx.QueryRow(ctx, `SELECT specula_mark_unreachable()`).Scan(&n) }); err != nil {
 			t.Fatal(err)
 		}
-		for id, want := range map[uuid.UUID]string{plain: "up", connect: "up", content: step.content, probe: step.probe} {
+		for id, want := range map[uuid.UUID]string{plain: "up", connect: step.connect, content: step.content, probe: step.probe} {
 			var got string
 			if err := admin.QueryRow(ctx, `SELECT status FROM monitor_state WHERE monitor_id = $1`, id).Scan(&got); err != nil {
 				t.Fatal(err)
