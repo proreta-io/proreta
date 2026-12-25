@@ -121,16 +121,6 @@ func (c SlotCounters) Values() map[string]int64 {
 	}
 }
 
-// Valid reports whether every counter is within 0..MaxSlotCounter.
-func (c SlotCounters) Valid() bool {
-	for _, v := range c.Values() {
-		if v < 0 || v > MaxSlotCounter {
-			return false
-		}
-	}
-	return true
-}
-
 // MaxClockOffsetMs bounds ClockOffsetMs (about 31 years); a hello beyond it is a 400.
 const MaxClockOffsetMs = 1_000_000_000_000
 

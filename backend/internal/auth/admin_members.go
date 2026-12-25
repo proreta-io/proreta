@@ -105,23 +105,6 @@ func (s *Service) SetMember(ctx context.Context, a Actor, userID uuid.UUID, role
 	return m, action, nil
 }
 
-// AdminRemoveMember is RemoveMember for the platform admin; a must come from PlatformActor.
-func (s *Service) AdminRemoveMember(ctx context.Context, a Actor, userID uuid.UUID) error {
-	if !a.platform {
-		return authz.ErrForbidden
-	}
-	return s.RemoveMember(ctx, a, userID)
-}
-
-// AdminCreateInvitation is CreateInvitationFor for the platform admin; a must come from
-// PlatformActor.
-func (s *Service) AdminCreateInvitation(ctx context.Context, a Actor, in InvitationInput) (Invitation, string, bool, error) {
-	if !a.platform {
-		return Invitation{}, "", false, authz.ErrForbidden
-	}
-	return s.CreateInvitationFor(ctx, a, in)
-}
-
 // AdminRevokeInvitation is RevokeInvitation for the platform admin; revoked is false when the
 // invitation was already closed. a must come from PlatformActor.
 func (s *Service) AdminRevokeInvitation(ctx context.Context, a Actor, id uuid.UUID) (revoked bool, err error) {

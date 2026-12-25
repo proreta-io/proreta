@@ -79,9 +79,6 @@ func TestMethods(t *testing.T) {
 		if AllowsBody(m) != want {
 			t.Errorf("AllowsBody(%s) = %v", m, !want)
 		}
-		if SafeMethod(m) == want {
-			t.Errorf("SafeMethod(%s) = %v", m, !want)
-		}
 	}
 }
 

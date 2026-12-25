@@ -136,7 +136,7 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 		return a.Access.HoldsOrgSecurity(p)
 	case p == "incident.read" || p == "postmortem.read":
 		// A project role reads only the organization incidents that list its project.
-		return a.Access.HoldsOrgWide(p) || in.listed
+		return a.Access.HoldsIncident(p) || in.listed
 	case p == "incident.manage" || p == "postmortem.publish":
 		return a.Access.Holds(p)
 	}
@@ -144,7 +144,7 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 }
 
 // orgIncidents reports whether the actor may read organization incidents.
-func (a Actor) orgIncidents() bool { return a.Access.HoldsOrgWide("incident.read") }
+func (a Actor) orgIncidents() bool { return a.Access.HoldsIncident("incident.read") }
 
 // orgSecurity reports whether the actor may read organization security findings and incidents,
 // all of them whatever their visibility: an owner or maintainer, or a person with security access.
@@ -306,7 +306,7 @@ func (m *Manager) load(ctx context.Context, q *incidentsdb.Queries, a Actor, id 
 		return Incident{}, fmt.Errorf("incidents: get: %w", err)
 	}
 	in := fromRow(r)
-	if in.Organization() && !in.OrgSecurity() && !a.Access.HoldsOrgWide("incident.read") {
+	if in.Organization() && !in.OrgSecurity() && !a.Access.HoldsIncident("incident.read") {
 		if ids := a.Access.ScopeFor("incident.read").IDs; len(ids) > 0 {
 			if in.listed, err = q.IncidentListsProjects(ctx, incidentsdb.IncidentListsProjectsParams{TenantID: a.TenantID, IncidentID: id, ProjectIds: ids}); err != nil {
 				return Incident{}, fmt.Errorf("incidents: listed: %w", err)
