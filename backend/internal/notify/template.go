@@ -31,7 +31,7 @@ var Placeholders = []string{
 	"project.name", "organization.name",
 	"incident.id", "incident.startedAt", "incident.resolvedAt", "incident.duration",
 	"specula.id", "specula.name", "error.kind", "tls.expiresAt", "tls.daysLeft", "late", "reopened", "observedAt", "link",
-	"incident.title", "incident.severity", "incident.status", "incident.url", "update.body",
+	"incident.title", "incident.severity", "incident.status", "incident.url", "update.body", "incident.acknowledgedBy",
 }
 
 // Template defaults, used when a channel is created without a template.
@@ -173,7 +173,7 @@ func ValidateTemplate(contentType, tpl string) string {
 		sparse := SampleData("https://proreta.example")
 		for _, k := range []string{"monitor.id", "specula.id", "specula.name", "error.kind", "incident.id", "incident.startedAt",
 			"incident.resolvedAt", "incident.duration", "tls.expiresAt", "tls.daysLeft", "observedAt",
-			"incident.title", "incident.severity", "incident.status", "incident.url", "update.body"} {
+			"incident.title", "incident.severity", "incident.status", "incident.url", "update.body", "incident.acknowledgedBy"} {
 			sparse[k] = ""
 		}
 		if out, err := RenderTemplate(contentType, tpl, sparse); err == nil {
@@ -203,31 +203,32 @@ func jsonProblem(s string) string {
 // quotes on purpose, so a preview shows how values are escaped.
 func SampleData(publicURL string) map[string]string {
 	return map[string]string{
-		"event":               EventTest,
-		"status":              "down",
-		"monitor.id":          "0190a8d0-0000-7000-8000-000000000001",
-		"monitor.name":        `Example "API" monitor`,
-		"monitor.url":         "https://example.com/health",
-		"monitor.type":        "http",
-		"project.name":        "Default",
-		"organization.name":   "Example Inc.",
-		"incident.id":         "0190a8d0-0000-7000-8000-000000000002",
-		"incident.startedAt":  "2026-01-02T03:04:05Z",
-		"incident.resolvedAt": "2026-01-02T03:09:05Z",
-		"incident.duration":   "5m",
-		"specula.id":          "0190a8d0-0000-7000-8000-000000000003",
-		"specula.name":        "Office network",
-		"error.kind":          "timeout",
-		"tls.expiresAt":       "2026-02-01T00:00:00Z",
-		"tls.daysLeft":        "30",
-		"late":                "false",
-		"reopened":            "false",
-		"observedAt":          "",
-		"link":                strings.TrimRight(publicURL, "/") + "/monitors/0190a8d0-0000-7000-8000-000000000001",
-		"incident.title":      `Checkout "errors" for some customers`,
-		"incident.severity":   "sev2",
-		"incident.status":     "investigating",
-		"incident.url":        strings.TrimRight(publicURL, "/") + "/incidents/0190a8d0-0000-7000-8000-000000000002",
-		"update.body":         "We are looking into it.",
+		"event":                   EventTest,
+		"status":                  "down",
+		"monitor.id":              "0190a8d0-0000-7000-8000-000000000001",
+		"monitor.name":            `Example "API" monitor`,
+		"monitor.url":             "https://example.com/health",
+		"monitor.type":            "http",
+		"project.name":            "Default",
+		"organization.name":       "Example Inc.",
+		"incident.id":             "0190a8d0-0000-7000-8000-000000000002",
+		"incident.startedAt":      "2026-01-02T03:04:05Z",
+		"incident.resolvedAt":     "2026-01-02T03:09:05Z",
+		"incident.duration":       "5m",
+		"specula.id":              "0190a8d0-0000-7000-8000-000000000003",
+		"specula.name":            "Office network",
+		"error.kind":              "timeout",
+		"tls.expiresAt":           "2026-02-01T00:00:00Z",
+		"tls.daysLeft":            "30",
+		"late":                    "false",
+		"reopened":                "false",
+		"observedAt":              "",
+		"link":                    strings.TrimRight(publicURL, "/") + "/monitors/0190a8d0-0000-7000-8000-000000000001",
+		"incident.title":          `Checkout "errors" for some customers`,
+		"incident.severity":       "sev2",
+		"incident.status":         "investigating",
+		"incident.url":            strings.TrimRight(publicURL, "/") + "/incidents/0190a8d0-0000-7000-8000-000000000002",
+		"update.body":             "We are looking into it.",
+		"incident.acknowledgedBy": "Alex Example",
 	}
 }

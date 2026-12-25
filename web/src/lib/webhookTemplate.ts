@@ -7,7 +7,7 @@ export const WEBHOOK_URL_MAX = 2048;
 export const placeholders: { name: string; help: string }[] = [
   {
     name: "event",
-    help: "opened, resolved, reminder, tls_expiring, agent_offline, agent_online or test",
+    help: "opened, resolved, reminder, acknowledged, tls_expiring, agent_offline, agent_online or test",
   },
   { name: "status", help: "down, up, offline or online" },
   { name: "monitor.id", help: "Monitor id" },
@@ -20,8 +20,9 @@ export const placeholders: { name: string; help: string }[] = [
   { name: "incident.startedAt", help: "RFC 3339, UTC" },
   { name: "incident.resolvedAt", help: "RFC 3339, UTC; empty while down" },
   { name: "incident.duration", help: "For example 5m; resolved and reminder only" },
-  { name: "specula.id", help: "Specula id; Specula events only" },
-  { name: "specula.name", help: "Specula name; Specula events only" },
+  { name: "incident.acknowledgedBy", help: "Who acknowledged the incident" },
+  { name: "specula.id", help: "Specula id; empty for monitors" },
+  { name: "specula.name", help: "Specula name; empty for monitors" },
   { name: "error.kind", help: "Why the monitor went down" },
   { name: "tls.expiresAt", help: "TLS expiry events only" },
   { name: "tls.daysLeft", help: "TLS expiry events only" },

@@ -106,6 +106,12 @@ func WebhookValues(kind string, raw []byte, publicURL string, c WebhookContext) 
 	case DeliveryReminder:
 		v["event"], v["status"] = "reminder", "down"
 		v["incident.duration"] = HumanDuration(time.Duration(p.DurationSeconds) * time.Second)
+	case DeliveryAcknowledged:
+		v["event"], v["status"] = "acknowledged", "down"
+		if p.SpeculaID != nil {
+			v["status"] = "offline"
+		}
+		v["incident.acknowledgedBy"] = p.AcknowledgedBy
 	case DeliveryResolved:
 		v["event"], v["status"] = "resolved", "up"
 		v["incident.duration"] = HumanDuration(time.Duration(p.DurationSeconds) * time.Second)
@@ -148,6 +154,7 @@ func incidentValues(kind string, p Payload, publicURL string) (map[string]string
 		"project.name": p.ProjectName, "organization.name": p.OrganizationName,
 		"incident.id": p.IncidentID.String(), "incident.title": p.Title, "incident.severity": p.Severity,
 		"incident.status": p.Status, "incident.url": u, "update.body": fitEscaped(p.Body, maxWebhookUpdateBody), "link": u,
+		"incident.acknowledgedBy": p.AcknowledgedBy,
 	}
 	if p.StartedAt != nil {
 		v["incident.startedAt"] = p.StartedAt.UTC().Format(time.RFC3339)

@@ -109,7 +109,8 @@ func (m *Manager) SetStatus(ctx context.Context, a Actor, id uuid.UUID, in Statu
 }
 
 // Acknowledge records that a person took the incident (acknowledged_at); allowed on automatic
-// incidents too. A second acknowledge changes nothing and returns the incident as it is.
+// incidents too. It stops the reminders and tells the channels who it was. A second acknowledge
+// changes nothing and returns the incident as it is.
 func (m *Manager) Acknowledge(ctx context.Context, a Actor, id uuid.UUID) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -122,10 +123,14 @@ func (m *Manager) Acknowledge(ctx context.Context, a Actor, id uuid.UUID) (Incid
 			if err := q.AcknowledgeIncident(ctx, incidentsdb.AcknowledgeIncidentParams{AcknowledgedAt: &now, TenantID: a.TenantID, ID: id}); err != nil {
 				return fmt.Errorf("incidents: acknowledge: %w", err)
 			}
-			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "acknowledged", Audience: AudienceInternal}); err != nil {
+			ev, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "acknowledged", Audience: AudienceInternal})
+			if err != nil {
 				return err
 			}
 			if err := m.audit(ctx, tx, a, "incident.acknowledged", "incident", id, nil); err != nil {
+				return err
+			}
+			if err := m.notifyAcknowledged(ctx, q, a, cur, ev.ActorLabel); err != nil {
 				return err
 			}
 		}

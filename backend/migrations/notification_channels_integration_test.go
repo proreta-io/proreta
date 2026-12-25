@@ -271,6 +271,14 @@ func TestIntegrationNotificationChannels(t *testing.T) {
 			t.Fatalf("after the interval: %v", got)
 		}
 
+		// An acknowledged incident gets no more reminders.
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`,
+			`UPDATE incidents SET acknowledged_at = now() WHERE id = '`+inc+`'`)
+		if got := reminders(); got[every10+"/"+inc] != 2 {
+			t.Fatalf("acknowledged: %v", got)
+		}
+		pgtest.MustExec(t, admin, `UPDATE incidents SET acknowledged_at = NULL WHERE id = '`+inc+`'`)
+
 		// A selection without the channel excludes it; selecting it includes it again.
 		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`,
 			`INSERT INTO monitor_channels (tenant_id, monitor_id, channel_id) VALUES ('`+tenantA+`', '`+monA+`', '`+off+`')`)

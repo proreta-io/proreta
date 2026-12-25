@@ -53,9 +53,29 @@ Through the API: `POST /api/v1/projects/{projectId}/incidents` with `title` (at 
 
 - `PATCH /api/v1/incidents/{incidentId}` changes title, public title, severity, summary, `detectedAt`, `awareAt` and `visibility` (`version` required; changing `visibility` needs `incident.manage`).
 - `POST .../status` changes the status; an optional `body` is written to the timeline with `audience` `internal` (default) or `public`.
-- `POST .../acknowledge` records that a person took the incident (also for automatic ones); `PUT .../commander` names or, with a null `userId`, clears the commander. A commander can read a restricted incident, so on a restricted incident naming someone who cannot already see it (not its creator, on its access list or an organization owner) needs `incident.manage` (403 otherwise).
+- `POST .../acknowledge` records that a person took the incident (also for automatic ones), see [Acknowledging](#acknowledging); `PUT .../commander` names or, with a null `userId`, clears the commander. A commander can read a restricted incident, so on a restricted incident naming someone who cannot already see it (not its creator, on its access list or an organization owner) needs `incident.manage` (403 otherwise).
 - `PUT`/`DELETE .../monitors/{monitorId}` link or unlink a monitor of the incident's project. Linking lets the monitors' public component names appear with a published incident.
 - `PUT .../tags` replaces the tags: at most 20, each 1 to 40 lower-case letters, digits and hyphens, starting with a letter or digit.
+
+### Acknowledging
+An acknowledge says that a person is on it. It does two things:
+
+- **The reminders stop.** An incident that a person acknowledged gets no more reminders, on any channel. The `recovered` message still comes.
+- **The channels learn who it is.** They get one message with the display name of the person, or the email address when the person has no display name. A second acknowledge sends nothing. A manual incident is usually acknowledged when it is created (see [Lifecycle](#lifecycle-of-a-manual-or-security-incident)), so this applies to one created as `open` or entered afterwards.
+
+| Incident | Who gets the message |
+|---|---|
+| `monitor`, `specula` | The channels that got the `down` or `agent_offline` message, while they still subscribe to that event. Nothing for a merged incident or a monitor with notifications off |
+| `manual`, `security` | The channels that get its updates (`incident_updated`), with the rules of [Notifications](#notifications). A restricted incident tells only channels marked `allowRestricted` |
+
+Only the acknowledge itself sends this message. A status change that leaves `open` also records `acknowledgedAt`, but it sends the usual status message, and a corrected `acknowledgedAt` sends nothing. A [reopened](#publishing-on-a-status-page) incident is a new outage: it loses its acknowledge, so the reminders start again until a person acknowledges it. The timeline keeps the first acknowledge, but the time to acknowledge in the figures then counts to the last one. There is no undo for an acknowledge.
+
+Slack message (Telegram has the same text):
+
+```
+:eyes: *API* is down, acknowledged by Olena
+<https://proreta.example.org/incidents/0190a8d0-0000-7000-8000-000000000002|Open in Proreta>
+```
 
 ## The timeline
 Every incident has a timeline, oldest first. Entries have an **audience**:
@@ -201,7 +221,7 @@ An automatic incident can also be taken off **one** page: **Unpublish** next to 
 
 A monitor can also open no incidents at all: with **Open incidents** off (`incidentsEnabled: false` on the monitor, default on) a failing monitor opens no incident, so nothing is notified and nothing is listed, while the checks, the status, the component of a status page and its daily bars still follow the results. An incident that is already open when the switch is turned off is still resolved when the monitor recovers. The warning about a TLS certificate that is about to expire is not an incident and is still sent when notifications are on.
 
-**Reopening.** When a monitor recovers and fails again within the reopen window (10 minutes by default, **Settings → Reopening incidents**, `GET`/`PUT /api/v1/incident-reopen-window`, owner and maintainer; 0 turns it off), its automatic incident is reopened instead of a new one being opened: the incident becomes open again, the timeline gets a `reopened` event, and the channels receive a new down message ("is down again"; the `reopened` placeholder is `true` in webhook templates). Reminders start counting again from that message. Only an incident that recovered by itself is reopened: one a person closed, one closed by a pause or a delete, and an archived one are not. The incident keeps its original start, so its duration includes the time the monitor was up in between; the timeline shows it. A status page lists the reopened incident again at its next rebuild, also a page it was unpublished from: the new outage is shown everywhere, and stays shown after it resolves unless it is unpublished again.
+**Reopening.** When a monitor recovers and fails again within the reopen window (10 minutes by default, **Settings → Reopening incidents**, `GET`/`PUT /api/v1/incident-reopen-window`, owner and maintainer; 0 turns it off), its automatic incident is reopened instead of a new one being opened: the incident becomes open again, the timeline gets a `reopened` event, and the channels receive a new down message ("is down again"; the `reopened` placeholder is `true` in webhook templates). An acknowledge of the earlier outage does not count for the new one, and reminders start counting again from that message. Only an incident that recovered by itself is reopened: one a person closed, one closed by a pause or a delete, and an archived one are not. The incident keeps its original start, so its duration includes the time the monitor was up in between; the timeline shows it. A status page lists the reopened incident again at its next rebuild, also a page it was unpublished from: the new outage is shown everywhere, and stays shown after it resolves unless it is unpublished again.
 
 **Suggested monitors.** While a manual or security incident is open, its **Monitors** panel lists the other monitors that are down and went down within 30 minutes before the incident started or at any time after, with a **Link** button. Nothing is linked on its own. An automatic incident shows the same list without the button (a monitor cannot be linked to it), so you can open the failing monitors from there.
 
@@ -211,13 +231,13 @@ Channels subscribe to three more events besides `down`, `recovered`, `tls_expiri
 | Event | Sent when |
 |---|---|
 | `incident_opened` | A manual or security incident is created |
-| `incident_updated` | A **public** update is posted, or the status changes to something other than `resolved` |
+| `incident_updated` | A **public** update is posted, the status changes to something other than `resolved`, or a person acknowledges the incident |
 | `incident_resolved` | The incident is resolved |
 
 Rules:
 
-- Only manual and security incidents notify. Automatic incidents notify through their monitor's channels as before.
-- Only the **public** text is ever sent. Internal notes and evidence never notify. A status change with an internal message is sent without the message.
+- Only manual and security incidents send these events. Automatic incidents notify through their monitor's channels as before, also when a person [acknowledges](#acknowledging) them.
+- Only the **public** text is ever sent, and the name of a person only for an acknowledge. Internal notes and evidence never notify. A status change with an internal message is sent without the message.
 - Only channels of the incident's project are used; organization-wide channels are not. Channels created before this feature subscribe to nothing new: add the events to a channel to receive them (**Settings → Notification channels**, or `events` through the API).
 - The text is cut at 3 000 characters; the message links to `/incidents/<id>` on the public URL of the installation.
 - There are no reminders for manual incidents.
@@ -234,9 +254,9 @@ Severity: sev2 · Status: investigating
 <https://proreta.example.org/incidents/0190a8d0-0000-7000-8000-000000000002|Open in Proreta>
 ```
 
-`incident_updated` reads `:memo: Incident *#12 ...* updated` and `incident_resolved` reads `:large_green_circle: Incident *#12 ...* resolved`; both add the text of the public update when there is one. A Telegram channel gets the same text with a character in place of the emoji name.
+`incident_updated` reads `:memo: Incident *#12 ...* updated` (`:eyes: Incident *#12 ...* acknowledged by Olena` for an acknowledge) and `incident_resolved` reads `:large_green_circle: Incident *#12 ...* resolved`; both add the text of the public update when there is one. A Telegram channel gets the same text with a character in place of the emoji name.
 
-A webhook channel gets the same events through its template. The placeholders for incident events are `event` (`incident_opened`, `incident_updated` or `incident_resolved`), `status` (the incident status), `incident.id`, `incident.title`, `incident.severity`, `incident.status`, `incident.url`, `update.body`, `incident.startedAt`, `incident.resolvedAt`, `incident.duration` (resolved only), `project.name`, `organization.name` and `link` (the incident); `monitor.*` is empty. Example JSON template:
+A webhook channel gets the same events through its template. The placeholders for incident events are `event` (`incident_opened`, `incident_updated` or `incident_resolved`), `status` (the incident status), `incident.id`, `incident.title`, `incident.severity`, `incident.status`, `incident.url`, `update.body`, `incident.acknowledgedBy` (only for an acknowledge), `incident.startedAt`, `incident.resolvedAt`, `incident.duration` (resolved only), `project.name`, `organization.name` and `link` (the incident); `monitor.*` is empty. Example JSON template:
 
 ```json
 {
