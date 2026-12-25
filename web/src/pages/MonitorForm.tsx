@@ -296,9 +296,10 @@ function MonitorFormBody({
     const field: FormField =
       key === "expectedMode" || key === "expectedCode" ? "expectedStatus" : (key as FormField);
     // The URL is checked with the rules of where the monitor runs, so a new location voids its error.
+    // Both also decide whether the stored header values and body must be entered again.
     const stale: FormField[] =
-      key === "speculaId"
-        ? [field, "url"]
+      key === "speculaId" || key === "url"
+        ? [field, "url", "headers", "body"]
         : key.startsWith("content") || key === "method"
           ? [field, "content", "contentField"]
           : [field];
@@ -312,7 +313,7 @@ function MonitorFormBody({
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const current = { ...values, speculaId };
-    const found = validateMonitorForm(current);
+    const found = validateMonitorForm(current, mode === "edit" ? opened : undefined);
     setErrors(found);
     setGeneral(undefined);
     if (Object.keys(found).length > 0) {
@@ -1013,7 +1014,7 @@ function BodyField({
     return (
       <WriteOnlyValue
         label="Request body"
-        hint="Stored encrypted; it cannot be shown. It is kept unless you replace it."
+        hint={error ?? "Stored encrypted; it cannot be shown. It is kept unless you replace it."}
         onReplace={() => update("bodyDirty", true)}
       />
     );

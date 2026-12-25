@@ -214,6 +214,42 @@ describe("validateMonitorForm", () => {
     expect(changes({ bodyDirty: true, body: "" })).toEqual({ http: { body: "" } });
   });
 
+  it("asks for the stored secrets again when the target moves", () => {
+    const opened: MonitorFormValues = {
+      ...valid,
+      url: "https://example.com/health",
+      method: "POST",
+      speculaId: "s1",
+      headers: [{ name: "Authorization", value: "", stored: true }],
+      bodyStored: true,
+    };
+    const errs = (over: Partial<MonitorFormValues>, from = opened) =>
+      validateMonitorForm({ ...from, ...over }, from);
+    expect(errs({ url: "https://example.com/other" })).toEqual({});
+    for (const moved of [
+      { url: "https://other.example.com/health" },
+      { url: "http://example.com/health" },
+      { speculaId: "s2" },
+      { speculaId: "" },
+    ]) {
+      expect(errs(moved)).toEqual({
+        headers: expect.stringMatching(/^Header 1: .* enter the value again, or remove it\.$/),
+        body: expect.stringMatching(/^The host, .* enter the value again, or remove it\.$/),
+      });
+      expect(
+        errs({
+          ...moved,
+          headers: [{ name: "Authorization", value: "again", stored: true }],
+          bodyDirty: true,
+        }),
+      ).toEqual({});
+      expect(errs({ ...moved, headers: [], bodyDirty: true })).toEqual({});
+    }
+    // From http to https the values are safer than before.
+    const plain = { ...opened, url: "http://example.com/health" };
+    expect(errs({ url: "https://example.com/health" }, plain)).toEqual({});
+  });
+
   it("sends the limits of a tcp reply together with a new rule", () => {
     const tcp: MonitorFormValues = { ...valid, type: "tcp", host: "db.example.com", port: "5432" };
     expect(toMonitorChanges(tcp, { ...tcp, port: "5433" })).toEqual({ tcp: { port: 5433 } });

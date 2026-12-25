@@ -1065,6 +1065,44 @@ describe("monitor form", () => {
     await waitFor(() => expect(body).toEqual({ channelIds: ["c1", "c2"] }));
   });
 
+  it("asks for the stored header and body again before it saves a new location", async () => {
+    const bodies: unknown[] = [];
+    const current = detail({
+      id: "m8",
+      name: "Orders",
+      http: httpOf({ method: "POST", headerNames: ["Authorization"], bodySet: true }),
+    });
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/specula": () =>
+        json({ items: [{ ...speculaOf(), id: "s1", name: "Prod cluster" }] }),
+      "GET /api/v1/monitors/m8": () => json(current),
+      "PATCH /api/v1/monitors/m8": async (req) => {
+        bodies.push(await req.json());
+        return json(current);
+      },
+    });
+    renderApp("/monitors/m8/edit");
+    await screen.findByRole("option", { name: "Prod cluster" });
+    await userEvent.selectOptions(screen.getByLabelText("Run from"), "s1");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getAllByText(/enter the value again, or remove it/)).toHaveLength(2);
+    expect(bodies).toEqual([]);
+
+    await userEvent.type(screen.getByLabelText("Header 1 value"), "again");
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await userEvent.type(screen.getByLabelText("Request body"), "ping");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          location: { type: "specula", speculaId: "s1" },
+          http: { headers: [{ name: "Authorization", value: "again" }], body: "ping" },
+        },
+      ]),
+    );
+  });
+
   it("saves only the edited fields after a colleague changed the monitor", async () => {
     let body: unknown;
     let current = detail({ id: "m7", name: "Shop" });

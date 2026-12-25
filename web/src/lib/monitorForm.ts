@@ -331,7 +331,25 @@ export function decodeSend(encoding: SendEncoding, raw: string): Uint8Array | st
 export const hasProbe = (v: MonitorFormValues) =>
   v.expectValue !== "" || (v.sendDirty ? v.send !== "" : v.sendStored);
 
-export function validateMonitorForm(v: MonitorFormValues): MonitorFormErrors {
+const TARGET_MOVED =
+  "the host, the scheme or the location changed: enter the value again, or remove it.";
+
+/** Mirrors the server: a new host or location, or http after https, needs the stored secrets again. */
+function targetMoved(opened: MonitorFormValues, v: MonitorFormValues): boolean {
+  const from = new URL(opened.url);
+  const to = new URL(v.url.trim());
+  return (
+    opened.speculaId !== v.speculaId ||
+    from.host !== to.host ||
+    (from.protocol === "https:" && to.protocol === "http:")
+  );
+}
+
+/** `opened` is what the form of an existing monitor opened with. */
+export function validateMonitorForm(
+  v: MonitorFormValues,
+  opened?: MonitorFormValues,
+): MonitorFormErrors {
   const errors: MonitorFormErrors = {};
   const name = v.name.trim();
   if (!name) errors.name = "Enter a name.";
@@ -388,6 +406,11 @@ export function validateMonitorForm(v: MonitorFormValues): MonitorFormErrors {
     errors.body = `A ${v.method} request cannot have a body. Choose another method or remove the body.`;
   } else if (new TextEncoder().encode(v.body).length > BODY_MAX_BYTES) {
     errors.body = "Use 64 KiB or less.";
+  }
+  if (opened && !urlError && targetMoved(opened, v)) {
+    const kept = v.headers.findIndex((h) => h.stored && h.value === "");
+    if (kept >= 0) errors.headers ??= `Header ${kept + 1}: ${TARGET_MOVED}`;
+    if (v.bodyStored && !v.bodyDirty) errors.body ??= capitalize(TARGET_MOVED);
   }
   const jsonField = v.contentMode === "json_field" ? v.contentField.trim() : "";
   if (v.contentValue !== "" && v.method === "HEAD") {
