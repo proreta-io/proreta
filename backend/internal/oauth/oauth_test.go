@@ -53,6 +53,8 @@ type fakeProvider struct {
 	discFetch int
 	discFail  bool
 	keyFail   bool
+	keyDelay  time.Duration
+	keyHit    chan struct{} // when set, receives one value per key download
 }
 
 func newFakeProvider(t *testing.T) *fakeProvider {
@@ -81,8 +83,12 @@ func newFakeProvider(t *testing.T) *fakeProvider {
 	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.keyFetch++
-		fail := f.keyFail
+		fail, delay, hit := f.keyFail, f.keyDelay, f.keyHit
 		f.mu.Unlock()
+		if hit != nil {
+			hit <- struct{}{}
+		}
+		time.Sleep(delay)
 		if fail {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
@@ -518,5 +524,106 @@ func TestGoogleKeysStaleFallback(t *testing.T) {
 	clk.Advance(8 * 24 * time.Hour)
 	if err := exchange(); !errors.Is(err, oauth.ErrProvider) {
 		t.Fatalf("key older than the bound still served: %v", err)
+	}
+}
+
+// googleExchange starts a sign-in and returns a function that finishes it with a valid ID token.
+func googleExchange(t *testing.T, f *fakeProvider, clk clock.Clock) func(context.Context) error {
+	t.Helper()
+	flow, err := oauth.NewFlow(stateKey, publicURL, clk, f.google(clk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, q := start(t, flow, "google", oauth.IntentLogin, uuid.Nil, nil)
+	st, err := flow.ParseState("google", cookie, q.Get("state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := googleClaims(clk.Now(), st.Nonce)
+	cl["iss"] = f.srv.URL
+	f.setClaims(cl)
+	return func(ctx context.Context) error {
+		_, err := flow.Exchange(ctx, st, "code")
+		return err
+	}
+}
+
+// Concurrent first sign-ins wait for one key download, and all of them succeed.
+func TestGoogleKeysConcurrentColdStart(t *testing.T) {
+	f := newFakeProvider(t)
+	f.keyDelay = 300 * time.Millisecond
+	exchange := googleExchange(t, f, clock.NewFake(time.Now().UTC()))
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := exchange(context.Background()); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.keyFetch > 2 {
+		t.Fatalf("keys fetched %d times for one cold start", f.keyFetch)
+	}
+}
+
+// Without keys a failed download is tried again by the next sign-in. With keys the limit of one
+// download a minute holds.
+func TestGoogleKeysRetryAfterFailure(t *testing.T) {
+	f := newFakeProvider(t)
+	clk := clock.NewFake(time.Now().UTC())
+	exchange := googleExchange(t, f, clk)
+	setFail := func(v bool) { f.mu.Lock(); f.keyFail = v; f.mu.Unlock() }
+	setFail(true)
+	if err := exchange(context.Background()); !errors.Is(err, oauth.ErrProvider) {
+		t.Fatalf("failed download: %v", err)
+	}
+	setFail(false)
+	if err := exchange(context.Background()); err != nil {
+		t.Fatalf("sign-in right after a failed download: %v", err)
+	}
+	f.mu.Lock()
+	f.kid = "unknown"
+	before := f.keyFetch
+	f.mu.Unlock()
+	for range 3 {
+		if err := exchange(context.Background()); !errors.Is(err, oauth.ErrProvider) {
+			t.Fatalf("unknown key within the limit: %v", err)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.keyFetch != before {
+		t.Fatalf("unknown key caused %d downloads within a minute", f.keyFetch-before)
+	}
+}
+
+// A first caller that goes away does not end the download that others wait for.
+func TestGoogleKeysFirstCallerCancelled(t *testing.T) {
+	f := newFakeProvider(t)
+	f.keyDelay = 300 * time.Millisecond
+	f.keyHit = make(chan struct{}, 10)
+	exchange := googleExchange(t, f, clock.NewFake(time.Now().UTC()))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := make(chan struct{})
+	go func() { defer close(first); _ = exchange(ctx) }()
+	<-f.keyHit
+	second := make(chan error, 1)
+	go func() { second <- exchange(context.Background()) }()
+	time.Sleep(100 * time.Millisecond) // the second sign-in reaches the shared download
+	cancel()
+	<-first
+	if err := <-second; err != nil {
+		t.Fatalf("second sign-in: %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.keyFetch != 1 {
+		t.Fatalf("keys fetched %d times, want 1", f.keyFetch)
 	}
 }

@@ -485,7 +485,7 @@ func (m *Manager) ListFindings(ctx context.Context, a Actor, f FindingFilter) ([
 	size := pageSize(f.Page)
 	p := incidentsdb.ListFindingsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), SecurityAll: sec.All,
 		SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, ProjectID: f.ProjectID,
-		IncidentID: f.IncidentID, Status: nonEmpty(f.Status), OrgSecurity: a.orgSecurity(), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
+		IncidentID: f.IncidentID, Status: nonEmpty(f.Status), OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(), MaxRows: int32(size)} //nolint:gosec // pageSize caps it at MaxPage+1
 	if f.Page.After != nil {
 		p.AfterAt, p.AfterID = &f.Page.After.At, &f.Page.After.ID
 	}
@@ -564,7 +564,7 @@ func (m *Manager) FindingStats(ctx context.Context, a Actor, project *uuid.UUID)
 	var out FindingStats
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
 		r, err := q.FindingStats(ctx, incidentsdb.FindingStatsParams{TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs),
-			SecurityAll: sec.All, SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, OrgSecurity: a.orgSecurity(), ProjectID: project})
+			SecurityAll: sec.All, SecurityProjectIds: orEmpty(sec.IDs), UserID: a.UserID, OrgOwner: a.Access.Role == authz.Owner, OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(), ProjectID: project})
 		if err != nil {
 			return fmt.Errorf("incidents: finding stats: %w", err)
 		}

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ManagedIncident } from "../../api/endpoints";
 import {
@@ -188,6 +188,57 @@ describe("postmortem", () => {
     };
     expect(body.version).toBe(0);
     expect(body.publicBodyMd).toBe(unsafe);
+  });
+
+  it("saves with the version the text started from and keeps the text on a conflict", async () => {
+    let stored = postmortem();
+    const mock = mockApi({
+      ...routes(),
+      "GET /api/v1/incidents/i1/postmortem": () => json(stored),
+      "PUT /api/v1/incidents/i1/postmortem": async (r) => {
+        const { version, bodyMd } = (await r.clone().json()) as { version: number; bodyMd: string };
+        if (version !== stored.version) return incidentProblem(409, "incident-conflict");
+        stored = postmortem({ bodyMd, version: version + 1 });
+        return json(stored);
+      },
+    });
+    const { queryClient } = renderApp("/incidents/i1/postmortem");
+    const internal = await screen.findByLabelText("Internal postmortem");
+    const save = screen.getByRole("button", { name: "Save postmortem" });
+    const colleagueSaves = (bodyMd: string, version: number) => {
+      stored = postmortem({ bodyMd, version });
+      return act(() => queryClient.invalidateQueries({ queryKey: ["incidents", "i1"] }));
+    };
+    const versions = async () =>
+      (await sent(mock, "PUT", "/api/v1/incidents/i1/postmortem")).map(
+        (r) => (r.body as { version: number }).version,
+      );
+
+    // Without unsaved text the form follows the refetch.
+    await colleagueSaves("Second text", 3);
+    await waitFor(() => expect(internal).toHaveValue("Second text"));
+
+    await userEvent.clear(internal);
+    await userEvent.type(internal, "My text");
+    await colleagueSaves("Colleague text", 4);
+    await userEvent.click(save);
+    expect(await screen.findByText(/Could not save the postmortem/)).toBeInTheDocument();
+    expect(screen.getByText("This postmortem changed.")).toBeInTheDocument();
+    expect(await versions()).toEqual([3]);
+    expect(stored.bodyMd).toBe("Colleague text");
+    expect(internal).toHaveValue("My text");
+
+    await userEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
+    expect(internal).toHaveValue("Colleague text");
+    expect(screen.queryByText("This postmortem changed.")).not.toBeInTheDocument();
+    await userEvent.type(internal, " and mine");
+    await userEvent.click(save);
+    await waitFor(() => expect(stored.version).toBe(5));
+    await waitFor(() => expect(save).toBeDisabled());
+    await userEvent.type(internal, ", again");
+    await userEvent.click(save);
+    await waitFor(() => expect(stored.version).toBe(6));
+    expect(await versions()).toEqual([3, 4, 5]);
   });
 
   it("says why it cannot be published yet and keeps an approved text read-only", async () => {
@@ -675,6 +726,30 @@ describe("security findings register", () => {
       version: 2,
       status: "fixed",
     });
+  });
+
+  it("does not overwrite a finding that changed while the form was open", async () => {
+    let stored = finding({ description: "First" });
+    const mock = mockApi({
+      ...register(),
+      "GET /api/v1/security-findings/sf1": () => json(stored),
+      "PATCH /api/v1/security-findings/sf1": () => incidentProblem(409, "incident-conflict"),
+    });
+    const { queryClient } = renderApp("/security-findings/sf1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit finding" }));
+    const form = screen.getByRole("form", { name: "Edit FND-6" });
+    const title = within(form).getByLabelText("Title");
+    await userEvent.type(title, "!");
+    stored = finding({ description: "Colleague text", version: 3 });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["security-findings"] }));
+    expect(await screen.findByText("Colleague text")).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "Save finding" }));
+    expect(await within(form).findByText("This finding changed.")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/security-findings/sf1"))[0]!.body).toEqual({
+      version: 2,
+      title: "TLS 1.0 still accepted!",
+    });
+    expect(title).toHaveValue("TLS 1.0 still accepted!");
   });
 
   describe("moving a finding", () => {

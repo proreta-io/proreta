@@ -59,7 +59,7 @@ import {
   hasProbe,
   NAME_MAX,
   toCreateRequest,
-  toMonitorRequest,
+  toMonitorChanges,
   URL_MAX,
   validateMonitorForm,
   valuesFromMonitor,
@@ -141,8 +141,10 @@ export default function MonitorForm({ mode }: { mode: "create" | "edit" }) {
       </Loading>
     );
   }
-  if (monitor.isError) {
-    return monitor.error instanceof ApiError && monitor.error.status === 404 ? (
+  // A failed refetch keeps the form and its text.
+  const gone = monitor.error instanceof ApiError && monitor.error.status === 404;
+  if (monitor.isError && (gone || !monitor.data)) {
+    return gone ? (
       <MonitorNotFound />
     ) : (
       <div className="pt-10">
@@ -232,6 +234,8 @@ function MonitorFormBody({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  // What the form opened with: `initial` follows a refetch, the typed values do not.
+  const [opened] = useState(initial);
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<MonitorFormErrors>({});
   const [general, setGeneral] = useState<string | undefined>();
@@ -257,19 +261,17 @@ function MonitorFormBody({
   const speculaId =
     speculaList.data &&
     values.speculaId &&
-    values.projectId !== initial.projectId &&
+    values.projectId !== opened.projectId &&
     !speculaList.data.items.some((x) => x.id === values.speculaId)
       ? ""
       : values.speculaId;
 
   const save = useMutation({
     mutationFn: (v: MonitorFormValues) => {
-      const saved = keepLiveChannels(v, channels.data?.items);
+      const live = channels.data?.items;
+      const saved = keepLiveChannels(v, live);
       if (mode === "create") return createMonitor(toCreateRequest(saved));
-      // The project is sent only when it changes (a move).
-      const body = toMonitorRequest(saved);
-      if (body.projectId === initial.projectId) delete body.projectId;
-      return updateMonitor(id!, body);
+      return updateMonitor(id!, toMonitorChanges(keepLiveChannels(opened, live), saved));
     },
     onSuccess: async (saved) => {
       if (mode === "create") void queryClient.invalidateQueries({ queryKey: queryKeys.usage });
@@ -296,9 +298,10 @@ function MonitorFormBody({
     const field: FormField =
       key === "expectedMode" || key === "expectedCode" ? "expectedStatus" : (key as FormField);
     // The URL is checked with the rules of where the monitor runs, so a new location voids its error.
+    // Both also decide whether the stored header values and body must be entered again.
     const stale: FormField[] =
-      key === "speculaId"
-        ? [field, "url"]
+      key === "speculaId" || key === "url"
+        ? [field, "url", "headers", "body"]
         : key.startsWith("content") || key === "method"
           ? [field, "content", "contentField"]
           : [field];
@@ -312,7 +315,7 @@ function MonitorFormBody({
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const current = { ...values, speculaId };
-    const found = validateMonitorForm(current);
+    const found = validateMonitorForm(current, mode === "edit" ? opened : undefined);
     setErrors(found);
     setGeneral(undefined);
     if (Object.keys(found).length > 0) {
@@ -1011,11 +1014,18 @@ function BodyField({
 }) {
   if (values.bodyStored && !values.bodyDirty) {
     return (
-      <WriteOnlyValue
-        label="Request body"
-        hint="Stored encrypted; it cannot be shown. It is kept unless you replace it."
-        onReplace={() => update("bodyDirty", true)}
-      />
+      <div className="flex flex-col gap-1.5">
+        <WriteOnlyValue
+          label="Request body"
+          hint="Stored encrypted; it cannot be shown. It is kept unless you replace it."
+          onReplace={() => update("bodyDirty", true)}
+        />
+        {error && (
+          <span role="alert" data-field="body" tabIndex={-1} className="text-caption text-down">
+            {error}
+          </span>
+        )}
+      </div>
     );
   }
   return (

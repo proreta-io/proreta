@@ -84,16 +84,18 @@ function Details() {
         </section>
       );
     }
-    return (
-      <div className="pt-10">
-        <ErrorState
-          title="Cannot load the finding"
-          detail={incidentErrorMessage(finding.error)}
-          meta={errorMeta(finding.error)}
-          onRetry={() => void finding.refetch()}
-        />
-      </div>
-    );
+    // A failed refetch keeps the page, and with it the text of an open form.
+    if (!finding.data)
+      return (
+        <div className="pt-10">
+          <ErrorState
+            title="Cannot load the finding"
+            detail={incidentErrorMessage(finding.error)}
+            meta={errorMeta(finding.error)}
+            onRetry={() => void finding.refetch()}
+          />
+        </div>
+      );
   }
   if (!f) return null;
   const moveProjects = can.projects.filter(

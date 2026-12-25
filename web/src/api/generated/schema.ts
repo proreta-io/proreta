@@ -671,7 +671,10 @@ export interface paths {
      *     (`{"http": {"url": "..."}}` changes the URL and keeps the expected status). The type of a
      *     monitor cannot change; sending the sub-object of another type is 422 on `http`, `tcp` or
      *     `heartbeat`. `http.intervalSeconds` and `http.timeoutSeconds` are fixed (60 and 10):
-     *     sending them with a different value fails with 422. A new `http.url` restarts the
+     *     sending them with a different value fails with 422. Stored header values and a stored body
+     *     are not carried to another host, port or location, nor from `https` to `http`: send them
+     *     again in the same request or remove them, else it fails with 422 on `http.headers` or
+     *     `http.body`, also when only `location` is sent. A new `http.url` restarts the
      *     monitor like a resume (status `unknown`, an open incident is resolved without a
      *     notification). A heartbeat's deadline follows new `heartbeat.expectedIntervalSeconds` and
      *     `heartbeat.graceSeconds` values. `channelIds` replaces the monitor's channel selection
@@ -1046,7 +1049,7 @@ export interface paths {
     put?: never;
     /**
      * Send a test message to a channel
-     * @description Sends a test message to the channel's webhook (for a `webhook` channel, its template rendered with sample data and event `test`) or Telegram chat. Fails with 404 for an unknown channel, 429 when the organization tested a channel within the last 5 seconds or when the service rate-limits the channel (both with Retry-After), and 502 `urn:proreta:problem:channel-delivery-failed` when the service does not accept the message (its answer is never returned). A removed or revoked webhook (the service answers 404 or 410) marks the channel `failed`, and so does Telegram when it does not know the bot token or the chat, or when the bot may not write to the chat.
+     * @description Sends a test message to the channel's webhook (for a `webhook` channel, its template rendered with sample data and event `test`) or Telegram chat. Fails with 404 for an unknown channel, 429 when the organization tested a channel within the last 5 seconds or when the service rate-limits the channel (both with Retry-After), and 502 `urn:proreta:problem:channel-delivery-failed` when the service does not accept the message (its answer is never returned). A removed or revoked webhook (Slack answers 404 or 410, any other endpoint 410) marks the channel `failed`, and so does Telegram when it does not know the bot token or the chat, or when the bot may not write to the chat.
      */
     post: operations["testChannel"];
     delete?: never;
@@ -4553,7 +4556,7 @@ export interface components {
       url?: string;
       expectedStatus?: components["schemas"]["ExpectedStatus"];
       method?: components["schemas"]["HttpMethod"];
-      /** @description Replaces the custom headers; omit to keep them, send `[]` to remove them all */
+      /** @description Replaces the custom headers; omit to keep them, send `[]` to remove them all. When the host, the port or the location of the monitor changes, or the URL goes from `https` to `http`, stored values are not kept. Send them again or remove them, else the update fails with 422 */
       headers?: components["schemas"]["HttpHeaderInput"][];
       body?: components["schemas"]["HttpBody"];
       content?: components["schemas"]["HttpContent"];
@@ -5087,7 +5090,7 @@ export interface components {
       /** @description The channel also gets restricted (security) incidents of its project; others never hear of them. False when `configHidden` is true */
       allowRestricted: boolean;
       /**
-       * @description `failed` means the endpoint answered 404 or 410 (a Slack webhook was revoked), or that Telegram refused the bot token or the chat; nothing is sent until a new webhook URL, bot token or chat id is stored.
+       * @description `failed` means that a Slack webhook was revoked (404 or 410), that the endpoint of a `webhook` channel answered 410, or that Telegram refused the bot token or the chat; nothing is sent until a new webhook URL, bot token or chat id is stored.
        * @enum {string}
        */
       status: "active" | "failed";

@@ -259,6 +259,28 @@ func (q *Queries) InsertIncidentMonitor(ctx context.Context, arg InsertIncidentM
 	return err
 }
 
+const lastTLSWarning = `-- name: LastTLSWarning :one
+SELECT created_at
+FROM notification_deliveries
+WHERE tenant_id = $1 AND monitor_id = $2 AND kind = 'tls_expiring' AND created_at > $3
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type LastTLSWarningParams struct {
+	TenantID  uuid.UUID
+	MonitorID *uuid.UUID
+	Since     time.Time
+}
+
+// When the monitor's last certificate warning after @since was queued.
+func (q *Queries) LastTLSWarning(ctx context.Context, arg LastTLSWarningParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lastTLSWarning, arg.TenantID, arg.MonitorID, arg.Since)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const listAcknowledgedDeliveries = `-- name: ListAcknowledgedDeliveries :many
 SELECT DISTINCT ON (d.channel_id) d.channel_id, d.monitor_id, d.specula_id,
        (d.payload - ARRAY['late', 'observedAt', 'reopened'] || jsonb_build_object('acknowledgedBy', $1::text))::jsonb AS payload

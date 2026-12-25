@@ -232,7 +232,7 @@ Only the migrate Job reads `owner_url`.
 - No Service is of type `LoadBalancer` or `NodePort`: traffic enters through your Gateway only.
 - Optional and off: `serviceMonitor` and `prometheusRule` (need the Prometheus Operator CRDs), `networkPolicy`. On by default: `pdb` (components with more than one replica) and `topologySpread` (`ScheduleAnyway`).
 - Routing: `/api` goes to the api (60 s request timeout), `/status` to the statuspage (15 s), `/specula/v1` to the Specula gateway when `speculagw.enabled` (30 s), `/` to the web when `web.enabled` (15 s).
-- Database connections: the pools (`PRORETA_DATABASE_MAX_CONNS`: api 10, worker 5, jobs 10, statuspage 5, Specula gateway 10, per replica) must fit the role limits the bootstrap sets (`proreta_api` 20, `proreta_worker` 20 shared by worker, jobs and the gateway, `proreta_statuspage` 10, `proreta_owner` 3) and the server's `max_connections`. Details: [docs/install.md](../../../docs/install.md#sizing).
+- Database connections: the pools (`PRORETA_DATABASE_MAX_CONNS`: api 6, worker 5, jobs 10, statuspage 5, Specula gateway 10, per replica) must fit the role limits the bootstrap sets (`proreta_api` 20, `proreta_worker` 20 shared by worker, jobs and the gateway, `proreta_statuspage` 10, `proreta_owner` 3) and the server's `max_connections`. Details: [docs/install.md](../../../docs/install.md#sizing).
 
 ## Secrets
 

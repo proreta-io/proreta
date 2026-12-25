@@ -22,12 +22,10 @@ var (
 	// errNoSchedule: the gateway has no /schedule (404), an older gateway.
 	errNoSchedule = errors.New("executor: the gateway does not serve a schedule")
 	// errTooLarge: the gateway answered 413, or sent more monitors than the contract allows.
-	errTooLarge = errors.New("executor: the schedule has too many monitors")
+	errTooLarge = errors.New("executor: the schedule is too large")
 )
 
 const (
-	// scheduleBodyLimit bounds the answer; 5000 monitors with headers are a few megabytes.
-	scheduleBodyLimit      = 32 << 20
 	defaultRefreshInterval = 5 * time.Minute
 	minRefreshInterval     = 10 * time.Second
 	maxRefreshInterval     = time.Hour
@@ -161,7 +159,7 @@ func (s *scheduler) loadCache() {
 
 func validate(sc *wire.Schedule) error {
 	if len(sc.Monitors) > wire.MaxSchedule {
-		return fmt.Errorf("%w: %d (limit %d)", errTooLarge, len(sc.Monitors), wire.MaxSchedule)
+		return fmt.Errorf("%w: %d monitors (limit %d)", errTooLarge, len(sc.Monitors), wire.MaxSchedule)
 	}
 	return nil
 }
@@ -175,7 +173,7 @@ func (s *scheduler) refresh(ctx context.Context) error {
 		hdr.Set("If-None-Match", `"`+v+`"`)
 	}
 	sent := e.cfg.Clock.Now()
-	status, h, body, err := e.do(ctx, http.MethodGet, "/schedule", nil, hdr, scheduleBodyLimit)
+	status, h, body, err := e.do(ctx, http.MethodGet, "/schedule", nil, hdr, wire.MaxScheduleBytes)
 	if err != nil {
 		return err
 	}

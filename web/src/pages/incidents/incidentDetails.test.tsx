@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ManagedIncident } from "../../api/endpoints";
 import {
@@ -96,6 +96,73 @@ describe("incident details", () => {
     expect(await sent(mock, "POST", "/api/v1/incidents/i1/merge")).toHaveLength(1);
   });
 
+  it("opens the merge dialog after the list, which caches pages of the same incidents", async () => {
+    const page = {
+      items: [incident(), incident({ id: "i2", number: 13, title: "Search is down" })],
+      nextCursor: null,
+    };
+    mockApi({
+      ...detail(),
+      "GET /api/v1/incident-stats": () => json(stats()),
+      "GET /api/v1/projects/p1/incident-stats": () => json(stats()),
+      "GET /api/v1/projects/p1/incidents": () => json(page),
+    });
+    renderApp("/projects/p1/incidents");
+    await userEvent.click(await screen.findByRole("link", { name: /Card payments slow/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Merge into…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByRole("option", { name: /Search is down/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shares the project members with the members page in both directions", async () => {
+    mockApi({
+      ...detail({ commanderUserId: "u2" }),
+      "GET /api/v1/projects/p1/members": () =>
+        json({
+          items: [
+            {
+              userId: "u2",
+              login: "bob@example.com",
+              displayName: "Bob",
+              organizationRole: null,
+              projectRole: "member",
+              effectiveRole: "member",
+              explicit: true,
+              allProjects: false,
+            },
+          ],
+        }),
+      "GET /api/v1/incident-stats": () => json(stats()),
+      "GET /api/v1/incidents": () => json({ items: [incident()], nextCursor: null }),
+      "GET /api/v1/invitations": () => json({ items: [] }),
+      "GET /api/v1/members": () =>
+        json({
+          items: [
+            {
+              userId: "u2",
+              login: "bob@example.com",
+              displayName: "Bob",
+              role: null,
+              joinedAt: "2026-10-02T00:00:00Z",
+              isPlatformAdmin: false,
+              isSystemAdmin: false,
+            },
+          ],
+        }),
+    });
+    renderApp("/incidents/i1");
+    expect((await screen.findAllByText("Bob")).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getAllByRole("link", { name: "Settings" })[0]!);
+    await userEvent.click((await screen.findAllByRole("link", { name: /^People/ }))[0]!);
+    const row = await screen.findByRole("row", { name: /bob@example.com/ });
+    expect(await within(row).findByText("Payments: Member")).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("link", { name: "Incidents" })[0]!);
+    await userEvent.click(await screen.findByRole("link", { name: /Card payments slow/ }));
+    expect((await screen.findAllByText("Bob")).length).toBeGreaterThan(0);
+  });
+
   it("offers no merge for a resolved incident", async () => {
     mockApi(detail({ status: "resolved", resolvedAt: "2026-12-04T11:00:00Z" }));
     renderApp("/incidents/i1");
@@ -175,6 +242,37 @@ describe("incident details", () => {
     await userEvent.click(within(group).getByRole("button", { name: "Link Website" }));
     expect(await screen.findByText("Monitor linked")).toBeInTheDocument();
     expect(linked).toBe(true);
+  });
+
+  it("finds a monitor to link on the server and names linked ones that are not in the list", async () => {
+    const mock = mockApi({
+      ...detail({
+        monitorIds: ["m300"],
+        references: {
+          monitors: [{ id: "m300", name: "Ledger", projectId: "p1", projectName: "Payments" }],
+          projects: [],
+          statusPages: [],
+        },
+      }),
+      "GET /api/v1/monitors": (r: Request) =>
+        json({
+          items: new URL(r.url).searchParams.get("q")
+            ? [{ id: "m200", name: "Late monitor", type: "http", projectId: "p1" }]
+            : [{ id: "m1", name: "Checkout API", type: "http", projectId: "p1" }],
+        }),
+      "PUT /api/v1/incidents/i1/monitors/m200": () => json(incident()),
+    });
+    renderApp("/incidents/i1");
+    expect(await screen.findByRole("link", { name: "Ledger" })).toHaveAttribute(
+      "href",
+      "/monitors/m300",
+    );
+    await userEvent.type(screen.getByRole("combobox", { name: "Link a monitor" }), "late");
+    await userEvent.click(await screen.findByRole("option", { name: /Late monitor/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link" }));
+    expect(await screen.findByText("Monitor linked")).toBeInTheDocument();
+    const searches = (await sent(mock, "GET", "/api/v1/monitors")).map((r) => r.url.searchParams);
+    expect(searches.find((s) => s.get("q") === "late")?.get("projectId")).toBe("p1");
   });
 
   it("says a restricted or missing incident is not found", async () => {
@@ -277,6 +375,68 @@ describe("incident details", () => {
     expect(screen.queryByRole("button", { name: "Redact" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add follow-up" })).not.toBeInTheDocument();
     expect(await screen.findByText(/Only maintainers and owners can publish/)).toBeInTheDocument();
+  });
+
+  it("does not overwrite details that changed while the form was open", async () => {
+    let stored = incident();
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1": () => json(stored),
+      "PATCH /api/v1/incidents/i1": () => incidentProblem(409, "incident-conflict"),
+    });
+    const { queryClient } = renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const form = screen.getByRole("form", { name: "Edit the incident" });
+    const title = within(form).getByLabelText("Title");
+    await userEvent.type(title, "!");
+    stored = incident({ title: "Colleague title", version: 4 });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["incidents", "i1"] }));
+    expect(await screen.findByRole("heading", { name: "Colleague title" })).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "Save details" }));
+    expect(await within(form).findByText("This incident changed.")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 3,
+      title: "Card payments slow in Europe!",
+    });
+    expect(title).toHaveValue("Card payments slow in Europe!");
+  });
+
+  it("saves the details after another change of the incident, and keeps the form when a refetch fails", async () => {
+    let read = () => json(incident());
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1": () => read(),
+      "POST /api/v1/incidents/i1/acknowledge": () => {
+        const acked = incident({ acknowledgedAt: "2026-07-01T10:00:00Z", version: 4 });
+        read = () => json(acked);
+        return json(acked);
+      },
+      "PATCH /api/v1/incidents/i1": () => json(incident({ version: 5 })),
+    });
+    const { queryClient } = renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const title = screen.getByLabelText("Title");
+    await userEvent.type(title, "!");
+    await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(
+      await screen.findByText("Acknowledged", { selector: "[role=status] *, [role=status]" }),
+    ).toBeInTheDocument();
+
+    const working = read;
+    read = () => problem(503, "Unavailable");
+    await act(() => queryClient.invalidateQueries({ queryKey: ["incidents", "i1"] }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["incidents", "i1"])?.status).toBe("error"),
+    );
+    expect(title).toBeInTheDocument();
+    read = working;
+
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    expect(await screen.findByText("Details saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 4,
+      title: "Card payments slow in Europe!",
+    });
   });
 
   it("edits the details and maps a field error from the server", async () => {

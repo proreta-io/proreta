@@ -25,6 +25,8 @@ const (
 	MaxClaim    = 50
 	MaxResults  = 100
 	MaxSchedule = 5000 // monitors in one schedule; more answers 413
+	// MaxScheduleBytes is the largest answer of GET /schedule an executor reads; more answers 413.
+	MaxScheduleBytes = 32 << 20
 )
 
 // Capabilities an executor announces in HelloRequest.Capabilities.

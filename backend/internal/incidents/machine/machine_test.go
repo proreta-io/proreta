@@ -211,6 +211,7 @@ func TestTLSWarning(t *testing.T) {
 		name    string
 		left    time.Duration
 		warned  *time.Duration // offset of the already warned certificate's notAfter from now
+		ago     *time.Duration // how long ago the last warning was queued
 		notify  bool
 		warn    bool
 		emitTLS bool
@@ -221,6 +222,9 @@ func TestTLSWarning(t *testing.T) {
 		{name: "1 day left: warning", left: day, notify: true, warn: true, emitTLS: true},
 		{name: "same certificate already warned", left: 10 * day, warned: durPtr(10 * day), notify: true},
 		{name: "renewed certificate expiring again is a new certificate", left: 10 * day, warned: durPtr(-80 * day), notify: true, warn: true, emitTLS: true},
+		{name: "another certificate within a day of the last warning", left: 10 * day, warned: durPtr(9 * day), ago: durPtr(day - time.Second), notify: true},
+		{name: "another certificate a day after the last warning", left: 10 * day, warned: durPtr(9 * day), ago: durPtr(day), notify: true, warn: true, emitTLS: true},
+		{name: "same certificate a day after the last warning", left: 10 * day, warned: durPtr(10 * day), ago: durPtr(day), notify: true},
 		{name: "notifications off: decided but not emitted", left: 3 * day, warn: true},
 	}
 	for _, c := range cases {
@@ -229,6 +233,9 @@ func TestTLSWarning(t *testing.T) {
 			ms := MonitorState{Status: Up}
 			if c.warned != nil {
 				ms.TLSWarnedNotAfter = ptr(now.Add(*c.warned))
+			}
+			if c.ago != nil {
+				ms.TLSWarnedAt = ptr(now.Add(-*c.ago))
 			}
 			notAfter := now.Add(c.left)
 			out := Apply(Input{
@@ -245,6 +252,8 @@ func TestTLSWarning(t *testing.T) {
 			switch {
 			case c.warn && !out.Monitor.TLSWarnedNotAfter.Equal(notAfter):
 				t.Fatalf("tls_warned_not_after = %v, want %s", out.Monitor.TLSWarnedNotAfter, notAfter)
+			case !c.warn && c.warned != nil && !out.Monitor.TLSWarnedNotAfter.Equal(now.Add(*c.warned)):
+				t.Fatalf("tls_warned_not_after changed without a warning: %v", out.Monitor.TLSWarnedNotAfter)
 			case !c.warn && c.warned == nil && out.Monitor.TLSWarnedNotAfter != nil:
 				t.Fatalf("tls_warned_not_after set without a warning")
 			}

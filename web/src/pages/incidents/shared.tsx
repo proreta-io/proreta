@@ -8,6 +8,7 @@ import {
   type IncidentSeverity,
   type IncidentStatus,
   type ManagedIncident,
+  type ProjectMember,
   type ProjectPermissions,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthProvider";
@@ -85,6 +86,15 @@ export interface Person {
   role?: string;
 }
 
+type IncidentPerson = Awaited<ReturnType<typeof listIncidentPeople>>["items"][number];
+
+const toPeople = (answer: { items: (ProjectMember | IncidentPerson)[] }): Person[] =>
+  answer.items.map((m) =>
+    "effectiveRole" in m
+      ? { userId: m.userId, name: m.displayName || m.login || "Unnamed", role: m.effectiveRole }
+      : { userId: m.userId, name: m.name },
+  );
+
 /**
  * The people who may be named on an incident (commander, follow-up owner, access list): the
  * project's members, or the organization's for a Specula incident, which has no project.
@@ -94,14 +104,10 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
     queryKey: projectId
       ? queryKeys.projectMembers(projectId)
       : [...queryKeys.members, "incident", kind],
-    queryFn: async (): Promise<Person[]> =>
-      projectId
-        ? (await listProjectMembers(projectId)).items.map((m) => ({
-            userId: m.userId,
-            name: m.displayName || m.login || "Unnamed",
-            role: m.effectiveRole,
-          }))
-        : (await listIncidentPeople(kind)).items.map((p) => ({ userId: p.userId, name: p.name })),
+    // The answer is cached as it came: the member pages keep it under the same key.
+    queryFn: (): Promise<{ items: (ProjectMember | IncidentPerson)[] }> =>
+      projectId ? listProjectMembers(projectId) : listIncidentPeople(kind),
+    select: toPeople,
     staleTime: 60_000,
   });
   return useMemo(() => {

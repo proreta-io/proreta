@@ -23,6 +23,7 @@ Header values and the body can hold tokens, so they are write-only:
 - They are encrypted before they are stored (AES-256-GCM, bound to the organization and the monitor) with the keys in the Secret `<release>-request`, and are never returned by the API, written to logs, audit rows or check results.
 - The monitor page shows the method, the header **names** and whether a body is set.
 - When you edit a monitor, a saved header keeps its value if you leave the value empty, and the body is kept unless you replace it. Leave the new body empty to remove it.
+- When you change the host, the port or the **Run from** location, or change the URL from `https` to `http`, enter the saved header values and the body again, or remove them. They are hidden, so Proreta does not carry them over to a new target. The API answers `422` on `http.headers` (or `http.headers[i].value`) and `http.body`, also when the request changes only `location`.
 - The audit log records which fields changed (`http.headers`, `http.body`, `http.method`), never their content.
 
 Installations that have no request keys (the Secret `<release>-request`, see the [chart README](../deploy/helm/proreta/README.md)) accept a method but refuse headers and a body with an error on the form.

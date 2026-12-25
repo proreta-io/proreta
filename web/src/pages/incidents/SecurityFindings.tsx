@@ -366,7 +366,7 @@ export function findingUpdate(f: SecurityFinding, v: Values): SecurityFindingUpd
 }
 
 export function FindingForm({
-  finding,
+  finding: current,
   projectId,
   onDone,
 }: {
@@ -374,6 +374,8 @@ export function FindingForm({
   projectId: string | undefined;
   onDone: () => void;
 }) {
+  // The finding the form opened with: a refetch must not lend its version to older text.
+  const [finding] = useState(current);
   const can = usePermissions();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -444,8 +446,10 @@ export function FindingForm({
       onDone();
     },
     onError: (err) => {
-      if (isConflict(err)) setConflict(true);
-      else if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
+      if (isConflict(err)) {
+        setConflict(true);
+        void queryClient.invalidateQueries({ queryKey: incidentKeys.findingsAll });
+      } else if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
         setErrors(err.fieldErrorMap());
       } else setErrors({ general: incidentErrorMessage(err) });
     },
@@ -476,8 +480,8 @@ export function FindingForm({
       </h2>
       {conflict && (
         <Alert tone="warning" title="This finding changed.">
-          Someone saved it since you opened it, so your change was not stored. Close the form and
-          open it again to see the latest version.
+          Someone saved it since you opened it, so your change was not stored. Copy your text, close
+          the form and open it again to see the latest version.
         </Alert>
       )}
       {errors.general && <Alert title="Could not save.">{errors.general}</Alert>}

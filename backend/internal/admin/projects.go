@@ -48,18 +48,17 @@ func (s *Service) ListProjects(ctx context.Context, a Actor, tenantID uuid.UUID)
 	if err := s.projectTenant(ctx, a, tenantID, false); err != nil {
 		return nil, err
 	}
-	pa := s.projectActor(a, tenantID)
-	list, err := s.projects.List(ctx, pa)
+	list, err := s.projects.List(ctx, s.projectActor(a, tenantID))
+	if err != nil {
+		return nil, err
+	}
+	members, err := s.projects.MemberCounts(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Project, len(list))
 	for i, p := range list {
-		members, err := s.projects.Members(ctx, pa, p.ID)
-		if err != nil {
-			return nil, err
-		}
-		out[i] = Project{Project: p, MemberCount: len(members)}
+		out[i] = Project{Project: p, MemberCount: members[p.ID]}
 	}
 	return out, nil
 }

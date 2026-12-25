@@ -791,13 +791,8 @@ describe("monitor form", () => {
     expect(screen.getByText("Configured, hidden")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(body).toBeDefined());
-    // The name alone keeps the value; no body key keeps the body.
-    expect((body as { http: Record<string, unknown> }).http).toMatchObject({
-      method: "POST",
-      headers: [{ name: "Authorization" }],
-    });
-    expect((body as { http: Record<string, unknown> }).http).not.toHaveProperty("body");
-    expect(JSON.stringify(body)).not.toContain('"value"');
+    // Absent settings keep what the server has.
+    expect(body).toEqual({});
   });
 
   it("runs a monitor at a Specula and accepts a target inside the network", async () => {
@@ -1052,9 +1047,10 @@ describe("monitor form", () => {
   it("drops a selected channel that was deleted before saving", async () => {
     let body: unknown;
     const current = detail({ id: "m7", name: "Shop", channelIds: ["gone", "c1"] });
+    const more = channel({ id: "c2", name: "#more" });
     mockApi({
       ...signedIn,
-      "GET /api/v1/channels": () => json({ items: [channel()] }),
+      "GET /api/v1/channels": () => json({ items: [channel(), more] }),
       "GET /api/v1/monitors/m7": () => json(current),
       "PATCH /api/v1/monitors/m7": async (req) => {
         body = await req.json();
@@ -1064,8 +1060,72 @@ describe("monitor form", () => {
     renderApp("/monitors/m7/edit");
     const picker = await screen.findByRole("group", { name: "Notification channels" });
     expect(within(picker).getByLabelText("#ops")).toBeChecked();
+    await userEvent.click(within(picker).getByLabelText("#more"));
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(body).toMatchObject({ channelIds: ["c1"] }));
+    await waitFor(() => expect(body).toEqual({ channelIds: ["c1", "c2"] }));
+  });
+
+  it("asks for the stored header and body again before it saves a new location", async () => {
+    const bodies: unknown[] = [];
+    const current = detail({
+      id: "m8",
+      name: "Orders",
+      http: httpOf({ method: "POST", headerNames: ["Authorization"], bodySet: true }),
+    });
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/specula": () =>
+        json({ items: [{ ...speculaOf(), id: "s1", name: "Prod cluster" }] }),
+      "GET /api/v1/monitors/m8": () => json(current),
+      "PATCH /api/v1/monitors/m8": async (req) => {
+        bodies.push(await req.json());
+        return json(current);
+      },
+    });
+    renderApp("/monitors/m8/edit");
+    await screen.findByRole("option", { name: "Prod cluster" });
+    await userEvent.selectOptions(screen.getByLabelText("Run from"), "s1");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getAllByText(/enter the value again, or remove it/)).toHaveLength(2);
+    expect(bodies).toEqual([]);
+
+    await userEvent.type(screen.getByLabelText("Header 1 value"), "again");
+    await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await userEvent.type(screen.getByLabelText("Request body"), "ping");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          location: { type: "specula", speculaId: "s1" },
+          http: { headers: [{ name: "Authorization", value: "again" }], body: "ping" },
+        },
+      ]),
+    );
+  });
+
+  it("saves only the edited fields after a colleague changed the monitor", async () => {
+    let body: unknown;
+    let current = detail({ id: "m7", name: "Shop" });
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/monitors/m7": () => json(current),
+      "PATCH /api/v1/monitors/m7": async (req) => {
+        body = await req.json();
+        return json(current);
+      },
+    });
+    const { queryClient } = renderApp("/monitors/m7/edit");
+    await userEvent.type(await screen.findByLabelText("Name"), " EU");
+    current = detail({
+      id: "m7",
+      name: "Colleague name",
+      notificationsEnabled: false,
+      http: httpOf({ failureThreshold: 3 }),
+    });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["monitors", "m7"] }));
+    expect(await screen.findByRole("heading", { name: "Edit Colleague name" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(body).toEqual({ name: "Shop EU" }));
   });
 
   it("explains a plan-limit refusal and refreshes the usage", async () => {
@@ -2090,14 +2150,7 @@ describe("watchdogs", () => {
     expect(screen.queryByLabelText("Watchdog (heartbeat)")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Alertmanager", level: 1 });
-    expect(body).toEqual({
-      name: "Alertmanager",
-      heartbeat: { expectedIntervalSeconds: 60, graceSeconds: 60 },
-      notificationsEnabled: true,
-      incidentsOnStatusPage: true,
-      incidentsEnabled: true,
-      channelIds: [],
-    });
+    expect(body).toEqual({ heartbeat: { expectedIntervalSeconds: 60 } });
   });
 
   describe("editing an HTTP monitor across projects", () => {
@@ -2137,20 +2190,7 @@ describe("watchdogs", () => {
       await screen.findByLabelText("Project");
       await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(sent.body).toBeDefined());
-      expect(sent.body).toEqual({
-        name: "Shop",
-        http: expect.objectContaining({
-          url: "https://example.com/",
-          expectedStatus: "2xx",
-          failureThreshold: 2,
-        }),
-        notificationsEnabled: true,
-        incidentsOnStatusPage: true,
-        incidentsEnabled: true,
-        channelIds: [],
-        location: { type: "cloud" },
-      });
-      expect(sent.body).not.toHaveProperty("projectId");
+      expect(sent.body).toEqual({});
     });
 
     it("sends projectId when the monitor moves to another project", async () => {
@@ -2159,7 +2199,7 @@ describe("watchdogs", () => {
       await userEvent.selectOptions(await screen.findByLabelText("Project"), "p-web");
       await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(sent.body).toBeDefined());
-      expect(sent.body).toMatchObject({ name: "Shop", projectId: "p-web" });
+      expect(sent.body).toEqual({ projectId: "p-web" });
     });
   });
 });

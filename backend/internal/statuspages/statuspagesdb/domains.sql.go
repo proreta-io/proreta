@@ -71,8 +71,11 @@ func (q *Queries) CountPageDomains(ctx context.Context, arg CountPageDomainsPara
 
 const insertDomain = `-- name: InsertDomain :exec
 
-INSERT INTO status_page_domains (id, tenant_id, page_id, host, token)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO status_page_domains (id, tenant_id, page_id, host, token, disabled_at)
+VALUES ($1, $2, $3, $4, $5, (
+    SELECT d.disabled_at FROM status_page_domains AS d
+    WHERE d.tenant_id = $2 AND d.host = $4
+    ORDER BY d.created_at DESC, d.id DESC LIMIT 1))
 `
 
 type InsertDomainParams struct {
@@ -85,6 +88,8 @@ type InsertDomainParams struct {
 
 // Custom domains of status pages. The module owns status_page_domains; the DNS check results are
 // applied by the definer status_page_domain_record_check, not here.
+// A host that was removed while the platform admin had it disabled stays disabled when the
+// organization adds it again: the last row of the host holds the last decision of the admin.
 func (q *Queries) InsertDomain(ctx context.Context, arg InsertDomainParams) error {
 	_, err := q.db.Exec(ctx, insertDomain,
 		arg.ID,

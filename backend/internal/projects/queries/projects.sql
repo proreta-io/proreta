@@ -89,6 +89,17 @@ WHERE m.tenant_id = @tenant_id
   AND (m.role IS NOT NULL OR pm.user_id IS NOT NULL)
 ORDER BY m.created_at, m.user_id;
 
+-- name: CountProjectMembers :many
+-- The number of people ListProjectMembers returns, for every live project that has any.
+SELECT p.id, count(*)::bigint AS members
+FROM projects AS p
+JOIN memberships AS m ON m.tenant_id = p.tenant_id
+LEFT JOIN project_members AS pm
+       ON pm.tenant_id = p.tenant_id AND pm.project_id = p.id AND pm.user_id = m.user_id
+WHERE p.tenant_id = @tenant_id AND p.deleted_at IS NULL
+  AND (m.role IS NOT NULL OR pm.user_id IS NOT NULL)
+GROUP BY p.id;
+
 -- name: GetMemberRoles :one
 -- The organization role (empty for none) and the direct role in one project (NULL for none) of
 -- a member of the organization.

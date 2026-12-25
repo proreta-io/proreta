@@ -813,6 +813,7 @@ func (s *Service) planHTTPUpdate(verr *validation.Error, a Actor, id uuid.UUID, 
 	if in.TCP != nil {
 		verr.Add(fieldTCP, msgTCPOnly)
 	}
+	oldURL := cfg.URL
 	if e.locChanged && (in.HTTP == nil || in.HTTP.URL == nil) {
 		// The target stays but must satisfy the rules of the new location.
 		v, msg := validateTarget(cfg.URL, e.wantSpecula != nil)
@@ -821,8 +822,10 @@ func (s *Service) planHTTPUpdate(verr *validation.Error, a Actor, id uuid.UUID, 
 		}
 		cfg.URL = v
 	}
+	if in.HTTP == nil {
+		targetMovedProblems(verr, oldURL, cfg, &HTTPSettings{}, e.locChanged)
+	}
 	if h := in.HTTP; h != nil {
-		oldURL := cfg.URL
 		checkFixed(verr, fieldIntervalSeconds, h.IntervalSeconds, int(cur.IntervalSeconds))
 		checkFixed(verr, fieldTimeoutSeconds, h.TimeoutSeconds, int(cur.TimeoutSeconds))
 		if h.URL != nil {
@@ -842,7 +845,7 @@ func (s *Service) planHTTPUpdate(verr *validation.Error, a Actor, id uuid.UUID, 
 			checkThreshold(verr, fieldFailureThreshold, *h.FailureThreshold)
 			e.changed, e.threshold = appendIf(e.changed, fieldFailureThreshold, *h.FailureThreshold != e.threshold), *h.FailureThreshold
 		}
-		hostMovedProblems(verr, oldURL, cfg, h)
+		targetMovedProblems(verr, oldURL, cfg, h, e.locChanged)
 		next, sec, dirty, reqChanged, perr := s.planRequest(verr, cfg, a.TenantID, id, h)
 		if perr != nil {
 			return perr

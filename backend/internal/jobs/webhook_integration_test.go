@@ -2,6 +2,7 @@ package jobs_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -149,22 +150,34 @@ func TestIntegrationWebhookDelivery(t *testing.T) {
 		}
 	})
 
-	t.Run("404 marks the channel failed", func(t *testing.T) {
-		m := e.monitor(tenantA, "Gone")
-		id := e.deliver(tenantA, m, notify.DeliveryResolved, map[string]any{"monitorName": "Gone", "durationSeconds": 60})
-		hook.mu.Lock()
-		hook.statuses = []int{404}
-		hook.mu.Unlock()
-		d.RunOnce(e.ctx)
-		var status string
-		if err := e.admin.QueryRow(e.ctx, `SELECT status FROM notification_channels WHERE id = $1`, jsonCh).Scan(&status); err != nil {
-			t.Fatal(err)
-		}
-		if r := e.row(id); r.status != "failed" || status != "failed" {
-			t.Fatalf("delivery %+v, channel %s", r, status)
-		}
-		pgtest.MustExec(t, e.admin, `UPDATE notification_channels SET status = 'active' WHERE id = '`+jsonCh.String()+`'`)
-	})
+	for _, c := range []struct {
+		code            int
+		status, channel string
+	}{{404, "pending", "active"}, {410, "failed", "failed"}} {
+		t.Run(fmt.Sprintf("%d leaves the channel %s", c.code, c.channel), func(t *testing.T) {
+			m := e.monitor(tenantA, "Gone")
+			id := e.deliver(tenantA, m, notify.DeliveryResolved, map[string]any{"monitorName": "Gone", "durationSeconds": 60})
+			hook.mu.Lock()
+			hook.statuses = []int{c.code}
+			hook.mu.Unlock()
+			d.RunOnce(e.ctx)
+			var status string
+			if err := e.admin.QueryRow(e.ctx, `SELECT status FROM notification_channels WHERE id = $1`, jsonCh).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			if r := e.row(id); r.status != c.status || r.attempts != 1 || status != c.channel {
+				t.Fatalf("delivery %+v, channel %s", r, status)
+			}
+			if c.status == "pending" {
+				e.makeDue()
+				d.RunOnce(e.ctx)
+				if r := e.row(id); r.status != "sent" {
+					t.Fatalf("after the retry: %+v", r)
+				}
+			}
+			pgtest.MustExec(t, e.admin, `UPDATE notification_channels SET status = 'active' WHERE id = '`+jsonCh.String()+`'`)
+		})
+	}
 
 	t.Run("a template that no longer renders fails the delivery", func(t *testing.T) {
 		pgtest.MustExec(t, e.admin, `UPDATE notification_channels SET content_type = 'json', body_template = '{"a": {{event}}}' WHERE id = '`+jsonCh.String()+`'`)
