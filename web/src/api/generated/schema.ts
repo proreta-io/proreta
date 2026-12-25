@@ -1187,8 +1187,9 @@ export interface paths {
      *     already belong to the organization (with or without an organization role). `role` is the
      *     direct role in this project: it raises the organization role there and never lowers it.
      *     Nobody grants a role above their own and a maintainer does not change an owner (403). A
-     *     project has no last-owner rule: organization owners always control every project. Audited
-     *     as `project.member_changed`.
+     *     project has no last-owner rule: organization owners always control every project. A lower
+     *     role revokes the person's open invitations into the project that they could not create with
+     *     it. Audited as `project.member_changed`.
      */
     put: operations["putProjectMember"];
     post?: never;
@@ -1196,7 +1197,8 @@ export interface paths {
      * Remove a person's direct role from a project
      * @description Project owner or maintainer, or an organization owner or maintainer, under the rules of the
      *     role change. The person keeps any organization role, and loses access to the project at its
-     *     next request when it has none. Audited as `project.member_changed`.
+     *     next request when it has none. Their open invitations into the project are revoked, unless
+     *     the organization role still allows them. Audited as `project.member_changed`.
      */
     delete: operations["removeProjectMember"];
     options?: never;
@@ -1418,6 +1420,7 @@ export interface paths {
      *     one, or taking its role away, is 409 `urn:proreta:problem:last-owner`. The system admin's
      *     role in the default organization cannot be changed (409 `urn:proreta:problem:system-admin`).
      *     Audited as `member.role_changed`. The new role applies on the member's next request.
+     *     A lower role revokes the open invitations the person could not create with it.
      */
     patch: operations["updateMember"];
     trace?: never;
@@ -2566,6 +2569,7 @@ export interface paths {
      *     added to another organization (409 `urn:proreta:problem:system-admin`). A deleted
      *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). A disabled
      *     account can be added but cannot sign in. A new role applies on the member's next request.
+     *     A lower role revokes the open invitations the person could not create with it.
      *     Audited in the organization as `admin.member.added` or `admin.member.role_changed`.
      *     Platform admins only.
      */
@@ -2762,7 +2766,8 @@ export interface paths {
      *     deleted organization cannot be changed (409 `urn:proreta:problem:organization-deleted`).
      *     Audited in the organization as `admin.project_member.added`, or
      *     `admin.project_member.updated` (`from`, `to`) when the role changes; saving the same role
-     *     again writes nothing. Platform admins only.
+     *     again writes nothing. A lower role revokes the person's open invitations into the project
+     *     that they could not create with it. Platform admins only.
      */
     put: operations["adminPutOrganizationProjectMember"];
     post?: never;
@@ -2770,8 +2775,9 @@ export interface paths {
      * Remove a member from a project
      * @description The direct role is removed; the person loses access to the project at its next request
      *     unless it has an organization role. 404 when the user has no direct role in the project. A deleted
-     *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). Audited in the
-     *     organization as `admin.project_member.removed`. Platform admins only.
+     *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). The person's
+     *     open invitations into the project are revoked, unless the organization role still allows
+     *     them. Audited in the organization as `admin.project_member.removed`. Platform admins only.
      */
     delete: operations["adminRemoveOrganizationProjectMember"];
     options?: never;

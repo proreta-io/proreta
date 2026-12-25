@@ -21,7 +21,7 @@ FROM projects AS p
 WHERE p.tenant_id = @tenant_id AND p.id = @id AND p.deleted_at IS NULL;
 
 -- name: LockProject :one
--- Serialises changes of one project (rename, delete, members) and deletes against new monitors
+-- Serialises changes of one project (rename, delete) and deletes against new monitors
 -- and channels, which take FOR KEY SHARE (LockProjectForUse).
 SELECT id, name, slug, is_default
 FROM projects
@@ -29,7 +29,8 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL
 FOR UPDATE;
 
 -- name: LockProjectForUse :one
--- A monitor or channel is created in or moved to the project: the project must stay live until
+-- A monitor or channel is created in or moved to the project, or its members
+-- change: the project must stay live until
 -- this transaction commits.
 SELECT id
 FROM projects

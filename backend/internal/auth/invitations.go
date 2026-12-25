@@ -302,6 +302,10 @@ func (s *Service) validateInvitation(ctx context.Context, in InvitationInput) (i
 // insertInvitation runs inside the tenant transaction: permissions, then the member quota, then the
 // row, the optional mail and the audit entry. It fills inv.CreatedBy and inv.ProjectName.
 func (s *Service) insertInvitation(ctx context.Context, tx pgx.Tx, a Actor, in InvitationInput, inv *Invitation, token string, p invitationPlan) error {
+	// Before the roles are read: a demotion at the same time either revokes this link or refuses it.
+	if err := plans.Lock(ctx, tx, a.TenantID); err != nil {
+		return err
+	}
 	q := authdb.New(tx)
 	projectName, err := checkInvitePermission(ctx, tx, q, a, in, inv)
 	if err != nil {
@@ -486,6 +490,10 @@ func (s *Service) RevokeInvitation(ctx context.Context, a Actor, id uuid.UUID) e
 func (s *Service) revokeInvitation(ctx context.Context, a Actor, id uuid.UUID) (revoked bool, err error) {
 	now := s.clock.Now()
 	err = db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
+		// Before the invitation row, like a role change that revokes it.
+		if err := plans.Lock(ctx, tx, a.TenantID); err != nil {
+			return err
+		}
 		q := authdb.New(tx)
 		inv, err := q.LockInvitation(ctx, authdb.LockInvitationParams{TenantID: a.TenantID, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {

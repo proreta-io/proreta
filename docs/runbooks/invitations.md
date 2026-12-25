@@ -78,7 +78,7 @@ Revoke it at once: **Members → Invitations → Revoke**. If it was already use
 The token travels in the URL fragment, which browsers never send to a server, so it is not in the gateway's or the api's access logs. It can still be in the browser history and in whatever chat it was pasted into.
 
 ## "This invitation link is not valid"
-The answer is the same for an unknown, expired, used or revoked link, for a link whose creator has left the organization or was disabled or deleted, and for an organization that is suspended or deleted. Ask a maintainer of the organization for a new link. Too many failed attempts from one address are answered 429 for up to 15 minutes (20 failures per 15 minutes per api replica).
+The answer is the same for an unknown, expired, used or revoked link, for a link whose creator has left the organization, was disabled or deleted, or got a lower role that does not allow this invitation, and for an organization that is suspended or deleted. Ask a maintainer of the organization for a new link. Too many failed attempts from one address are answered 429 for up to 15 minutes (20 failures per 15 minutes per api replica).
 
 A user who is already a member gets 409 `already-member`; they switch to the organization from the account menu instead. The system admin (`PRORETA_ADMIN_LOGIN`) cannot join other organizations: use a separate normal account, which can be granted platform admin on the user page.
 
@@ -104,7 +104,7 @@ COMMIT;
 Write down who asked and why; this bypasses the audit log.
 
 ## Audit
-Actions: `member.invited`, `invitation.revoked`, `member.joined` (all three carry `projectId` for a project invitation; `member.joined` also says `existingMember` and whether a role was `granted`), `member.role_changed` (`from`, `to`), `member.removed` (`role`, `self`), `organization.switched` (`fromOrganizationId`), `organization.deleted`. `member.invited` carries `emailed: true` when an email was queued and `emailBound: true` when the link is bound to an address. No token, link or address is ever written to the audit log or the logs. Runtime roles cannot read `audit_log`; query it as `proreta_owner`:
+Actions: `member.invited`, `invitation.revoked`, `member.joined` (all three carry `projectId` for a project invitation; `member.joined` also says `existingMember` and whether a role was `granted`), `member.role_changed` (`from`, `to`), `member.removed` (`role`, `self`), `organization.switched` (`fromOrganizationId`), `organization.deleted`. `member.invited` carries `emailed: true` when an email was queued and `emailBound: true` when the link is bound to an address. No token, link or address is ever written to the audit log or the logs. A link that stops because its creator left or got a lower role has no row of its own: the row of the removal or the role change is the record (`member.removed`, `member.role_changed`, `project.member_changed`, or the `admin.*` name when the platform admin did it). A platform admin keeps their links when their role in the organization gets lower, so before you take the platform admin right away, revoke the open links that person should not leave behind. Runtime roles cannot read `audit_log`; query it as `proreta_owner`:
 ```sql
 SELECT created_at, action, actor_user_id, entity_id, metadata FROM audit_log
 WHERE tenant_id = '<organization id>' AND (action LIKE 'member.%' OR action LIKE 'invitation.%' OR action LIKE 'organization.%')

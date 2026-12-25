@@ -19,12 +19,14 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proreta-io/proreta/backend/internal/audit"
+	"github.com/proreta-io/proreta/backend/internal/auth/invites"
 	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/plans"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
 	"github.com/proreta-io/proreta/backend/internal/platform/validation"
 	"github.com/proreta-io/proreta/backend/internal/projects/projectsdb"
+	"github.com/proreta-io/proreta/backend/internal/tenants"
 )
 
 // Audit actions written by this module.
@@ -410,7 +412,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			return err
 		}
 		q := projectsdb.New(tx)
-		cur, err := lockProject(ctx, q, a.TenantID, id)
+		cur, err := lockProject(ctx, tx, a.TenantID, id)
 		if err != nil {
 			return err
 		}
@@ -458,7 +460,7 @@ func (s *Service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
 	}
 	return db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
 		q := projectsdb.New(tx)
-		cur, err := lockProject(ctx, q, a.TenantID, id)
+		cur, err := lockProject(ctx, tx, a.TenantID, id)
 		if err != nil {
 			return err
 		}
@@ -581,7 +583,7 @@ func (s *Service) PutMember(ctx context.Context, a Actor, id, userID uuid.UUID, 
 	var out Member
 	err := db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
 		q := projectsdb.New(tx)
-		if _, err := lockProject(ctx, q, a.TenantID, id); err != nil {
+		if err := lockMembers(ctx, tx, a.TenantID, id); err != nil {
 			return err
 		}
 		var err error
@@ -603,6 +605,11 @@ func (s *Service) PutMember(ctx context.Context, a Actor, id, userID uuid.UUID, 
 		}
 		if err := q.UpsertProjectMember(ctx, projectsdb.UpsertProjectMemberParams{TenantID: a.TenantID, ProjectID: id, UserID: userID, Role: string(role)}); err != nil {
 			return fmt.Errorf("projects: put member: %w", err)
+		}
+		if before.Explicit && *before.ProjectRole != role && authz.Higher(*before.ProjectRole, role) == *before.ProjectRole {
+			if err := revokeInvitations(ctx, tx, a.TenantID, id, userID, before.OrganizationRole); err != nil {
+				return err
+			}
 		}
 		prev := ""
 		if cur.ProjectRole != nil {
@@ -644,7 +651,7 @@ func (s *Service) RemoveMember(ctx context.Context, a Actor, id, userID uuid.UUI
 	}
 	return db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
 		q := projectsdb.New(tx)
-		if _, err := lockProject(ctx, q, a.TenantID, id); err != nil {
+		if err := lockMembers(ctx, tx, a.TenantID, id); err != nil {
 			return err
 		}
 		var err error
@@ -666,11 +673,26 @@ func (s *Service) RemoveMember(ctx context.Context, a Actor, id, userID uuid.UUI
 		if _, err := q.DeleteProjectMember(ctx, projectsdb.DeleteProjectMemberParams{TenantID: a.TenantID, ProjectID: id, UserID: userID}); err != nil {
 			return fmt.Errorf("projects: remove member: %w", err)
 		}
+		if err := revokeInvitations(ctx, tx, a.TenantID, id, userID, authz.Role(cur.OrganizationRole)); err != nil {
+			return err
+		}
 		if a.Admin {
 			return s.audit(ctx, tx, a, AdminActionMemberRemoved, id, map[string]any{"userId": userID.String()})
 		}
 		return s.audit(ctx, tx, a, ActionMemberChanged, id, map[string]any{"userId": userID.String(), "change": "removed"})
 	})
+}
+
+// revokeInvitations revokes the open links into the project that the person may not create any more.
+func revokeInvitations(ctx context.Context, tx pgx.Tx, tenantID, id, userID uuid.UUID, orgRole authz.Role) error {
+	held, err := AccessIn(ctx, tx, tenantID, userID)
+	if err != nil {
+		return err
+	}
+	if err := invites.RevokeUnheld(ctx, tx, tenantID, authz.Actor{UserID: userID, Role: orgRole, Projects: held}, &id); err != nil {
+		return fmt.Errorf("projects: %w", err)
+	}
+	return nil
 }
 
 func pick(a Actor, customer, admin string) string {
@@ -680,8 +702,31 @@ func pick(a Actor, customer, admin string) string {
 	return customer
 }
 
-func lockProject(ctx context.Context, q *projectsdb.Queries, tenantID, id uuid.UUID) (projectsdb.LockProjectRow, error) {
-	row, err := q.LockProject(ctx, projectsdb.LockProjectParams{TenantID: tenantID, ID: id})
+// lockMembers serialises the member changes of the organization's projects with each other and with
+// its invitations (the tenant lock), and keeps the project live.
+func lockMembers(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) error {
+	if err := plans.Lock(ctx, tx, tenantID); errors.Is(err, tenants.ErrNotFound) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	_, err := projectsdb.New(tx).LockProjectForUse(ctx, projectsdb.LockProjectForUseParams{TenantID: tenantID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("projects: lock project: %w", err)
+	}
+	return nil
+}
+
+// lockProject locks the project for a rename or delete. The tenant comes first: the audit row needs
+// its key lock, and whoever holds the tenant may be waiting for this project.
+func lockProject(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) (projectsdb.LockProjectRow, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM tenants WHERE id = $1 FOR KEY SHARE`, tenantID); err != nil {
+		return projectsdb.LockProjectRow{}, fmt.Errorf("projects: lock tenant: %w", err)
+	}
+	row, err := projectsdb.New(tx).LockProject(ctx, projectsdb.LockProjectParams{TenantID: tenantID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, ErrNotFound
 	}

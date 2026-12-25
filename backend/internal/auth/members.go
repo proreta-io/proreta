@@ -14,6 +14,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/audit"
 	"github.com/proreta-io/proreta/backend/internal/auth/authdb"
+	"github.com/proreta-io/proreta/backend/internal/auth/invites"
 	"github.com/proreta-io/proreta/backend/internal/authz"
 	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/pagecursor"
@@ -188,7 +189,8 @@ func lockTarget(ctx context.Context, q *authdb.Queries, tenantID, userID uuid.UU
 // ChangeRole gives a member another organization role, or none (role "": the person then belongs to
 // the organization only through projects). Maintainers and owners only; a maintainer never touches
 // an owner and nobody grants a role above their own (authz.CanManage). Taking the role away from the
-// last owner is refused like a demotion.
+// last owner is refused like a demotion. A lower role revokes the open invitations the person could
+// not create with it.
 func (s *Service) ChangeRole(ctx context.Context, a Actor, userID uuid.UUID, role string) (Member, error) {
 	if role != "" && !authz.Valid(authz.Role(role)) {
 		return Member{}, fmt.Errorf("%w: unknown role", authz.ErrForbidden)
@@ -231,6 +233,15 @@ func changeRole(ctx context.Context, tx pgx.Tx, a Actor, actor authz.Actor, user
 	}
 	if _, err := q.UpdateMembershipRole(ctx, authdb.UpdateMembershipRoleParams{TenantID: a.TenantID, UserID: userID, Role: role}); err != nil {
 		return Member{}, false, fmt.Errorf("update role: %w", err)
+	}
+	if authz.Higher(authz.Role(m.Role), authz.Role(role)) == authz.Role(m.Role) {
+		held, err := projects.AccessIn(ctx, tx, a.TenantID, userID)
+		if err != nil {
+			return Member{}, false, err
+		}
+		if err := invites.RevokeUnheld(ctx, tx, a.TenantID, authz.Actor{UserID: userID, Role: authz.Role(role), Projects: held}, nil); err != nil {
+			return Member{}, false, err
+		}
 	}
 	out.Role = role
 	return out, true, audit.Record(ctx, tx, audit.Entry{

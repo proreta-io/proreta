@@ -328,6 +328,47 @@ func (q *Queries) ListMembersInProjects(ctx context.Context, arg ListMembersInPr
 	return items, nil
 }
 
+const listOpenInvitationsCreatedBy = `-- name: ListOpenInvitationsCreatedBy :many
+SELECT id, role, project_id
+FROM invitations
+WHERE tenant_id = $1 AND created_by = $2 AND accepted_at IS NULL AND revoked_at IS NULL
+  AND ($3::uuid IS NULL OR project_id = $3)
+  AND NOT EXISTS (SELECT 1 FROM users AS u WHERE u.id = $2 AND u.is_platform_admin)
+`
+
+type ListOpenInvitationsCreatedByParams struct {
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	ProjectID *uuid.UUID
+}
+
+type ListOpenInvitationsCreatedByRow struct {
+	ID        uuid.UUID
+	Role      string
+	ProjectID *uuid.UUID
+}
+
+// None for a platform admin, who may create every link whatever the role in the organization.
+func (q *Queries) ListOpenInvitationsCreatedBy(ctx context.Context, arg ListOpenInvitationsCreatedByParams) ([]ListOpenInvitationsCreatedByRow, error) {
+	rows, err := q.db.Query(ctx, listOpenInvitationsCreatedBy, arg.TenantID, arg.UserID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenInvitationsCreatedByRow
+	for rows.Next() {
+		var i ListOpenInvitationsCreatedByRow
+		if err := rows.Scan(&i.ID, &i.Role, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockInvitation = `-- name: LockInvitation :one
 SELECT id, role, expires_at, accepted_at, revoked_at, project_id
 FROM invitations
@@ -488,6 +529,22 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeInvitations = `-- name: RevokeInvitations :exec
+UPDATE invitations
+SET revoked_at = now()
+WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND accepted_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeInvitationsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+func (q *Queries) RevokeInvitations(ctx context.Context, arg RevokeInvitationsParams) error {
+	_, err := q.db.Exec(ctx, revokeInvitations, arg.TenantID, arg.Ids)
+	return err
 }
 
 const revokeInvitationsCreatedBy = `-- name: RevokeInvitationsCreatedBy :execrows

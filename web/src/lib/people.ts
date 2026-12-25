@@ -105,7 +105,12 @@ export function useOrganizationPeople(): PeopleApi {
       projects: queryKeys.projects,
       projectMembers: queryKeys.projectMembers,
     },
-    related: [{ queryKey: queryKeys.permissions }, { queryKey: queryKeys.usage }],
+    // A lower role revokes open invitations.
+    related: [
+      { queryKey: queryKeys.permissions },
+      { queryKey: queryKeys.usage },
+      { queryKey: queryKeys.invitations },
+    ],
     listMembers: listMembersPage,
     setRole: updateMember,
     setIncidentAccess: setMemberIncidentAccess,
@@ -154,6 +159,7 @@ export function adminPeople(organization: AdminOrganization): PeopleApi {
     related: [
       { queryKey: queryKeys.adminOrganization(id), exact: true },
       { queryKey: ["admin", "organizations"] },
+      { queryKey: queryKeys.adminInvitations(id) },
     ],
     listMembers: async () => ({ ...(await listAdminMembers(id)), nextCursor: null }),
     setRole: (userId, role) => setAdminMember(id, userId, role),
@@ -206,6 +212,7 @@ export function useRefreshPeople(api: PeopleApi): (projectId?: string) => Promis
       ? [
           { queryKey: api.keys.projects, exact: true },
           { queryKey: api.keys.projectMembers(projectId) },
+          { queryKey: queryKeys.projectInvitations(projectId) },
         ]
       : [{ queryKey: api.keys.members }, { queryKey: api.keys.projects }];
     return Promise.all(
