@@ -18,6 +18,7 @@ import {
   type IncidentAudience,
   type IncidentSeverity,
   type ManagedIncident,
+  type ManagedIncidentUpdate,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthProvider";
 import MarkdownField from "../../components/MarkdownField";
@@ -148,16 +149,18 @@ function Details({ section }: { section: Section }) {
         </section>
       );
     }
-    return (
-      <div className="pt-10">
-        <ErrorState
-          title="Cannot load the incident"
-          detail={incidentErrorMessage(incident.error)}
-          meta={errorMeta(incident.error)}
-          onRetry={() => void incident.refetch()}
-        />
-      </div>
-    );
+    // A failed refetch keeps the page, and with it the text of an open form.
+    if (!incident.data)
+      return (
+        <div className="pt-10">
+          <ErrorState
+            title="Cannot load the incident"
+            detail={incidentErrorMessage(incident.error)}
+            meta={errorMeta(incident.error)}
+            onRetry={() => void incident.refetch()}
+          />
+        </div>
+      );
   }
 
   const i = incident.data;
@@ -789,9 +792,8 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
   useEffect(() => titleInput.current?.focus(), []);
 
   const save = useMutation({
-    mutationFn: () =>
-      updateManagedIncident(i.id, {
-        version: i.version,
+    mutationFn: () => {
+      const changes: Omit<ManagedIncidentUpdate, "version"> = {
         ...(title.trim() !== i.title ? { title: title.trim() } : {}),
         ...(publicTitle.trim() !== (i.publicTitle ?? "")
           ? { publicTitle: publicTitle.trim() }
@@ -815,7 +817,17 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
         ...(editTimes && mitigated && mitigatedAt && mitigatedAt !== toLocalInput(i.mitigatedAt)
           ? { mitigatedAt: fromLocalInput(mitigatedAt) }
           : {}),
-      }),
+      };
+      // Another change of the incident (a status, a note) is no conflict while the edited fields are the same.
+      const live = ctx.incident;
+      const untouched = (Object.keys(changes) as (keyof typeof changes)[]).every(
+        (k) => live[k] === i[k],
+      );
+      return updateManagedIncident(i.id, {
+        version: untouched ? live.version : i.version,
+        ...changes,
+      });
+    },
     onSuccess: (incident) => {
       queryClient.setQueryData(incidentKeys.one(i.id), incident);
       void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });

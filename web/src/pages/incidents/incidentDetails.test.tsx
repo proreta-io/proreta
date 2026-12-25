@@ -389,9 +389,9 @@ describe("incident details", () => {
     const form = screen.getByRole("form", { name: "Edit the incident" });
     const title = within(form).getByLabelText("Title");
     await userEvent.type(title, "!");
-    stored = incident({ summary: "Colleague text", version: 4 });
+    stored = incident({ title: "Colleague title", version: 4 });
     await act(() => queryClient.invalidateQueries({ queryKey: ["incidents", "i1"] }));
-    expect(await screen.findByText("Colleague text")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Colleague title" })).toBeInTheDocument();
     await userEvent.click(within(form).getByRole("button", { name: "Save details" }));
     expect(await within(form).findByText("This incident changed.")).toBeInTheDocument();
     expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
@@ -399,6 +399,44 @@ describe("incident details", () => {
       title: "Card payments slow in Europe!",
     });
     expect(title).toHaveValue("Card payments slow in Europe!");
+  });
+
+  it("saves the details after another change of the incident, and keeps the form when a refetch fails", async () => {
+    let read = () => json(incident());
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1": () => read(),
+      "POST /api/v1/incidents/i1/acknowledge": () => {
+        const acked = incident({ acknowledgedAt: "2026-07-01T10:00:00Z", version: 4 });
+        read = () => json(acked);
+        return json(acked);
+      },
+      "PATCH /api/v1/incidents/i1": () => json(incident({ version: 5 })),
+    });
+    const { queryClient } = renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const title = screen.getByLabelText("Title");
+    await userEvent.type(title, "!");
+    await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(
+      await screen.findByText("Acknowledged", { selector: "[role=status] *, [role=status]" }),
+    ).toBeInTheDocument();
+
+    const working = read;
+    read = () => problem(503, "Unavailable");
+    await act(() => queryClient.invalidateQueries({ queryKey: ["incidents", "i1"] }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["incidents", "i1"])?.status).toBe("error"),
+    );
+    expect(title).toBeInTheDocument();
+    read = working;
+
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    expect(await screen.findByText("Details saved")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 4,
+      title: "Card payments slow in Europe!",
+    });
   });
 
   it("edits the details and maps a field error from the server", async () => {
