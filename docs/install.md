@@ -1,5 +1,7 @@
 # Installing Proreta on Kubernetes
 
+To install on one server without Kubernetes, see [Installing with Docker](install-docker.md).
+
 This guide takes you from an empty namespace to a working installation with the Helm chart in [deploy/helm/proreta](../deploy/helm/proreta/README.md). It assumes you have a Kubernetes cluster with Gateway API and a PostgreSQL server, and nothing else from this project.
 
 Contents: [Prerequisites](#prerequisites) · [Install](#install) · [After installing](#after-installing) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Sizing](#sizing) · [Troubleshooting](#troubleshooting)

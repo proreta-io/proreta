@@ -1,0 +1,13 @@
+# The same routes as the HTTPRoute of the Helm chart. Caddy gets and renews the certificate itself.
+{$PRORETA_DOMAIN} {
+	@api path /api /api/* /mcp
+	reverse_proxy @api api:8080
+
+	@status path /status /status/*
+	reverse_proxy @status statuspage:8080
+
+	@specula path /specula/v1 /specula/v1/*
+	reverse_proxy @specula speculagw:8080
+
+	reverse_proxy web:8080
+}
