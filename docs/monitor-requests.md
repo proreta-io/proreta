@@ -63,7 +63,7 @@ Proreta applies the limit when it stores a result. A change of the limit applies
 ## Upgrade and rollback
 - During an upgrade, a process of the previous version ignores both settings. Add them after all Proreta processes run the new version.
 - A monitor with a content rule at a Specula needs an executor that supports it. See [Specula](runbooks/specula.md#use-it-in-a-monitor). The response time limit works with every executor version.
-- Remove both settings before you roll back to a version without them. The older version checks only the status. When someone edits a monitor in the older version, the settings disappear from the monitor. After the next upgrade Proreta can still apply the old content rule until you save the monitor once.
+- The server cannot go back to a version without these settings by a change of the image: an older version refuses to start on the newer database schema. Restore the database backup from before the upgrade ([install guide](install.md#upgrade)). The settings that you added after that backup are then lost.
 
 ## Redirects
 A check with custom headers or a body follows redirects only on the same host. A redirect to another host ends the check with the error kind `redirect`, so a token or a body is never sent to a third party. A plain `GET` without headers or body keeps following redirects (up to three, HTTPS only) as before. Every hop goes through the same address checks as the first request. At a [Specula](runbooks/specula.md) there are no address checks, and a redirect to `http` is followed as well.
