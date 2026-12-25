@@ -211,6 +211,8 @@ The command reads nothing but host names, states and the slugs of the page and t
 ## Platform admin: the abuse switch
 **Admin → Domains** (`/admin/domains`) lists the custom domains of every organization and disables or enables one host with a reason, at once and independent of the customer's state. The same through the API: `GET /api/v1/admin/status-page-domains` with `state`, `query`, `limit` and `offset`, and `POST /api/v1/admin/status-page-domains/{domainId}/disable` (and `/enable`) with `{"reason": "..."}`. Audit, guard rails and timing are in the [platform admin panel](admin-panel.md) runbook.
 
+The block belongs to the host within the organization. When the organization removes a disabled domain and adds the host again, on the same page or another one, the new domain is disabled too. Only a platform admin can enable it. A removed domain is not in the list, so the organization must add it again before you can enable it.
+
 Takedown timing: the renderer caches a host's lookup for about 15 seconds and browsers a page for 30 seconds; the permission endpoint caches answers for 10 seconds, and a certificate that was already issued keeps working at the proxy, but the renderer answers 404 for the host.
 
 ## Not available yet
