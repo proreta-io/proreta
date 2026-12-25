@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ManagedIncident } from "../../api/endpoints";
 import {
@@ -344,6 +344,30 @@ describe("incident details", () => {
     expect(screen.queryByRole("button", { name: "Redact" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add follow-up" })).not.toBeInTheDocument();
     expect(await screen.findByText(/Only maintainers and owners can publish/)).toBeInTheDocument();
+  });
+
+  it("does not overwrite details that changed while the form was open", async () => {
+    let stored = incident();
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/incidents/i1": () => json(stored),
+      "PATCH /api/v1/incidents/i1": () => incidentProblem(409, "incident-conflict"),
+    });
+    const { queryClient } = renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit details" }));
+    const form = screen.getByRole("form", { name: "Edit the incident" });
+    const title = within(form).getByLabelText("Title");
+    await userEvent.type(title, "!");
+    stored = incident({ summary: "Colleague text", version: 4 });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["incidents", "i1"] }));
+    expect(await screen.findByText("Colleague text")).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "Save details" }));
+    expect(await within(form).findByText("This incident changed.")).toBeInTheDocument();
+    expect((await sent(mock, "PATCH", "/api/v1/incidents/i1"))[0]!.body).toEqual({
+      version: 3,
+      title: "Card payments slow in Europe!",
+    });
+    expect(title).toHaveValue("Card payments slow in Europe!");
   });
 
   it("edits the details and maps a field error from the server", async () => {

@@ -763,7 +763,10 @@ function StatusDialog({
 }
 
 function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void }) {
-  const { incident: i, canManage, fail } = ctx;
+  const { canManage, fail } = ctx;
+  // The incident the form opened with: a refetch must not lend its version to older text.
+  const [i] = useState(ctx.incident);
+  const [conflict, setConflict] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const [title, setTitle] = useState(i.title);
@@ -823,9 +826,10 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
     onError: (err) => {
       if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
         setErrors(err.fieldErrorMap());
-        return;
-      }
-      fail(err, "Could not save.");
+      } else if (isConflict(err)) {
+        setConflict(true);
+        void queryClient.invalidateQueries({ queryKey: incidentKeys.one(i.id) });
+      } else fail(err, "Could not save.");
     },
   });
 
@@ -841,10 +845,17 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
         if ([...title].length > 200) found.title = "Use 200 characters or fewer.";
         if ([...publicTitle].length > 200) found.publicTitle = "Use 200 characters or fewer.";
         setErrors(found);
+        setConflict(false);
         if (Object.keys(found).length === 0) save.mutate();
       }}
     >
       <h2 className="text-lead font-semibold">Edit the details</h2>
+      {conflict && (
+        <Alert tone="warning" title="This incident changed.">
+          It was saved since you opened this form, so your change was not stored. Copy your text,
+          close the form and open it again to see the latest version.
+        </Alert>
+      )}
       <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
         <Field label="Title" hint="Internal." error={errors.title}>
           {(c) => (
