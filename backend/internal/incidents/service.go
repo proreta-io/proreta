@@ -140,6 +140,17 @@ func (s *Service) ApplyResult(ctx context.Context, tx pgx.Tx, in ResultInput) (m
 	}
 
 	out := machine.Apply(mi)
+	if out.TLSWarning {
+		// Looked up only when a warning is due, not for every result.
+		at, err := q.LastTLSWarning(ctx, incidentsdb.LastTLSWarningParams{TenantID: in.TenantID, MonitorID: &in.MonitorID, Since: in.Now.Add(-machine.TLSWarnInterval)})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return machine.Output{}, fmt.Errorf("incidents: last tls warning: %w", err)
+		}
+		if err == nil {
+			mi.Monitor.TLSWarnedAt = &at
+			out = machine.Apply(mi)
+		}
+	}
 	if out.Ignored {
 		return out, nil
 	}
