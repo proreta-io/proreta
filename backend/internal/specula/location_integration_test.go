@@ -276,6 +276,66 @@ func TestIntegrationSpeculaUnreachable(t *testing.T) {
 	}
 }
 
+// A project that may no longer use a Specula gets no checks there, so the last status of its
+// monitors is not kept. The monitors of a project that still has access are not touched.
+func TestIntegrationSpeculaProjectLostAccess(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("speculalost"))
+	ctx := context.Background()
+	admin := env.AdminConn(t)
+	user, kept, lost := uuid.New(), uuid.New(), uuid.New()
+	pgtest.MustExec(t, admin,
+		`INSERT INTO tenants (id, slug, name, plan_key) VALUES ('`+tenantA+`', 'a', 'A', 'internal')`,
+		`INSERT INTO users (id, email) VALUES ('`+user.String()+`', 'owner@example.com')`,
+		`INSERT INTO projects (id, tenant_id, name, slug) VALUES ('`+kept.String()+`', '`+tenantA+`', 'Kept', 'kept'), ('`+lost.String()+`', '`+tenantA+`', 'Lost', 'lost')`)
+	apiPool, worker := env.Pool(t, env.APIURL, 4), env.Pool(t, env.WorkerURL, 4)
+	sched := scheduler.New()
+	mon := monitors.NewService(apiPool, sched, incidents.NewService(sched))
+	svc := specula.NewService(apiPool)
+	ma := monitors.Actor{TenantID: uuid.MustParse(tenantA), UserID: user, Access: authz.Actor{UserID: user, Role: authz.Owner}}
+	sa := specula.Actor{TenantID: ma.TenantID, UserID: user}
+
+	sp, _, err := svc.Create(ctx, sa, specula.CreateInput{Name: "Shared", ProjectIDs: []uuid.UUID{kept, lost}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MustExec(t, admin, `UPDATE specula_agents SET last_seen_at = now(), capabilities = '{http/content}' WHERE id = '`+sp.ID.String()+`'`)
+	url := "http://svc.internal:8080/health"
+	ids := map[uuid.UUID]uuid.UUID{}
+	for _, project := range []uuid.UUID{kept, lost} {
+		m, err := mon.Create(ctx, ma, monitors.CreateInput{Name: "m", ProjectID: &project, SpeculaID: &sp.ID, HTTP: &monitors.HTTPSettings{URL: &url}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[project] = m.ID
+	}
+	pgtest.MustExec(t, admin, `UPDATE monitor_location_state SET status = 'up'`, `UPDATE monitor_state SET status = 'up'`)
+	sweep := func(want int) {
+		t.Helper()
+		var n int
+		err := db.WithTx(ctx, worker, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT specula_mark_unreachable()`).Scan(&n)
+		})
+		if err != nil || n != want {
+			t.Fatalf("changed %d monitors, want %d: %v", n, want, err)
+		}
+	}
+	sweep(0)
+	if _, err := svc.Update(ctx, sa, sp.ID, specula.UpdateInput{ProjectIDs: &[]uuid.UUID{kept}}); err != nil {
+		t.Fatal(err)
+	}
+	sweep(1)
+	for project, want := range map[uuid.UUID]string{kept: "up", lost: "unknown"} {
+		var state, loc string
+		if err := admin.QueryRow(ctx, `SELECT s.status, l.status FROM monitor_state s JOIN monitor_location_state l ON l.monitor_id = s.monitor_id WHERE s.monitor_id = $1`, ids[project]).Scan(&state, &loc); err != nil {
+			t.Fatal(err)
+		}
+		if state != want || loc != want {
+			t.Fatalf("status %s/%s, want %s", state, loc, want)
+		}
+	}
+	sweep(0)
+}
+
 // An executor that went back to a version without http/content no longer gets the monitor with a
 // content rule, so its last status is not kept. The other monitors of that Specula are not touched.
 func TestIntegrationSpeculaWithoutContentCapability(t *testing.T) {

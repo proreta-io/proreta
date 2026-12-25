@@ -23,7 +23,8 @@ type epoch struct {
 	Interval int64 // seconds, > 0 (table CHECK)
 	From     time.Time
 	Until    *time.Time // nil while open
-	// Unsupported: the executor cannot run the monitor's check, so its result says nothing.
+	// Unsupported: the executor cannot run the monitor's check or may not serve its project, so its
+	// result is not stored.
 	Unsupported bool
 }
 

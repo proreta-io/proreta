@@ -239,7 +239,7 @@ When a project may use at least one Specula, the monitor form has a **Run from**
 ## Change who can use it, rename, revoke
 Owners and maintainers can **Edit** a Specula (name, who can use it) and **Revoke** it. Revoking takes effect within about 5 seconds (the gateway trusts a verified token for that long): the executor is then refused and the location hands out no more checks. A revoked Specula cannot be restored. Monitors that ran there stop being checked and show *unknown* until you move them to another location.
 
-Removing a project from the list stops the Specula from handing out that project's monitors; move them first.
+Removing a project from the list stops the Specula from handing out that project's monitors; move them first. A monitor that stays there is not checked any more and shows *unknown* after about a minute. Results that the Specula sends later for it are not stored.
 
 ## Who can do what
 Owners and maintainers register, edit and revoke Specula and see all of them. Members and viewers see the Specula their projects may use (without the project list) and choose them in the monitor form (members). See [Roles and permissions](../roles.md).

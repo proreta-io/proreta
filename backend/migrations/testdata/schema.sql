@@ -1364,6 +1364,7 @@ specula_delivery_context(uuid,uuid) owner=proreta_owner definer=true acl=proreta
 specula_epoch_close(uuid,uuid,uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
 specula_epoch_open(uuid,uuid,uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
 specula_has_capability(uuid,uuid,text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+specula_has_project(uuid,uuid,uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_hello(uuid,text,text,text[],text,timestamp with time zone,integer,timestamp with time zone,boolean,bigint) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_mark_unreachable(interval) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 specula_record_slot_losses(uuid,jsonb) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -4057,6 +4058,18 @@ AS $function$
         WHERE a.tenant_id = p_tenant AND a.id = p_specula AND a.revoked_at IS NULL
           AND p_capability = ANY (a.capabilities))
 $function$
+CREATE OR REPLACE FUNCTION public.specula_has_project(p_tenant uuid, p_specula uuid, p_project uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT EXISTS (
+        SELECT 1 FROM specula_agents AS a
+        WHERE a.tenant_id = p_tenant AND a.id = p_specula AND a.revoked_at IS NULL
+          AND (a.all_projects OR EXISTS (
+                SELECT 1 FROM specula_projects AS sp WHERE sp.specula_id = a.id AND sp.project_id = p_project)))
+$function$
 CREATE OR REPLACE FUNCTION public.specula_hello(p_specula_id uuid, p_version text, p_hostname text, p_capabilities text[], p_instance_id text, p_schedule_issued_at timestamp with time zone, p_buffer_depth integer, p_oldest_unsent_at timestamp with time zone, p_buffer_degraded boolean, p_clock_offset_ms bigint)
  RETURNS TABLE(found boolean, duplicate boolean)
  LANGUAGE sql
@@ -4117,6 +4130,14 @@ AS $function$
             JOIN monitors AS m ON m.tenant_id = ls.tenant_id AND m.id = ls.monitor_id
             WHERE a.last_seen_at IS NOT NULL AND NOT ('http/content' = ANY (a.capabilities))
               AND ls.status <> 'unknown' AND m.type = 'http' AND m.config ? 'content'
+            UNION
+            -- A project that lost access to the Specula no longer gets checks there: its last status is old.
+            SELECT ls.monitor_id, ls.location_id
+            FROM specula_agents AS a
+            JOIN monitor_location_state AS ls ON ls.location_id = a.location_id
+            JOIN monitors AS m ON m.tenant_id = ls.tenant_id AND m.id = ls.monitor_id
+            WHERE NOT a.all_projects AND ls.status <> 'unknown'
+              AND NOT EXISTS (SELECT 1 FROM specula_projects AS sp WHERE sp.specula_id = a.id AND sp.project_id = m.project_id)
         ) AS stale
         WHERE s.monitor_id = stale.monitor_id AND s.location_id = stale.location_id AND s.status <> 'unknown'
         RETURNING s.tenant_id, s.monitor_id
