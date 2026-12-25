@@ -803,7 +803,7 @@ function ChannelForm({
 
         <Field
           label="Reminder every (minutes)"
-          hint={`0 turns reminders off. Otherwise 5 to ${REMINDER_MAX} minutes between reminders while a monitor stays down.`}
+          hint={`0 turns reminders off. Otherwise 5 to ${REMINDER_MAX} minutes between reminders while a monitor stays down and nobody acknowledged the incident.`}
           error={errors.reminderMinutes}
         >
           {(c) => (

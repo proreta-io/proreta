@@ -21,7 +21,7 @@ Owners and maintainers of a project (or of the organization, for an organization
 Use a bot that only Proreta uses. Everybody who has the token can send messages as the bot.
 
 ## What is sent
-The events, the reminders and the choice of channels are the same as for the other channel types ([Which channels get an alert](alerts-webhook.md#which-channels-get-an-alert)). Example:
+The events, the reminders, the message about an acknowledge and the choice of channels are the same as for the other channel types ([Which channels get an alert](alerts-webhook.md#which-channels-get-an-alert)). Example:
 
 ```
 🔴 API is down

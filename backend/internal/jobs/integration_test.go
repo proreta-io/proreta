@@ -157,7 +157,7 @@ func (e *env) deliver(tenant string, monitor uuid.UUID, kind string, payload map
 		incident = &inc
 		// A reminder is checked against its open incident and monitor; the other kinds get
 		// manual incidents without a monitor, so several can be open for one monitor.
-		if kind == notify.DeliveryReminder || payload["late"] == true {
+		if kind == notify.DeliveryReminder || kind == notify.DeliveryAcknowledged || payload["late"] == true {
 			pgtest.MustExec(e.t, e.admin, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, monitor_id, started_at) VALUES ('%s', '%s', '%s', now())`, inc, tenant, monitor))
 		} else {
 			pgtest.MustExec(e.t, e.admin, fmt.Sprintf(`INSERT INTO incidents (id, tenant_id, started_at, source, project_id, number, title)
@@ -487,6 +487,14 @@ func TestIntegrationDeliveryMentionReminderDeleted(t *testing.T) {
 		if r := e.row(id); r.status != "failed" || r.lastError == nil || *r.lastError != "incident_resolved" {
 			t.Fatalf("stale reminder %s: %+v", id, r)
 		}
+	}
+	// Neither is one whose incident a person acknowledged meanwhile.
+	ackMon := e.monitor(tenantA, "Taken")
+	taken := e.deliver(tenantA, ackMon, notify.DeliveryReminder, map[string]any{"monitorName": "Taken", "durationSeconds": 600})
+	pgtest.MustExec(t, e.admin, `UPDATE incidents SET acknowledged_at = now() WHERE monitor_id = '`+ackMon.String()+`'`)
+	d.RunOnce(e.ctx)
+	if r := e.row(taken); r.status != "failed" || r.lastError == nil || *r.lastError != "incident_acknowledged" {
+		t.Fatalf("reminder of an acknowledged incident: %+v", r)
 	}
 	if len(e.slack.sent()) != 3 {
 		t.Fatalf("stale reminders were sent: %d posts", len(e.slack.sent()))
