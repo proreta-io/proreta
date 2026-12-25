@@ -136,7 +136,8 @@ func (m *Manager) Acknowledge(ctx context.Context, a Actor, id uuid.UUID) (Incid
 }
 
 // SetCommander names the incident commander (nil clears it). The person must see the project; a
-// Specula incident (no project) needs an organization member.
+// Specula incident (no project) needs an organization member. A commander who hands over a restricted
+// incident keeps sight of it through the access list.
 func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user *uuid.UUID) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -166,6 +167,11 @@ func (m *Manager) SetCommander(ctx context.Context, a Actor, id uuid.UUID, user 
 		data := map[string]any{"userId": nil}
 		if user != nil {
 			data["userId"] = user.String()
+		}
+		dest := cur
+		dest.CommanderUserID = user
+		if err := keepSight(ctx, q, a, dest, data); err != nil {
+			return err
 		}
 		if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "commander_changed", Audience: AudienceInternal, Data: data}); err != nil {
 			return err

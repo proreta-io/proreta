@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"strings"
 	"time"
@@ -711,7 +712,8 @@ type UpdateInput struct {
 }
 
 // Update changes title, public title, severity, summary, detection and awareness times and
-// visibility. An automatic incident keeps an empty title unless one is given.
+// visibility. An automatic incident keeps an empty title unless one is given. A person who makes an
+// incident restricted keeps sight of it through the access list.
 func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateInput) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -842,14 +844,23 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 				return err
 			}
 		}
-		if len(changed) > 0 {
-			sortStrings(changed)
-			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "details_changed", Audience: AudienceInternal,
-				Data: map[string]any{"fields": changed}}); err != nil {
+		data := map[string]any{"fields": changed}
+		if d.Visibility != cur.Visibility {
+			dest := cur
+			dest.Visibility = d.Visibility
+			if err := keepSight(ctx, q, a, dest, data); err != nil {
 				return err
 			}
 		}
-		if err := m.audit(ctx, tx, a, "incident.updated", "incident", id, map[string]any{"fields": changed, "severity": d.Severity}); err != nil {
+		if len(changed) > 0 {
+			sortStrings(changed)
+			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "details_changed", Audience: AudienceInternal, Data: data}); err != nil {
+				return err
+			}
+		}
+		meta := maps.Clone(data)
+		meta["severity"] = d.Severity
+		if err := m.audit(ctx, tx, a, "incident.updated", "incident", id, meta); err != nil {
 			return err
 		}
 		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {
