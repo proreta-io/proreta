@@ -63,7 +63,7 @@ func ValidateWebhookURL(raw string) string {
 // Error kinds of a failed send. They are the only failure detail stored or logged.
 const (
 	KindInvalidURL     = "invalid_url"
-	KindNotFound       = "webhook_not_found" // 404 or 410: the webhook was revoked
+	KindNotFound       = "webhook_not_found" // 404 or 410; permanent, except a 404 of a generic webhook
 	KindRateLimited    = "rate_limited"
 	KindHTTPStatus     = "http_status"
 	KindTimeout        = "timeout"

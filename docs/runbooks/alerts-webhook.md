@@ -9,7 +9,7 @@ This applies to Slack, Telegram and webhook channels alike.
 - A monitor can select up to 10 channels (`channelIds`), each a channel of the monitor's own project or an organization-wide one. Selected channels get the monitor's incidents.
 - With no channel selected, the monitor notifies the **active channels of its own project only**; organization-wide channels are not included unless selected.
 - With `notificationsEnabled: false` (the "notify" switch of the monitor) no channel is notified.
-- A channel then only sends the events it subscribes to (`events`), and reminders only when it has `reminderMinutes` set and subscribes to `down`. A channel that is not `active` (for example after a `404`) is skipped.
+- A channel then only sends the events it subscribes to (`events`), and reminders only when it has `reminderMinutes` set and subscribes to `down`. A channel that is not `active` (for example after a `410`) is skipped.
 - Specula offline and online alerts do not depend on a monitor. They go to every active organization-wide channel that subscribes to `agent_offline` or `agent_online`, and to every active project channel of a project the Specula serves (every project when the Specula is shared with all of them).
 - Only channels that were sent the `down` message of an incident get its reminders and `recovered` message (see Delivery below).
 
@@ -85,7 +85,7 @@ Webhook deliveries use the same queue as Slack (`notification_deliveries`), writ
 
 - A network error, timeout, `5xx` or other non-2xx status is retried up to 5 attempts, waiting 1 s, 5 s, 30 s and 2 minutes between them, then the delivery is `failed` (the last reason is in `last_error`). The whole retry window is about 2.6 minutes: an endpoint that is down for longer loses the message, and a later `recovered` may arrive for an outage the endpoint never saw.
 - `429` does not use up an attempt. It is retried after the `Retry-After` delay, kept between 1 second and 10 minutes (30 seconds without the header) plus up to 25% jitter. A throttled delivery that is older than one hour ends `failed`; the one-hour limit is the age of the delivery, not the delay.
-- `404` or `410` marks the channel `failed`: nothing more is sent until you store a new URL (which makes it `active` again). Every queued message to that channel ends `failed` with `channel_failed`. This also hits an endpoint that returns 404 only for a short time, such as a receiver in the middle of a deploy, so fix and re-save the URL when that happens.
+- `410` marks the channel `failed`: nothing more is sent until you store a new URL (which makes it `active` again). Every queued message to that channel ends `failed` with `channel_failed`. A `404` is retried like any other non-2xx status and does not change the channel, because an endpoint can return it for a short time during a deploy. The last reason of such a delivery is `webhook_not_found`. For a Slack channel a `404` means that the webhook was removed, so it has the same effect as `410`.
 - A delivery is not sent, and ends `failed`, with one of these reasons in `last_error`: `channel_deleted`; `channel_missing`; `channel_undecryptable` (the encryption key no longer opens the stored URL); `channel_failed` (see above); `route_changed` (the monitor or the channel moved to another project so that the channel no longer serves the monitor); `incident_resolved` (the incident was resolved before a reminder was due); `late_incident_resolved` (a late "down" for an incident that was already over); or `bad_template` (the template no longer renders). Alerts of a suspended organization wait as described in the [admin panel runbook](admin-panel.md).
 - Only channels that were sent the `down` message of an incident get its reminders and its `recovered` message: a channel created, selected or moved into the monitor's route while the incident is open gets neither, and a channel that moved out of the route still gets the `recovered`.
 - Delivery is at least once: after a crash an alert can arrive twice. Use `incident.id` and `event` to deduplicate.
@@ -98,5 +98,5 @@ Webhook deliveries use the same queue as Slack (`notification_deliveries`), writ
 | Saving says the template is not valid JSON | Put placeholders inside quotes and check commas; the message gives the byte position in the sample rendering |
 | Test fails with `blocked_address` or `dns` | The host resolves to a private address, or does not resolve from the jobs process |
 | Test fails with `tls` | The endpoint needs a certificate chain that public CAs sign; self-signed endpoints are not supported |
-| Channel shows `failed` | The endpoint answered 404 or 410; fix the URL and store it again |
+| Channel shows `failed` | The endpoint answered 410; fix the URL and store it again |
 | Deliveries stay `pending` | `jobs` is not running or the endpoint answers 5xx; see `proreta_jobs_outbox_pending` |

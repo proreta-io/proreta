@@ -47,7 +47,7 @@ func TestWebhookSendFailures(t *testing.T) {
 	}{
 		{500, KindHTTPStatus, false, ""},
 		{401, KindHTTPStatus, false, ""},
-		{404, KindNotFound, true, ""},
+		{404, KindNotFound, false, ""},
 		{410, KindNotFound, true, ""},
 		{429, KindRateLimited, false, "7"},
 		{302, KindHTTPStatus, false, ""},
