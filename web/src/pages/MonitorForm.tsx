@@ -141,8 +141,10 @@ export default function MonitorForm({ mode }: { mode: "create" | "edit" }) {
       </Loading>
     );
   }
-  if (monitor.isError) {
-    return monitor.error instanceof ApiError && monitor.error.status === 404 ? (
+  // A failed refetch keeps the form and its text.
+  const gone = monitor.error instanceof ApiError && monitor.error.status === 404;
+  if (monitor.isError && (gone || !monitor.data)) {
+    return gone ? (
       <MonitorNotFound />
     ) : (
       <div className="pt-10">
@@ -1012,11 +1014,18 @@ function BodyField({
 }) {
   if (values.bodyStored && !values.bodyDirty) {
     return (
-      <WriteOnlyValue
-        label="Request body"
-        hint={error ?? "Stored encrypted; it cannot be shown. It is kept unless you replace it."}
-        onReplace={() => update("bodyDirty", true)}
-      />
+      <div className="flex flex-col gap-1.5">
+        <WriteOnlyValue
+          label="Request body"
+          hint="Stored encrypted; it cannot be shown. It is kept unless you replace it."
+          onReplace={() => update("bodyDirty", true)}
+        />
+        {error && (
+          <span role="alert" data-field="body" tabIndex={-1} className="text-caption text-down">
+            {error}
+          </span>
+        )}
+      </div>
     );
   }
   return (

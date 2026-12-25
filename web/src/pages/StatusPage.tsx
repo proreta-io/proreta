@@ -559,13 +559,19 @@ function Branding({
       next.description = `Use at most ${DESCRIPTION_MAX} characters.`;
     setErrors(next);
     if (Object.keys(next).length > 0) return;
-    const body: StatusPageUpdate = {};
-    if (value.title.trim() !== page.title) body.title = value.title.trim();
-    if (value.slug !== page.slug) body.slug = value.slug;
-    if (value.description.trim() !== page.description) body.description = value.description.trim();
-    if (value.logoUrl.trim() !== (page.logoUrl ?? "")) body.logoUrl = value.logoUrl.trim();
-    if (value.accentColor.trim().toLowerCase() !== (page.accentColor ?? ""))
-      body.accentColor = value.accentColor.trim();
+    // As the server stores them, so a saved field no longer counts as edited.
+    const clean: BrandingValue = {
+      title: value.title.trim(),
+      slug: value.slug,
+      description: value.description.trim(),
+      logoUrl: value.logoUrl.trim(),
+      accentColor: value.accentColor.trim().toLowerCase(),
+    };
+    onChange(clean);
+    const opened = brandingOf(page);
+    const body: StatusPageUpdate = Object.fromEntries(
+      Object.entries(clean).filter(([k, v]) => v !== opened[k as keyof BrandingValue]),
+    );
     if (Object.keys(body).length === 0) {
       toast("Nothing to save");
       return;
