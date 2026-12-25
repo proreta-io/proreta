@@ -4128,8 +4128,9 @@ AS $function$
             FROM specula_agents AS a
             JOIN monitor_location_state AS ls ON ls.location_id = a.location_id
             JOIN monitors AS m ON m.tenant_id = ls.tenant_id AND m.id = ls.monitor_id
-            WHERE a.last_seen_at IS NOT NULL AND NOT ('http/content' = ANY (a.capabilities))
-              AND ls.status <> 'unknown' AND m.type = 'http' AND m.config ? 'content'
+            WHERE a.last_seen_at IS NOT NULL AND ls.status <> 'unknown'
+              AND ((m.type = 'http' AND m.config ? 'content' AND NOT ('http/content' = ANY (a.capabilities)))
+                   OR (m.type = 'tcp' AND m.config ? 'expect' AND NOT ('tcp/probe' = ANY (a.capabilities))))
             UNION
             -- A project that lost access to the Specula no longer gets checks there: its last status is old.
             SELECT ls.monitor_id, ls.location_id

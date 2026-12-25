@@ -2,7 +2,8 @@
 SET LOCAL lock_timeout = '5s';
 
 -- A monitor whose project may no longer use its Specula becomes unknown. It kept its last status
--- before, so it could show up while nothing checked it. The signature of the function stays the same.
+-- before, so it could show up while nothing checked it. So does a tcp monitor with an expect rule at an
+-- executor that did not announce tcp/probe. The signature of the function stays the same.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION specula_mark_unreachable(p_after interval DEFAULT '00:03:00'::interval) RETURNS integer
     LANGUAGE sql SECURITY DEFINER
@@ -25,8 +26,9 @@ CREATE OR REPLACE FUNCTION specula_mark_unreachable(p_after interval DEFAULT '00
             FROM specula_agents AS a
             JOIN monitor_location_state AS ls ON ls.location_id = a.location_id
             JOIN monitors AS m ON m.tenant_id = ls.tenant_id AND m.id = ls.monitor_id
-            WHERE a.last_seen_at IS NOT NULL AND NOT ('http/content' = ANY (a.capabilities))
-              AND ls.status <> 'unknown' AND m.type = 'http' AND m.config ? 'content'
+            WHERE a.last_seen_at IS NOT NULL AND ls.status <> 'unknown'
+              AND ((m.type = 'http' AND m.config ? 'content' AND NOT ('http/content' = ANY (a.capabilities)))
+                   OR (m.type = 'tcp' AND m.config ? 'expect' AND NOT ('tcp/probe' = ANY (a.capabilities))))
             UNION
             -- A project that lost access to the Specula no longer gets checks there: its last status is old.
             SELECT ls.monitor_id, ls.location_id

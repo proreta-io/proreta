@@ -28,8 +28,8 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
 
-// Schedule mode: a monitor with a content rule goes only to an executor that announced http/content,
-// and a passed check of any other executor (a downgraded one with a cached schedule) is not stored.
+// Schedule mode: a monitor with a content rule goes only to an executor that announced http/content
+// (one with an expect rule: tcp/probe), and a passed check of any other executor (a downgraded one with a cached schedule) is not stored.
 // The response time limit needs no capability: the server applies it to every report.
 func TestIntegrationScheduleContent(t *testing.T) {
 	pg := pgtest.New(t, pgtest.DBName("speculaschedcontent"))
@@ -141,5 +141,23 @@ func TestIntegrationScheduleContent(t *testing.T) {
 	// The kind of the time limit belongs to the server, an executor may not report it.
 	if o := report(limited, 2, 20, checks.KindSlowResponse); o != wire.OutcomeRejected {
 		t.Errorf("slow_response from an executor: %s", o)
+	}
+
+	// The same for a tcp monitor with an expect rule and tcp/probe.
+	host, port := "svc.internal", 3000
+	m, err := mon.Create(ctx, monitors.Actor{TenantID: uuid.MustParse(tenantA), UserID: user, Access: authz.Actor{UserID: user, Role: authz.Owner}},
+		monitors.CreateInput{Type: monitors.TypeTCP, Name: "probe", SpeculaID: &s.ID, TCP: &monitors.TCPSettings{Host: &host, Port: &port,
+			Expect: &monitors.TCPExpect{Mode: "contains", Value: "ok"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MustExec(t, admin, `UPDATE monitor_schedule_epochs SET active_from = now() - interval '1 hour', anchor = floor(extract(epoch FROM now() - interval '1 hour'))::bigint + 7 WHERE monitor_id = '`+m.ID.String()+`'`)
+	caps(`{tcp,http/content,schedule/1}`)
+	if o := report(m.ID, 5, 20, ""); o != wire.OutcomeSuperseded || kinds(m.ID) != "" {
+		t.Errorf("a tcp pass from an older executor: %s, stored %q", o, kinds(m.ID))
+	}
+	caps(`{tcp,tcp/probe,http/content,schedule/1}`)
+	if o := report(m.ID, 5, 20, ""); o != wire.OutcomeRecorded {
+		t.Errorf("a tcp pass from a current executor: %s", o)
 	}
 }
