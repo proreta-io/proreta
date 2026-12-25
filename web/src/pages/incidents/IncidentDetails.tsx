@@ -600,7 +600,8 @@ function MergeDialog({
 }) {
   const [target, setTarget] = useState("");
   const open = useQuery({
-    queryKey: incidentKeys.list(i.projectId ?? undefined, {}),
+    // Not the list page's key: that cache holds pages of an infinite query.
+    queryKey: [...incidentKeys.list(i.projectId ?? undefined, {}), "picker"],
     queryFn: () => listManagedIncidents(i.projectId ?? undefined, {}),
   });
   const options = (open.data?.items ?? []).filter(
