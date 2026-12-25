@@ -277,7 +277,7 @@ describe("organization incidents", () => {
     await userEvent.click(within(affected).getAllByRole("checkbox")[0]!);
     await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
     expect(await screen.findByRole("heading", { name: "Database down" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("ORG-2 opened");
+    expect(screen.getByText("ORG-2 opened")).toBeInTheDocument();
     expect((await sent(mock, "POST", "/api/v1/incidents")).at(-1)!.body).toEqual({
       source: "manual",
       title: "Database down",
@@ -383,7 +383,14 @@ describe("open incident dialog", () => {
       });
     await userEvent.type(within(dialog).getByLabelText("Title"), "Login loop");
     await userEvent.type(within(dialog).getByLabelText("Public title (optional)"), "Sign-in");
-    await userEvent.click(await within(dialog).findByLabelText("Checkout API"));
+    const picker = within(dialog).getByRole("combobox", { name: "Add a monitor" });
+    await userEvent.type(picker, "check");
+    await userEvent.click(await within(dialog).findByRole("option", { name: /Checkout API/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(within(dialog).getByRole("button", { name: "Remove Checkout API" })).toBeVisible();
+    // Chosen but not added yet: it counts too.
+    await userEvent.type(picker, "web");
+    await userEvent.click(await within(dialog).findByRole("option", { name: /Website/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
     expect(
       await within(dialog).findByText("must not contain control characters"),
@@ -392,14 +399,16 @@ describe("open incident dialog", () => {
     answer = () => json(incident({ id: "i9", number: 13, title: "Login loop" }), 201);
     await userEvent.click(within(dialog).getByRole("button", { name: "Open incident" }));
     expect(await screen.findByRole("heading", { name: "Login loop" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("INC-13 opened");
+    expect(screen.getByText("INC-13 opened")).toBeInTheDocument();
     expect((await sent(mock, "POST", "/api/v1/projects/p1/incidents")).at(-1)!.body).toEqual({
       source: "manual",
       title: "Login loop",
       severity: "sev3",
       publicTitle: "Sign-in",
-      monitorIds: ["m1"],
+      monitorIds: ["m1", "m2"],
     });
+    const searches = (await sent(mock, "GET", "/api/v1/monitors")).map((r) => r.url.searchParams);
+    expect(searches.map((s) => s.get("projectId"))).toEqual(searches.map(() => "p1"));
   });
 
   it("opens a security incident with the time of awareness", async () => {

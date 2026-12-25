@@ -244,6 +244,37 @@ describe("incident details", () => {
     expect(linked).toBe(true);
   });
 
+  it("finds a monitor to link on the server and names linked ones that are not in the list", async () => {
+    const mock = mockApi({
+      ...detail({
+        monitorIds: ["m300"],
+        references: {
+          monitors: [{ id: "m300", name: "Ledger", projectId: "p1", projectName: "Payments" }],
+          projects: [],
+          statusPages: [],
+        },
+      }),
+      "GET /api/v1/monitors": (r: Request) =>
+        json({
+          items: new URL(r.url).searchParams.get("q")
+            ? [{ id: "m200", name: "Late monitor", type: "http", projectId: "p1" }]
+            : [{ id: "m1", name: "Checkout API", type: "http", projectId: "p1" }],
+        }),
+      "PUT /api/v1/incidents/i1/monitors/m200": () => json(incident()),
+    });
+    renderApp("/incidents/i1");
+    expect(await screen.findByRole("link", { name: "Ledger" })).toHaveAttribute(
+      "href",
+      "/monitors/m300",
+    );
+    await userEvent.type(screen.getByRole("combobox", { name: "Link a monitor" }), "late");
+    await userEvent.click(await screen.findByRole("option", { name: /Late monitor/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link" }));
+    expect(await screen.findByText("Monitor linked")).toBeInTheDocument();
+    const searches = (await sent(mock, "GET", "/api/v1/monitors")).map((r) => r.url.searchParams);
+    expect(searches.find((s) => s.get("q") === "late")?.get("projectId")).toBe("p1");
+  });
+
   it("says a restricted or missing incident is not found", async () => {
     mockApi({ ...base(), "GET /api/v1/incidents/i1": () => problem(404, "Not found") });
     renderApp("/incidents/i1");

@@ -25,6 +25,7 @@ import {
   type StatusPage,
   type StatusPageImpact,
 } from "../../api/endpoints";
+import MonitorPicker, { type PickedMonitor } from "../../components/MonitorPicker";
 import { useToast } from "../../components/Toasts";
 import {
   Badge,
@@ -79,7 +80,9 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
   const { incident: i, canUpdate, fail } = ctx;
   const apply = useApply(i.id);
   const toast = useToast();
-  const [choice, setChoice] = useState("");
+  const can = usePermissions();
+  const [choice, setChoice] = useState<PickedMonitor | null>(null);
+  // The list starts with the monitors that are down: enough to suggest related ones.
   const monitors = useQuery({
     queryKey: queryKeys.monitorPages(i.projectId ?? undefined, "", "picker"),
     queryFn: () => listMonitorsPage(i.projectId ?? undefined, undefined, {}, 100),
@@ -89,7 +92,7 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
     mutationFn: (monitorId: string) => linkIncidentMonitor(i.id, monitorId),
     onSuccess: (incident) => {
       apply(incident);
-      setChoice("");
+      setChoice(null);
       toast("Monitor linked");
     },
     onError: (err) => fail(err, "Could not link it."),
@@ -102,16 +105,15 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
     },
     onError: (err) => fail(err, "Could not unlink it."),
   });
-  const seen = (id: string) => monitors.data?.items.some((m) => m.id === id) ?? false;
   // A reader without a role in the monitor's project is still told its name, and its project.
   const ref = (id: string) => i.references?.monitors.find((m) => m.id === id);
   const nameOf = (id: string) =>
     monitors.data?.items.find((m) => m.id === id)?.name ??
     ref(id)?.name ??
     "A monitor you cannot see";
+  const projectName = (id: string) => can.projects.find((p) => p.projectId === id)?.name;
   const linked = i.monitorIds ?? [];
   const automatic = isAutomatic(i);
-  const available = (monitors.data?.items ?? []).filter((m) => !linked.includes(m.id));
   const related = relatedMonitors(i, monitors.data?.items ?? []);
 
   return (
@@ -130,7 +132,7 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
         <ul className="flex flex-col gap-1">
           {linked.map((id) => (
             <li key={id} className="flex items-center justify-between gap-2">
-              {seen(id) || !ref(id) ? (
+              {!ref(id) || projectName(ref(id)!.projectId) !== undefined ? (
                 <Link to={`/monitors/${id}`} className="min-w-0 [overflow-wrap:anywhere] underline">
                   {nameOf(id)}
                 </Link>
@@ -158,25 +160,22 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
           ))}
         </ul>
       )}
-      {canUpdate && !automatic && available.length > 0 && (
+      {canUpdate && !automatic && (
         <div className="flex items-end gap-2">
-          <Field label="Link a monitor" className="min-w-0 flex-1">
-            {(c) => (
-              <Select {...c} value={choice} onChange={(e) => setChoice(e.target.value)}>
-                <option value="">Choose a monitor</option>
-                {available.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <MonitorPicker
+            label="Link a monitor"
+            projectId={i.projectId ?? undefined}
+            exclude={new Set(linked)}
+            picked={choice}
+            onPick={setChoice}
+            projectOf={i.projectId ? undefined : (id) => projectName(id) ?? ""}
+            className="min-w-0 flex-1"
+          />
           <Button
             variant="secondary"
             disabled={!choice}
             busy={link.isPending}
-            onClick={() => link.mutate(choice)}
+            onClick={() => choice && link.mutate(choice.id)}
           >
             Link
           </Button>
