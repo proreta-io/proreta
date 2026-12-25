@@ -515,6 +515,30 @@ export function toMonitorRequest(v: MonitorFormValues): MonitorUpdate {
   };
 }
 
+/** The entries of `after` that differ from `before`. */
+function changedOf<T extends object>(before: T, after: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(after).filter(
+      ([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof T]),
+    ),
+  ) as Partial<T>;
+}
+
+/**
+ * The PATCH body of an edit: only what differs from `opened`, the values the form opened with, so
+ * a save does not undo what a colleague changed since. A list or a rule is one value, sent whole.
+ */
+export function toMonitorChanges(opened: MonitorFormValues, v: MonitorFormValues): MonitorUpdate {
+  const before = toMonitorRequest(opened);
+  const { http, tcp, heartbeat, ...rest } = changedOf(before, toMonitorRequest(v));
+  return {
+    ...rest,
+    ...(http ? { http: changedOf(before.http ?? {}, http) } : {}),
+    ...(tcp ? { tcp: changedOf(before.tcp ?? {}, tcp) } : {}),
+    ...(heartbeat ? { heartbeat: changedOf(before.heartbeat ?? {}, heartbeat) } : {}),
+  };
+}
+
 /**
  * Moving to another project keeps only the selected channels that a monitor of that project may
  * use: organization-wide ones and the new project's. Unknown ids are kept for the server to

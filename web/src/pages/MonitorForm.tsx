@@ -59,7 +59,7 @@ import {
   hasProbe,
   NAME_MAX,
   toCreateRequest,
-  toMonitorRequest,
+  toMonitorChanges,
   URL_MAX,
   validateMonitorForm,
   valuesFromMonitor,
@@ -232,6 +232,8 @@ function MonitorFormBody({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  // What the form opened with: `initial` follows a refetch, the typed values do not.
+  const [opened] = useState(initial);
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<MonitorFormErrors>({});
   const [general, setGeneral] = useState<string | undefined>();
@@ -257,19 +259,17 @@ function MonitorFormBody({
   const speculaId =
     speculaList.data &&
     values.speculaId &&
-    values.projectId !== initial.projectId &&
+    values.projectId !== opened.projectId &&
     !speculaList.data.items.some((x) => x.id === values.speculaId)
       ? ""
       : values.speculaId;
 
   const save = useMutation({
     mutationFn: (v: MonitorFormValues) => {
-      const saved = keepLiveChannels(v, channels.data?.items);
+      const live = channels.data?.items;
+      const saved = keepLiveChannels(v, live);
       if (mode === "create") return createMonitor(toCreateRequest(saved));
-      // The project is sent only when it changes (a move).
-      const body = toMonitorRequest(saved);
-      if (body.projectId === initial.projectId) delete body.projectId;
-      return updateMonitor(id!, body);
+      return updateMonitor(id!, toMonitorChanges(keepLiveChannels(opened, live), saved));
     },
     onSuccess: async (saved) => {
       if (mode === "create") void queryClient.invalidateQueries({ queryKey: queryKeys.usage });

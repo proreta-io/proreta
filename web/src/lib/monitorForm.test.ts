@@ -3,6 +3,7 @@ import {
   emptyMonitorForm,
   mapServerErrors,
   toCreateRequest,
+  toMonitorChanges,
   toMonitorRequest,
   validateHost,
   validatePort,
@@ -179,6 +180,50 @@ describe("validateMonitorForm", () => {
     expect(kept.http).not.toHaveProperty("body");
     expect(toMonitorRequest({ ...stored, bodyDirty: true, body: "" }).http?.body).toBe("");
     expect(toMonitorRequest({ ...valid, method: "POST", body: "x" }).http?.body).toBe("x");
+  });
+
+  it("sends only what differs from the opened form", () => {
+    const opened: MonitorFormValues = {
+      ...valid,
+      method: "POST",
+      headers: [{ name: "Authorization", value: "", stored: true }],
+      bodyStored: true,
+      contentValue: "ok",
+      contentStored: true,
+      channelIds: ["c1"],
+      projectId: "p1",
+    };
+    const changes = (over: Partial<MonitorFormValues>) =>
+      toMonitorChanges(opened, { ...opened, ...over });
+    expect(changes({})).toEqual({});
+    expect(changes({ name: "New" })).toEqual({ name: "New" });
+    expect(changes({ speculaId: "s1" })).toEqual({
+      location: { type: "specula", speculaId: "s1" },
+    });
+    expect(changes({ failureThreshold: 3, projectId: "p2" })).toEqual({
+      projectId: "p2",
+      http: { failureThreshold: 3 },
+    });
+    // A rule and a list are one value: they go whole.
+    expect(changes({ contentMode: "not_contains" })).toEqual({
+      http: { content: { mode: "not_contains", value: "ok" } },
+    });
+    expect(
+      changes({ headers: [...opened.headers, { name: "X-New", value: "v", stored: false }] }),
+    ).toEqual({ http: { headers: [{ name: "Authorization" }, { name: "X-New", value: "v" }] } });
+    expect(changes({ bodyDirty: true, body: "" })).toEqual({ http: { body: "" } });
+  });
+
+  it("sends the limits of a tcp reply together with a new rule", () => {
+    const tcp: MonitorFormValues = { ...valid, type: "tcp", host: "db.example.com", port: "5432" };
+    expect(toMonitorChanges(tcp, { ...tcp, port: "5433" })).toEqual({ tcp: { port: 5433 } });
+    expect(toMonitorChanges(tcp, { ...tcp, expectValue: "ok" })).toEqual({
+      tcp: {
+        expect: { mode: "contains", value: "ok" },
+        readTimeoutSeconds: 5,
+        maxResponseBytes: 4096,
+      },
+    });
   });
 
   it("checks the method, headers and body", () => {

@@ -400,13 +400,17 @@ function ReadOnly({ page }: { page: Page }) {
 function Editor({ page }: { page: Page }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [branding, setBranding] = useState({
-    title: page.title,
-    slug: page.slug,
-    description: page.description,
-    logoUrl: page.logoUrl ?? "",
-    accentColor: page.accentColor ?? "",
-  });
+  const [branding, setBranding] = useState(() => brandingOf(page));
+  // A refetch updates the fields that were not edited, so a save does not send them back.
+  const [seen, setSeen] = useState(page);
+  if (page !== seen) {
+    const before = brandingOf(seen);
+    const edited = Object.entries(branding).filter(
+      ([k, v]) => v !== before[k as keyof typeof before],
+    );
+    setSeen(page);
+    setBranding({ ...brandingOf(page), ...Object.fromEntries(edited) });
+  }
   const preview = useQuery({
     queryKey: queryKeys.statusPagePreview(page.id),
     queryFn: () => previewStatusPage(page.id),
@@ -496,6 +500,14 @@ interface BrandingValue {
   accentColor: string;
 }
 
+const brandingOf = (page: Page): BrandingValue => ({
+  title: page.title,
+  slug: page.slug,
+  description: page.description,
+  logoUrl: page.logoUrl ?? "",
+  accentColor: page.accentColor ?? "",
+});
+
 function Branding({
   page,
   value,
@@ -514,7 +526,12 @@ function Branding({
   };
   const save = useMutation({
     mutationFn: (body: StatusPageUpdate) => updateStatusPage(page.id, body),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // The saved page is the new base at once, so a later change of a colleague is not undone.
+      queryClient.setQueryData<Awaited<ReturnType<typeof listStatusPages>>>(
+        queryKeys.statusPages,
+        (old) => old && { ...old, items: old.items.map((p) => (p.id === saved.id ? saved : p)) },
+      );
       void queryClient.invalidateQueries({ queryKey: queryKeys.statusPages });
       void queryClient.invalidateQueries({ queryKey: queryKeys.statusPagePreview(page.id) });
       toast("Status page saved");
