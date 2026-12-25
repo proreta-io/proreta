@@ -60,6 +60,8 @@ export default function AdminPlanForm() {
     queryKey: queryKeys.adminPlan(key ?? ""),
     queryFn: () => getAdminPlan(key ?? ""),
     enabled: key !== undefined,
+    // The form is filled once, so it must not open with an older cached plan.
+    gcTime: 0,
   });
   return (
     <section className="flex flex-col gap-6">
@@ -83,7 +85,7 @@ export default function AdminPlanForm() {
           onRetry={() => void plan.refetch()}
         />
       )}
-      {plan.data && <PlanForm key={plan.dataUpdatedAt} plan={plan.data} />}
+      {plan.data && <PlanForm key={plan.data.key} plan={plan.data} />}
     </section>
   );
 }
