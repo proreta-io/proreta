@@ -60,7 +60,7 @@ func (m *Manager) Stats(ctx context.Context, a Actor, project *uuid.UUID, from, 
 			MitigateP90: seconds(r.MitigateP90), ResolveP50: seconds(r.ResolveP50), ResolveP90: seconds(r.ResolveP90),
 			Recurrence: []MonitorCount{}}
 		rec, err := q.IncidentRecurrence(ctx, incidentsdb.IncidentRecurrenceParams{TenantID: a.TenantID, AllProjects: sc.All,
-			ProjectIds: orEmpty(sc.IDs), OrgOwner: owner, UserID: a.UserID, ProjectID: project, FromAt: from, ToAt: to})
+			ProjectIds: orEmpty(sc.IDs), OrgOwner: owner, UserID: a.UserID, ProjectID: project, FromAt: from, ToAt: to, OrgSecurity: a.orgSecurity()})
 		if err != nil {
 			return fmt.Errorf("incidents: recurrence: %w", err)
 		}
