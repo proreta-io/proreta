@@ -835,7 +835,7 @@ notification_deliveries notification_deliveries_check CHECK (((status = 'in_prog
 notification_deliveries notification_deliveries_check1 CHECK (((status = 'sent'::text) = (sent_at IS NOT NULL)))
 notification_deliveries notification_deliveries_check2 CHECK (((kind = 'tls_expiring'::text) OR (incident_id IS NOT NULL)))
 notification_deliveries notification_deliveries_claim_token_check CHECK (((status = 'in_progress'::text) = (claim_token IS NOT NULL)))
-notification_deliveries notification_deliveries_kind_check CHECK ((kind = ANY (ARRAY['opened'::text, 'resolved'::text, 'tls_expiring'::text, 'reminder'::text, 'agent_offline'::text, 'agent_online'::text, 'incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])))
+notification_deliveries notification_deliveries_kind_check CHECK ((kind = ANY (ARRAY['opened'::text, 'resolved'::text, 'tls_expiring'::text, 'reminder'::text, 'acknowledged'::text, 'agent_offline'::text, 'agent_online'::text, 'incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])))
 notification_deliveries notification_deliveries_last_error_check CHECK ((length(last_error) <= 500))
 notification_deliveries notification_deliveries_payload_check CHECK ((jsonb_typeof(payload) = 'object'::text))
 notification_deliveries notification_deliveries_pkey PRIMARY KEY (id)
@@ -844,6 +844,7 @@ notification_deliveries notification_deliveries_status_check CHECK ((status = AN
 notification_deliveries notification_deliveries_subject_check CHECK (
 CASE
     WHEN (kind = ANY (ARRAY['incident_opened'::text, 'incident_updated'::text, 'incident_resolved'::text])) THEN ((monitor_id IS NULL) AND (specula_id IS NULL) AND (incident_id IS NOT NULL))
+    WHEN (kind = 'acknowledged'::text) THEN ((specula_id IS NOT NULL) <> (monitor_id IS NOT NULL))
     ELSE (((kind = ANY (ARRAY['agent_offline'::text, 'agent_online'::text])) = (specula_id IS NOT NULL)) AND ((specula_id IS NOT NULL) <> (monitor_id IS NOT NULL)))
 END)
 notification_deliveries notification_deliveries_tenant_id_channel_id_fkey FOREIGN KEY (tenant_id, channel_id) REFERENCES notification_channels(tenant_id, id)
@@ -3167,7 +3168,7 @@ AS $function$
         JOIN tenants AS t ON t.id = i.tenant_id
         JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
         JOIN notification_channels AS c ON c.tenant_id = i.tenant_id
-        WHERE i.resolved_at IS NULL AND i.merged_into_id IS NULL
+        WHERE i.resolved_at IS NULL AND i.merged_into_id IS NULL AND i.acknowledged_at IS NULL
           AND t.status = 'active' AND t.deleted_at IS NULL
           AND m.notifications_enabled AND NOT m.paused AND m.deleted_at IS NULL
           AND c.deleted_at IS NULL AND c.status = 'active' AND c.reminder_minutes > 0

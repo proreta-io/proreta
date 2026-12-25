@@ -233,9 +233,18 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 	log := r.d.Log.With("delivery_id", dl.ID, "monitor_id", dl.MonitorID, "specula_id", dl.SpeculaID, "incident_id", dl.IncidentID, "kind", dl.Kind)
 
 	var target notify.Target
-	stillDown, routed := true, true
+	stillDown, acknowledged, routed := true, false, true
 	err := r.tenantTx(ctx, dl.TenantID, func(tx pgx.Tx) error {
 		var err error
+		if (dl.Kind == notify.DeliveryReminder || dl.Kind == notify.DeliveryAcknowledged || dl.Kind == notify.DeliveryOpened && lateAlert(dl.Payload)) && dl.IncidentID != nil {
+			// A reminder queued before the incident resolved (or the monitor was paused or
+			// deleted) must not say the monitor is still down, and neither must the "down" of
+			// a replayed result whose incident is over: its "recovered" tells the whole story.
+			// The same holds for an acknowledge, and an acknowledge stops a queued reminder.
+			if stillDown, acknowledged, err = incidents.StillDown(ctx, tx, dl.TenantID, *dl.IncidentID); err != nil || !stillDown {
+				return err
+			}
+		}
 		if dl.SpeculaID != nil {
 			var hook notify.WebhookContext
 			if hook, routed, err = r.d.Channels.LoadSpeculaContext(ctx, tx, *dl.SpeculaID, dl.ChannelID); err != nil {
@@ -258,14 +267,6 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 			routed, err = incidents.IncidentDeliveryRouted(ctx, tx, dl.TenantID, *dl.IncidentID, dl.ChannelID)
 			return err
 		}
-		if (dl.Kind == notify.DeliveryReminder || dl.Kind == notify.DeliveryOpened && lateAlert(dl.Payload)) && dl.IncidentID != nil {
-			// A reminder queued before the incident resolved (or the monitor was paused or
-			// deleted) must not say the monitor is still down, and neither must the "down" of
-			// a replayed result whose incident is over: its "recovered" tells the whole story.
-			if stillDown, err = incidents.StillDown(ctx, tx, dl.TenantID, *dl.IncidentID); err != nil || !stillDown {
-				return err
-			}
-		}
 		if target, err = r.d.Channels.DeliveryTarget(ctx, tx, dl.TenantID, dl.ChannelID); err != nil {
 			return err
 		}
@@ -283,6 +284,8 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 		reason = "late_incident_resolved"
 	case err == nil && !stillDown:
 		reason = "incident_resolved"
+	case err == nil && acknowledged && dl.Kind == notify.DeliveryReminder:
+		reason = "incident_acknowledged"
 	case errors.Is(err, notify.ErrChannelNotFound):
 		reason = "channel_missing"
 	case errors.Is(err, notify.ErrUndecryptable):

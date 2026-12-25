@@ -22,12 +22,35 @@ import (
 // restricted incident goes only to channels marked allow_restricted, so the others do not learn it
 // exists. Only public text is ever sent: body is "" for internal entries.
 func (m *Manager) notifyChange(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, event, body string) error {
-	return m.notifyChannels(ctx, q, a, in, event, body, nil)
+	return m.notifyChannels(ctx, q, a, in, event, body, "", nil)
+}
+
+// notifyAcknowledged queues, in the caller's transaction, the message that by acknowledged the
+// incident. An automatic incident tells the channels that got its alert; a manual or security one
+// tells the channels that get its updates. A merged incident stays quiet.
+func (m *Manager) notifyAcknowledged(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, by string) error {
+	if in.MergedIntoID != nil {
+		return nil
+	}
+	if !in.Automatic() {
+		return m.notifyChannels(ctx, q, a, in, notify.EventIncidentUpdated, "", by, nil)
+	}
+	rows, err := q.ListAcknowledgedDeliveries(ctx, incidentsdb.ListAcknowledgedDeliveriesParams{TenantID: a.TenantID, IncidentID: &in.ID, AcknowledgedBy: by})
+	if err != nil {
+		return fmt.Errorf("incidents: acknowledged channels: %w", err)
+	}
+	for _, r := range rows {
+		if err := q.InsertDelivery(ctx, incidentsdb.InsertDeliveryParams{ID: uuidv7.New(), TenantID: a.TenantID, Kind: notify.DeliveryAcknowledged,
+			MonitorID: r.MonitorID, SpeculaID: r.SpeculaID, IncidentID: &in.ID, ChannelID: r.ChannelID, Payload: r.Payload}); err != nil {
+			return fmt.Errorf("incidents: queue acknowledged: %w", err)
+		}
+	}
+	return nil
 }
 
 // notifyChannels is notifyChange; only limits it to the channels of one project (the project an
-// organization incident was just linked to).
-func (m *Manager) notifyChannels(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, event, body string, only *uuid.UUID) error {
+// organization incident was just linked to), and acknowledgedBy makes it say who acknowledged.
+func (m *Manager) notifyChannels(ctx context.Context, q *incidentsdb.Queries, a Actor, in Incident, event, body, acknowledgedBy string, only *uuid.UUID) error {
 	if in.Automatic() || in.Number == nil {
 		return nil
 	}
@@ -47,7 +70,7 @@ func (m *Manager) notifyChannels(ctx context.Context, q *incidentsdb.Queries, a 
 	}
 	id, started := in.ID, in.StartedAt
 	raw, err := json.Marshal(notify.Payload{IncidentID: &id, StartedAt: &started, ResolvedAt: in.ResolvedAt, IncidentNumber: *in.Number, IncidentNumberKind: in.NumberKind,
-		Title: in.Title, Severity: in.Severity, Status: in.Status, Body: truncateRunes(body, notify.MaxUpdateBody),
+		Title: in.Title, Severity: in.Severity, Status: in.Status, Body: truncateRunes(body, notify.MaxUpdateBody), AcknowledgedBy: acknowledgedBy,
 		ProjectName: names.ProjectName, OrganizationName: names.OrganizationName})
 	if err != nil {
 		return fmt.Errorf("incidents: payload: %w", err)

@@ -396,15 +396,18 @@ func (s *Service) ResolveOpen(ctx context.Context, tx pgx.Tx, tenantID, monitorI
 	return nil
 }
 
-// StillDown reports whether a reminder for incidentID may still be sent: the incident is open and
-// its monitor notifies and is neither paused nor deleted. tx must be a tenant transaction of
-// tenantID; jobs checks it before sending a queued reminder.
-func StillDown(ctx context.Context, tx pgx.Tx, tenantID, incidentID uuid.UUID) (bool, error) {
-	ok, err := incidentsdb.New(tx).IncidentStillDown(ctx, incidentsdb.IncidentStillDownParams{TenantID: tenantID, IncidentID: incidentID})
-	if err != nil {
-		return false, fmt.Errorf("incidents: still down: %w", err)
+// StillDown reports whether incidentID is open and its monitor, if it has one, notifies and is neither
+// paused nor deleted, and whether a person acknowledged it (then a reminder is not sent any more). tx must be a
+// tenant transaction of tenantID; jobs checks it before sending a queued reminder.
+func StillDown(ctx context.Context, tx pgx.Tx, tenantID, incidentID uuid.UUID) (down, acknowledged bool, err error) {
+	acknowledged, err = incidentsdb.New(tx).IncidentStillDown(ctx, incidentsdb.IncidentStillDownParams{TenantID: tenantID, IncidentID: incidentID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
 	}
-	return ok, nil
+	if err != nil {
+		return false, false, fmt.Errorf("incidents: still down: %w", err)
+	}
+	return true, acknowledged, nil
 }
 
 // StillRouted reports whether a queued delivery may still go to its channel: the channel is

@@ -75,3 +75,32 @@ func TestValidateEventsIncident(t *testing.T) {
 		}
 	}
 }
+
+func TestAcknowledgedMessages(t *testing.T) {
+	const id = "01920000-0000-7000-8000-0000000000cc"
+	link, tgLink := "<"+publicURL+"/incidents/"+id+"|Open in Proreta>", `<a href="`+publicURL+"/incidents/"+id+`">Open in Proreta</a>`
+	for _, c := range []struct {
+		name, kind, raw, slack, telegram, event, status string
+	}{
+		{"monitor", DeliveryAcknowledged, `{"monitorName":"API","incidentId":"` + id + `","acknowledgedBy":"Ann <!here>"}`,
+			":eyes: *API* is down, acknowledged by Ann &lt;!here&gt;\n" + link, "👀 <b>API</b> is down, acknowledged by Ann &lt;!here&gt;\n" + tgLink, "acknowledged", "down"},
+		{"specula", DeliveryAcknowledged, `{"speculaId":"` + id + `","speculaName":"Office","incidentId":"` + id + `","acknowledgedBy":"Ann <!here>"}`,
+			":eyes: Specula *Office* is offline, acknowledged by Ann &lt;!here&gt;\n" + link, "👀 Specula <b>Office</b> is offline, acknowledged by Ann &lt;!here&gt;\n" + tgLink, "acknowledged", "offline"},
+		{"manual", DeliveryIncidentUpdated, `{"incidentNumber":7,"title":"Slow","status":"open","incidentId":"` + id + `","acknowledgedBy":"Ann <!here>"}`,
+			":eyes: Incident *#7 Slow* acknowledged by Ann &lt;!here&gt;\nStatus: open\n" + link, "👀 Incident <b>#7 Slow</b> acknowledged by Ann &lt;!here&gt;\nStatus: open\n" + tgLink, "incident_updated", "open"},
+	} {
+		if got, err := Message(c.kind, []byte(c.raw), publicURL, []string{"@here"}); err != nil || got != c.slack {
+			t.Errorf("%s slack:\n got %q\nwant %q (%v)", c.name, got, c.slack, err)
+		}
+		if got, err := TelegramMessage(c.kind, []byte(c.raw), publicURL); err != nil || got != c.telegram {
+			t.Errorf("%s telegram:\n got %q\nwant %q (%v)", c.name, got, c.telegram, err)
+		}
+		v, err := WebhookValues(c.kind, []byte(c.raw), publicURL, WebhookContext{})
+		if err != nil || v["event"] != c.event || v["status"] != c.status || v["incident.acknowledgedBy"] != "Ann <!here>" {
+			t.Errorf("%s webhook: %v (%v)", c.name, v, err)
+		}
+	}
+	if _, err := Message(DeliveryAcknowledged, []byte(`{"monitorName":"API"}`), publicURL, nil); !errors.Is(err, ErrBadPayload) {
+		t.Errorf("payload without incident: %v", err)
+	}
+}

@@ -164,13 +164,11 @@ func (q *Queries) IncidentMerged(ctx context.Context, arg IncidentMergedParams) 
 }
 
 const incidentStillDown = `-- name: IncidentStillDown :one
-SELECT EXISTS (
-    SELECT 1
-    FROM incidents AS i
-    JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-    WHERE i.tenant_id = $1 AND i.id = $2 AND i.resolved_at IS NULL
-      AND m.notifications_enabled AND NOT m.paused AND m.deleted_at IS NULL
-)::boolean
+SELECT (i.acknowledged_at IS NOT NULL)::boolean AS acknowledged
+FROM incidents AS i
+LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
+WHERE i.tenant_id = $1 AND i.id = $2 AND i.resolved_at IS NULL
+  AND (i.monitor_id IS NULL OR (m.notifications_enabled AND NOT m.paused AND m.deleted_at IS NULL))
 `
 
 type IncidentStillDownParams struct {
@@ -178,18 +176,19 @@ type IncidentStillDownParams struct {
 	IncidentID uuid.UUID
 }
 
-// A queued reminder is sent only while its incident is open and its monitor notifies and is
-// neither paused nor deleted.
+// A queued reminder is sent only while its incident is open and not acknowledged, and its monitor
+// notifies and is neither paused nor deleted. An incident of a Specula has no monitor. No row: the
+// incident is over.
 func (q *Queries) IncidentStillDown(ctx context.Context, arg IncidentStillDownParams) (bool, error) {
 	row := q.db.QueryRow(ctx, incidentStillDown, arg.TenantID, arg.IncidentID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
+	var acknowledged bool
+	err := row.Scan(&acknowledged)
+	return acknowledged, err
 }
 
 const insertDelivery = `-- name: InsertDelivery :exec
-INSERT INTO notification_deliveries (id, tenant_id, kind, monitor_id, incident_id, channel_id, payload)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO notification_deliveries (id, tenant_id, kind, monitor_id, specula_id, incident_id, channel_id, payload)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertDeliveryParams struct {
@@ -197,6 +196,7 @@ type InsertDeliveryParams struct {
 	TenantID   uuid.UUID
 	Kind       string
 	MonitorID  *uuid.UUID
+	SpeculaID  *uuid.UUID
 	IncidentID *uuid.UUID
 	ChannelID  uuid.UUID
 	Payload    []byte
@@ -208,6 +208,7 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 		arg.TenantID,
 		arg.Kind,
 		arg.MonitorID,
+		arg.SpeculaID,
 		arg.IncidentID,
 		arg.ChannelID,
 		arg.Payload,
@@ -256,6 +257,59 @@ type InsertIncidentMonitorParams struct {
 func (q *Queries) InsertIncidentMonitor(ctx context.Context, arg InsertIncidentMonitorParams) error {
 	_, err := q.db.Exec(ctx, insertIncidentMonitor, arg.TenantID, arg.IncidentID, arg.MonitorID)
 	return err
+}
+
+const listAcknowledgedDeliveries = `-- name: ListAcknowledgedDeliveries :many
+SELECT DISTINCT ON (d.channel_id) d.channel_id, d.monitor_id, d.specula_id,
+       (d.payload - ARRAY['late', 'observedAt', 'reopened'] || jsonb_build_object('acknowledgedBy', $1::text))::jsonb AS payload
+FROM notification_deliveries AS d
+JOIN notification_channels AS c ON c.tenant_id = d.tenant_id AND c.id = d.channel_id
+LEFT JOIN monitors AS m ON m.tenant_id = d.tenant_id AND m.id = d.monitor_id
+WHERE d.tenant_id = $2 AND d.incident_id = $3 AND d.status <> 'failed'
+  AND ((d.kind = 'opened' AND 'down' = ANY (c.events)) OR (d.kind = 'agent_offline' AND 'agent_offline' = ANY (c.events)))
+  AND c.deleted_at IS NULL AND c.status = 'active' AND m.notifications_enabled IS NOT FALSE
+ORDER BY d.channel_id, d.created_at DESC, d.id DESC
+`
+
+type ListAcknowledgedDeliveriesParams struct {
+	AcknowledgedBy string
+	TenantID       uuid.UUID
+	IncidentID     *uuid.UUID
+}
+
+type ListAcknowledgedDeliveriesRow struct {
+	ChannelID uuid.UUID
+	MonitorID *uuid.UUID
+	SpeculaID *uuid.UUID
+	Payload   []byte
+}
+
+// What tells the channels that an automatic incident was acknowledged: the newest alert of each live
+// channel that was sent (or is about to be sent) one and still subscribes to it. The flags that
+// describe only the alert itself are left out.
+func (q *Queries) ListAcknowledgedDeliveries(ctx context.Context, arg ListAcknowledgedDeliveriesParams) ([]ListAcknowledgedDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, listAcknowledgedDeliveries, arg.AcknowledgedBy, arg.TenantID, arg.IncidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAcknowledgedDeliveriesRow
+	for rows.Next() {
+		var i ListAcknowledgedDeliveriesRow
+		if err := rows.Scan(
+			&i.ChannelID,
+			&i.MonitorID,
+			&i.SpeculaID,
+			&i.Payload,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDeliveryChannels = `-- name: ListDeliveryChannels :many
@@ -394,7 +448,7 @@ func (q *Queries) LockMonitorState(ctx context.Context, arg LockMonitorStatePara
 
 const reopenIncident = `-- name: ReopenIncident :exec
 UPDATE incidents
-SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open'
+SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open', acknowledged_at = NULL
 WHERE tenant_id = $1 AND id = $2 AND resolved_at IS NOT NULL
 `
 
@@ -403,7 +457,8 @@ type ReopenIncidentParams struct {
 	ID       uuid.UUID
 }
 
-// status is set here because incidents_sync only moves it to resolved.
+// status is set here because incidents_sync only moves it to resolved. A reopened incident is a new
+// outage: whoever acknowledged the last one has not seen it, so the reminders start again.
 func (q *Queries) ReopenIncident(ctx context.Context, arg ReopenIncidentParams) error {
 	_, err := q.db.Exec(ctx, reopenIncident, arg.TenantID, arg.ID)
 	return err
