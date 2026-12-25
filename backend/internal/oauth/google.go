@@ -273,7 +273,9 @@ func (g *Google) discovery(ctx context.Context) (*discovery, error) {
 	if fresh || backoff {
 		return cached, nil
 	}
-	v, err, _ := g.sf.Do("discovery", func() (any, error) { return g.fetchDiscovery(ctx) })
+	// The callers share the fetch, so it must outlive the request of the first one. The client's
+	// timeout bounds it.
+	v, err, _ := g.sf.Do("discovery", func() (any, error) { return g.fetchDiscovery(context.WithoutCancel(ctx)) })
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err != nil {
@@ -311,7 +313,8 @@ func isHTTPS(raw string) bool {
 }
 
 // key returns the RSA key with that kid, refetching the key set when it is unknown or older than
-// the discovery TTL (at most once per jwksRefreshMin, outside the mutex).
+// the discovery TTL, outside the mutex. While the cached keys are usable that is at most once per
+// jwksRefreshMin. Without usable keys nobody can sign in, so the limit does not apply.
 func (g *Google) key(ctx context.Context, d *discovery, kid string) (*rsa.PublicKey, error) {
 	g.mu.Lock()
 	now := g.cfg.Clock.Now()
@@ -322,28 +325,34 @@ func (g *Google) key(ctx context.Context, d *discovery, kid string) (*rsa.Public
 	}
 	// A cached key past its TTL still serves while the refresh fails, up to jwksMaxStale.
 	usable := ok && now.Sub(g.keysAt) < jwksMaxStale
-	if now.Sub(g.keysFetch) < jwksRefreshMin {
+	if now.Sub(g.keysAt) < jwksMaxStale && now.Sub(g.keysFetch) < jwksRefreshMin {
 		g.mu.Unlock()
 		if usable {
 			return k, nil
 		}
 		return nil, fmt.Errorf("%w: unknown id token key", ErrProvider)
 	}
-	g.keysFetch = now
 	g.mu.Unlock()
 
-	v, err, _ := g.sf.Do("keys", func() (any, error) { return g.fetchKeys(ctx, d.JWKSURI) })
+	// The result is stored inside the shared call: a caller that arrives during the fetch joins it,
+	// one that arrives later sees its result.
+	v, err, _ := g.sf.Do("keys", func() (any, error) {
+		keys, err := g.fetchKeys(context.WithoutCancel(ctx), d.JWKSURI)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.keysFetch = g.cfg.Clock.Now()
+		if err == nil {
+			g.keys, g.keysAt = keys, g.keysFetch
+		}
+		return keys, err
+	})
 	if err != nil {
 		if usable {
 			return k, nil
 		}
 		return nil, err
 	}
-	keys := v.(map[string]*rsa.PublicKey)
-	g.mu.Lock()
-	g.keys, g.keysAt = keys, g.cfg.Clock.Now()
-	g.mu.Unlock()
-	if k, ok := keys[kid]; ok {
+	if k, ok := v.(map[string]*rsa.PublicKey)[kid]; ok {
 		return k, nil
 	}
 	return nil, fmt.Errorf("%w: unknown id token key", ErrProvider)
