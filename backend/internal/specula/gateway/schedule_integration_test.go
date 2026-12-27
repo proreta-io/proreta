@@ -325,6 +325,11 @@ func TestIntegrationScheduleCap(t *testing.T) {
 	if resp, _ := getSchedule(t, srv, token, ""); resp.StatusCode != http.StatusOK {
 		t.Errorf("5000 monitors: %d", resp.StatusCode)
 	}
+	// The same monitors with long URLs are more bytes than an executor reads.
+	pgtest.MustExec(t, admin, `UPDATE monitors SET config = config || jsonb_build_object('url', 'https://api.internal.example.com/' || repeat('x', 7000))`)
+	if resp, b := getSchedule(t, srv, token, ""); resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(b), "schedule-too-large") {
+		t.Errorf("a schedule over the byte limit: %d, %d bytes", resp.StatusCode, len(b))
+	}
 }
 
 // The schedule carries the probe of a tcp monitor, and only to a Specula that announced tcp/probe.

@@ -27,6 +27,8 @@ const (
 	// at most this long later, like the token cache; GET /schedule is never cached.
 	versionCacheTTL = 5 * time.Second
 	refreshAfter    = 300 // seconds
+	// scheduleEnvelope is more than the bytes of the answer around its monitors.
+	scheduleEnvelope = 1 << 10
 )
 
 var errScheduleTooLarge = errors.New("specula: schedule over the cap")
@@ -95,6 +97,9 @@ func (g *Handler) buildSchedule(ctx context.Context, id specula.Identity) ([]wir
 	if err != nil {
 		return nil, "", err
 	}
+	if len(raw) > wire.MaxScheduleBytes-scheduleEnvelope {
+		return nil, "", errScheduleTooLarge
+	}
 	sum := sha256.Sum256(raw)
 	return out, hex.EncodeToString(sum[:]), nil
 }
@@ -126,7 +131,7 @@ func (g *Handler) schedule(w http.ResponseWriter, r *http.Request) {
 	monitors, version, err := g.buildSchedule(r.Context(), id)
 	if errors.Is(err, errScheduleTooLarge) {
 		g.metrics.scheduleRequests.WithLabelValues("413").Inc()
-		problem(w, r, http.StatusRequestEntityTooLarge, "schedule-too-large", "Too many monitors at this location")
+		problem(w, r, http.StatusRequestEntityTooLarge, "schedule-too-large", "Too many monitors at this location, or their requests are too large")
 		return
 	}
 	if err != nil {

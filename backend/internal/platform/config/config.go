@@ -297,7 +297,8 @@ const (
 func LoadAPI(lookup LookupFunc) (API, error) {
 	l := &loader{lookup: lookup}
 	cfg := API{
-		Server:                  l.server(10),
+		// 6: two replicas and the extra pod of a rollout stay within the 20 connections of proreta_api.
+		Server:                  l.server(6),
 		Encryption:              l.encryption(),
 		Request:                 l.requestSeal(),
 		Guard:                   l.guard(),

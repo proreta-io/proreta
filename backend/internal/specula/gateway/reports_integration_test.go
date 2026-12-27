@@ -370,4 +370,23 @@ func TestIntegrationReports(t *testing.T) {
 			t.Fatalf("%d slots with several rows", n)
 		}
 	})
+
+	// A late report for a project that lost access is not stored: nothing would check the monitor
+	// again, so a failure would leave an incident open. With the access back, the same report counts.
+	other := uuid.New()
+	pgtest.MustExec(t, admin, `INSERT INTO projects (id, tenant_id, name, slug) VALUES ('`+other.String()+`', '`+tenantA+`', 'Other', 'other')`)
+	late, before := report(tolerant, 1, slot(tolerant, 0), false), count(`SELECT count(*) FROM check_results WHERE monitor_id = $1`, tolerant.ID)
+	access := func(all bool) {
+		t.Helper()
+		if _, err := svc.Update(ctx, actor, s.ID, specula.UpdateInput{AllProjects: &all, ProjectIDs: &[]uuid.UUID{other}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	access(false)
+	want("lost access", send(late), wire.OutcomeSuperseded)
+	if n := count(`SELECT count(*) FROM check_results WHERE monitor_id = $1`, tolerant.ID); n != before {
+		t.Errorf("lost access: %d results, want %d", n, before)
+	}
+	access(true)
+	want("access back", send(late), wire.OutcomeRecorded)
 }

@@ -519,6 +519,24 @@ func (s *Service) Members(ctx context.Context, a Actor, id uuid.UUID) ([]Member,
 	return out, err
 }
 
+// MemberCounts returns how many people have a role in each live project of the organization, the
+// ones with an organization role included. A project without people is absent. It checks no
+// access: it is for the platform admin.
+func (s *Service) MemberCounts(ctx context.Context, tenantID uuid.UUID) (map[uuid.UUID]int, error) {
+	out := map[uuid.UUID]int{}
+	err := db.WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := projectsdb.New(tx).CountProjectMembers(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("projects: count members: %w", err)
+		}
+		for _, r := range rows {
+			out[r.ID] = int(r.Members)
+		}
+		return nil
+	})
+	return out, err
+}
+
 func newMember(userID uuid.UUID, login, displayName, orgRole string, projectRole *string) Member {
 	org := authz.Role(orgRole)
 	m := Member{UserID: userID, Login: login, DisplayName: displayName, OrganizationRole: org, AllProjects: authz.Valid(org)}

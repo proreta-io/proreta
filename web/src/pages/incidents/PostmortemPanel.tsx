@@ -15,6 +15,7 @@ import { Alert, Badge, Button, ConfirmDialog, ErrorState, Loading } from "../../
 import { formatDateTime } from "../../lib/format";
 import {
   incidentErrorMessage,
+  isConflict,
   isNotFound,
   POSTMORTEM_STATUS_LABELS,
   postmortemEditable,
@@ -38,7 +39,8 @@ export default function PostmortemPanel({ ctx }: { ctx: IncidentContext }) {
   const [starting, setStarting] = useState(false);
 
   if (postmortem.isPending) return <Loading label="Loading the postmortem…" />;
-  if (postmortem.isError && !isNotFound(postmortem.error)) {
+  // A failed refetch keeps the editor: unmounting it would lose unsaved text.
+  if (postmortem.isError && !postmortem.data && !isNotFound(postmortem.error)) {
     return (
       <ErrorState
         variant="section"
@@ -96,6 +98,8 @@ function Editor({
   const { incident: i, fail } = ctx;
   const queryClient = useQueryClient();
   const toast = useToast();
+  // The version the text below started from: a save names it, so the server sees a conflict.
+  const [opened, setOpened] = useState(pm);
   const [body, setBody] = useState(pm?.bodyMd ?? "");
   const [publicBody, setPublicBody] = useState(pm?.publicBodyMd ?? "");
   const [errors, setErrors] = useState<{ bodyMd?: string; publicBodyMd?: string }>({});
@@ -115,7 +119,17 @@ function Editor({
 
   const status: PostmortemStatus = pm?.status ?? "draft";
   const editable = canWrite && postmortemEditable(status);
-  const dirty = body !== (pm?.bodyMd ?? "") || publicBody !== (pm?.publicBodyMd ?? "");
+  const dirty = body !== (opened?.bodyMd ?? "") || publicBody !== (opened?.publicBodyMd ?? "");
+  const load = (latest: Postmortem) => {
+    setOpened(latest);
+    setBody(latest.bodyMd);
+    setPublicBody(latest.publicBodyMd);
+    setErrors({});
+    setSeeded(true);
+  };
+  // Without unsaved text the form follows a refetch.
+  if (pm && pm !== opened && !dirty) load(pm);
+  const changed = pm !== undefined && dirty && pm.version !== opened?.version;
   const stored = (saved: Postmortem) => {
     queryClient.setQueryData(incidentKeys.postmortem(i.id), saved);
     void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
@@ -124,17 +138,21 @@ function Editor({
   const save = useMutation({
     mutationFn: () =>
       putPostmortem(i.id, {
-        version: pm?.version ?? 0,
+        version: opened?.version ?? 0,
         bodyMd: body,
         publicBodyMd: publicBody,
       }),
     onSuccess: (saved) => {
+      setOpened(saved);
       stored(saved);
       toast("Postmortem saved");
     },
     onError: (err) => {
       if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
         setErrors(err.fieldErrorMap());
+      } else if (isConflict(err)) {
+        toast("Could not save the postmortem. It changed since you opened it.", "error");
+        void queryClient.invalidateQueries({ queryKey: incidentKeys.postmortem(i.id) });
       } else fail(err, "Could not save the postmortem.");
     },
   });
@@ -143,8 +161,6 @@ function Editor({
     onSuccess: (saved) => {
       setPublishing(false);
       stored(saved);
-      setBody(saved.bodyMd);
-      setPublicBody(saved.publicBodyMd);
       toast(`Postmortem ${POSTMORTEM_STATUS_LABELS[saved.status].toLowerCase()}`);
     },
     onError: (err) => {
@@ -187,6 +203,21 @@ function Editor({
           {canPublish
             ? " Take it back to draft to change it."
             : " A maintainer can take it back to draft."}
+        </Alert>
+      )}
+
+      {changed && (
+        <Alert
+          tone="warning"
+          title="This postmortem changed."
+          action={
+            <Button variant="secondary" size="small" onClick={() => load(pm)}>
+              Load the latest version
+            </Button>
+          }
+        >
+          It was saved since you opened it, so your text cannot be stored. Copy your text first: the
+          latest version replaces it here.
         </Alert>
       )}
 

@@ -18,6 +18,7 @@ import {
   type IncidentAudience,
   type IncidentSeverity,
   type ManagedIncident,
+  type ManagedIncidentUpdate,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthProvider";
 import MarkdownField from "../../components/MarkdownField";
@@ -148,16 +149,18 @@ function Details({ section }: { section: Section }) {
         </section>
       );
     }
-    return (
-      <div className="pt-10">
-        <ErrorState
-          title="Cannot load the incident"
-          detail={incidentErrorMessage(incident.error)}
-          meta={errorMeta(incident.error)}
-          onRetry={() => void incident.refetch()}
-        />
-      </div>
-    );
+    // A failed refetch keeps the page, and with it the text of an open form.
+    if (!incident.data)
+      return (
+        <div className="pt-10">
+          <ErrorState
+            title="Cannot load the incident"
+            detail={incidentErrorMessage(incident.error)}
+            meta={errorMeta(incident.error)}
+            onRetry={() => void incident.refetch()}
+          />
+        </div>
+      );
   }
 
   const i = incident.data;
@@ -600,7 +603,8 @@ function MergeDialog({
 }) {
   const [target, setTarget] = useState("");
   const open = useQuery({
-    queryKey: incidentKeys.list(i.projectId ?? undefined, {}),
+    // Not the list page's key: that cache holds pages of an infinite query.
+    queryKey: [...incidentKeys.list(i.projectId ?? undefined, {}), "picker"],
     queryFn: () => listManagedIncidents(i.projectId ?? undefined, {}),
   });
   const options = (open.data?.items ?? []).filter(
@@ -762,7 +766,10 @@ function StatusDialog({
 }
 
 function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void }) {
-  const { incident: i, canManage, fail } = ctx;
+  const { canManage, fail } = ctx;
+  // The incident the form opened with: a refetch must not lend its version to older text.
+  const [i] = useState(ctx.incident);
+  const [conflict, setConflict] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const [title, setTitle] = useState(i.title);
@@ -785,9 +792,8 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
   useEffect(() => titleInput.current?.focus(), []);
 
   const save = useMutation({
-    mutationFn: () =>
-      updateManagedIncident(i.id, {
-        version: i.version,
+    mutationFn: () => {
+      const changes: Omit<ManagedIncidentUpdate, "version"> = {
         ...(title.trim() !== i.title ? { title: title.trim() } : {}),
         ...(publicTitle.trim() !== (i.publicTitle ?? "")
           ? { publicTitle: publicTitle.trim() }
@@ -811,7 +817,17 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
         ...(editTimes && mitigated && mitigatedAt && mitigatedAt !== toLocalInput(i.mitigatedAt)
           ? { mitigatedAt: fromLocalInput(mitigatedAt) }
           : {}),
-      }),
+      };
+      // Another change of the incident (a status, a note) is no conflict while the edited fields are the same.
+      const live = ctx.incident;
+      const untouched = (Object.keys(changes) as (keyof typeof changes)[]).every(
+        (k) => live[k] === i[k],
+      );
+      return updateManagedIncident(i.id, {
+        version: untouched ? live.version : i.version,
+        ...changes,
+      });
+    },
     onSuccess: (incident) => {
       queryClient.setQueryData(incidentKeys.one(i.id), incident);
       void queryClient.invalidateQueries({ queryKey: incidentKeys.events(i.id) });
@@ -822,9 +838,10 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
     onError: (err) => {
       if (err instanceof ApiError && err.status === 422 && err.fieldErrors.length > 0) {
         setErrors(err.fieldErrorMap());
-        return;
-      }
-      fail(err, "Could not save.");
+      } else if (isConflict(err)) {
+        setConflict(true);
+        void queryClient.invalidateQueries({ queryKey: incidentKeys.one(i.id) });
+      } else fail(err, "Could not save.");
     },
   });
 
@@ -840,10 +857,17 @@ function EditDetails({ ctx, onDone }: { ctx: IncidentContext; onDone: () => void
         if ([...title].length > 200) found.title = "Use 200 characters or fewer.";
         if ([...publicTitle].length > 200) found.publicTitle = "Use 200 characters or fewer.";
         setErrors(found);
+        setConflict(false);
         if (Object.keys(found).length === 0) save.mutate();
       }}
     >
       <h2 className="text-lead font-semibold">Edit the details</h2>
+      {conflict && (
+        <Alert tone="warning" title="This incident changed.">
+          It was saved since you opened this form, so your change was not stored. Copy your text,
+          close the form and open it again to see the latest version.
+        </Alert>
+      )}
       <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
         <Field label="Title" hint="Internal." error={errors.title}>
           {(c) => (

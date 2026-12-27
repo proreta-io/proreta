@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -385,6 +386,81 @@ func TestIntegrationOrganizationSecurity(t *testing.T) {
 	}
 	if _, err := f.m.Archive(f.ctx, secRead, inc.ID, true); err == nil {
 		t.Fatal("read archived an incident")
+	}
+}
+
+// An organization security incident that everybody may see by its visibility still needs the
+// security access: the list, the counts and the bulk archive follow the same rule as Get.
+func TestIntegrationOrganizationSecurityUnrestricted(t *testing.T) {
+	f := newMgr(t, "incsecopen")
+	maint, viewer, member := f.actor(f.maintainer), f.actor(f.viewer), f.actor(f.member)
+	inc, err := f.m.Create(f.ctx, maint, incidents.CreateInput{Source: incidents.SourceSecurity, Title: "Breach", Severity: "sev1", Visibility: incidents.VisibilityTenant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.m.SetStatus(f.ctx, maint, inc.ID, incidents.StatusInput{Status: incidents.StatusResolved}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.LinkMonitor(f.ctx, maint, inc.ID, f.monitor); err != nil {
+		t.Fatal(err)
+	}
+	from, to := time.Now().Add(-24*time.Hour), time.Now().Add(time.Hour)
+	for name, c := range map[string]struct {
+		a    incidents.Actor
+		want int
+	}{"viewer": {viewer, 0}, "member": {member, 0}, "maintainer": {maint, 1}, "security read": {f.secure("read"), 1}} {
+		if _, err := f.m.Get(f.ctx, c.a, inc.ID); (err == nil) != (c.want == 1) {
+			t.Fatalf("%s get: %v", name, err)
+		}
+		if list, _, err := f.m.List(f.ctx, c.a, incidents.ListFilter{}); err != nil || len(list) != c.want {
+			t.Fatalf("%s list = %d, %v", name, len(list), err)
+		}
+		if st, err := f.m.Stats(f.ctx, c.a, nil, from, to); err != nil || st.Total != c.want || (name != "security read" && len(st.Recurrence) != c.want) {
+			t.Fatalf("%s stats = %+v, %v", name, st, err)
+		}
+	}
+	// A restricted one also counts for a maintainer who did not open it.
+	f.exec(`UPDATE incidents SET visibility = 'restricted', created_by = $1 WHERE id = $2`, f.owner, inc.ID)
+	if st, err := f.m.Stats(f.ctx, maint, nil, from, to); err != nil || st.Total != 1 || len(st.Recurrence) != 1 {
+		t.Fatalf("restricted stats = %+v, %v", st, err)
+	}
+	f.exec(`UPDATE incidents SET visibility = 'tenant' WHERE id = $1`, inc.ID)
+	if n, err := f.m.ArchiveResolved(f.ctx, member, nil, nil); err != nil || n != 0 {
+		t.Fatalf("member archived %d, %v", n, err)
+	}
+	if n, err := f.m.ArchiveResolved(f.ctx, maint, nil, nil); err != nil || n != 1 {
+		t.Fatalf("maintainer archived %d, %v", n, err)
+	}
+}
+
+// A finding is readable through its incident only by a person who may read that incident.
+func TestIntegrationFindingThroughHiddenIncident(t *testing.T) {
+	f := newMgr(t, "incsechidden")
+	inc := f.create(f.maintainer, incidents.CreateInput{})
+	if inc.ProjectID == nil {
+		t.Fatal("want an incident of a project")
+	}
+	found, err := f.m.CreateFinding(f.ctx, f.actor(f.maintainer), incidents.FindingInput{ProjectID: uuid.Nil, Title: "SQLi", Severity: "high", IncidentID: &inc.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := f.qa("")
+	other.Access.Projects = map[uuid.UUID]authz.Role{uuid.New(): authz.Viewer}
+	same := f.qa("")
+	same.Access.Projects = map[uuid.UUID]authz.Role{*inc.ProjectID: authz.Viewer}
+	for name, c := range map[string]struct {
+		a    incidents.Actor
+		want int
+	}{"another project": {other, 0}, "the incident's project": {same, 1}, "viewer": {f.actor(f.viewer), 1}} {
+		if _, err := f.m.GetFinding(f.ctx, c.a, found.ID); (err == nil) != (c.want == 1) {
+			t.Fatalf("%s get: %v", name, err)
+		}
+		if list, _, err := f.m.ListFindings(f.ctx, c.a, incidents.FindingFilter{}); err != nil || len(list) != c.want {
+			t.Fatalf("%s list = %d, %v", name, len(list), err)
+		}
+		if st, err := f.m.FindingStats(f.ctx, c.a, nil); err != nil || st.Total != c.want {
+			t.Fatalf("%s stats = %+v, %v", name, st, err)
+		}
 	}
 }
 

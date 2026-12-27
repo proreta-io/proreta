@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   MonitorListItem,
@@ -266,6 +266,43 @@ describe("status page settings", () => {
       );
     },
   );
+
+  it("saves only the edited fields after a colleague changed the page", async () => {
+    let current = page({ description: "First", slug: "acme" });
+    const sent: unknown[] = [];
+    mockApi({
+      ...as("maintainer"),
+      "GET /api/v1/status-pages": () => json({ items: [current] }),
+      "GET /api/v1/status-pages/sp/preview": () => json(snapshot()),
+      "GET /api/v1/status-pages/sp/components": () => json({ items: [] }),
+      "PATCH /api/v1/status-pages/sp": async (r) => {
+        const body = (await r.json()) as Partial<StatusPage>;
+        sent.push(body);
+        current = { ...current, ...body };
+        return json(current);
+      },
+    });
+    const { queryClient } = renderApp("/status-page");
+    const title = await screen.findByLabelText("Title");
+    const refetch = () => act(() => queryClient.invalidateQueries({ queryKey: ["status-pages"] }));
+    await userEvent.type(title, "!");
+    current = { ...current, description: "Colleague text" };
+    await refetch();
+    await waitFor(() => expect(screen.getByLabelText("Description")).toHaveValue("Colleague text"));
+    expect(title).toHaveValue("Acme status!");
+    await userEvent.click(screen.getByRole("button", { name: "Save page" }));
+    expect(await screen.findByText("Status page saved")).toBeInTheDocument();
+
+    // The saved title is no longer an edit: a colleague's next title stays.
+    current = { ...current, title: "Colleague title" };
+    await refetch();
+    await waitFor(() => expect(title).toHaveValue("Colleague title"));
+    await userEvent.type(screen.getByLabelText("Description"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save page" }));
+    await waitFor(() =>
+      expect(sent).toEqual([{ title: "Acme status!" }, { description: "Colleague text!" }]),
+    );
+  });
 
   it("explains no-data days in the preview only when there are some", async () => {
     const gappy = days.map((d, i) =>
