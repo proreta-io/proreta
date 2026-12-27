@@ -179,6 +179,11 @@ jobs:
               - 'backend/**'
               - 'api/**'
               - 'sqlc.yaml'
+              - '.golangci.yml'
+              # Backend tests compare these with the code.
+              - 'docs/architecture.md'
+              - 'docs/roles.md'
+              - 'docs/runbooks/observability.md'
               - 'Dockerfile'
               - 'Makefile'
               - '.github/workflows/ci.yml'

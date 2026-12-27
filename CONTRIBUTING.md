@@ -61,7 +61,7 @@ Locally this is weaker than CI: without `kubeconform` installed that step is ski
 
 ## How the code is organised
 
-- **Package by feature** under `backend/internal/<domain>`. Each table has one owning module; other modules change it only through the owner's service. Read-only cross-table queries for the dashboard live in `internal/queries`.
+- **Package by feature** under `backend/internal/<domain>`. Each table has one owning module; other modules change it only through the owner's service. Read-only cross-table queries for the dashboard live in `internal/queries`. The [architecture map](docs/architecture.md) lists the packages and the module that writes each table. A test checks that it is current and that a table has one writing module, apart from the exceptions listed in the test; after a change of a package comment, an import or a table run `cd backend && go test ./internal/architecture -update`. `depguard` in `.golangci.yml` checks the import rules between the layers.
 - **Interfaces only at real seams** (prober, notifier, result store and similar), declared on the consumer side. Dependencies are wired by hand in each `main.go`; there is no DI framework.
 - **Tenant isolation:** all tenant data access goes through `db.WithTenantTx`, which sets `app.tenant_id` with `SET LOCAL`; row-level security is enforced in the database. Never use the connection pool directly for tenant data. Every tenant-scoped table has `tenant_id`, and references use composite `(tenant_id, id)` keys.
 - **Identifiers and types:** IDs are UUIDv7 generated in the application, timestamps are `timestamptz` in UTC, enums are `text` with a `CHECK`. Secrets stored in the database are encrypted with AES-256-GCM and carry a key id for rotation.

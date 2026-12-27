@@ -30,6 +30,51 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx/v5/pgxpool
               desc: use internal/platform/db (WithTx / WithTenantTx) instead of the pool
+        platform-below-modules:
+          list-mode: lax # everything outside the deny list stays allowed
+          files:
+            - "**/internal/platform/**"
+            - "!$test"
+          allow:
+            - github.com/proreta-io/proreta/backend/internal/platform/ # the slash keeps platformsettings out
+          deny:
+            - pkg: github.com/proreta-io/proreta/backend
+              desc: platform is the lowest layer; pass what it needs as a parameter
+        api-is-top:
+          files:
+            - "$all"
+            - "!**/internal/api/**"
+            - "!**/cmd/api/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/proreta-io/proreta/backend/internal/api
+              desc: only cmd/api may use the HTTP layer; put shared code in the module that owns it
+        pure-rules:
+          files:
+            - "**/internal/authz/**"
+            - "**/internal/incidents/machine/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/proreta-io/proreta/backend
+              desc: this package is pure; load the data in the caller and pass it in
+            - pkg: github.com/jackc/pgx
+              desc: this package is pure; load the data in the caller and pass it in
+        # The Specula executor runs in a customer network and reaches Proreta only over HTTPS.
+        executor-without-database:
+          files:
+            - "**/cmd/specula/**"
+            - "**/internal/specula/executor/**"
+            - "**/internal/specula/wire/**"
+            - "**/internal/checks/**"
+            - "**/internal/safehttp/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/proreta-io/proreta/backend/internal/platform/db
+              desc: the executor has no database access; use the Specula API
+            - pkg: github.com/proreta-io/proreta/backend/internal/specula$
+              desc: the executor has no database access; share JSON shapes through internal/specula/wire
+            - pkg: github.com/jackc/pgx
+              desc: the executor has no database access; use the Specula API
     revive:
       rules:
         - name: exported
