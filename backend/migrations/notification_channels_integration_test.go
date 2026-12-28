@@ -266,13 +266,18 @@ func TestIntegrationNotificationChannels(t *testing.T) {
 		if got := reminders(); got[every10+"/"+inc] != 1 {
 			t.Fatalf("second run: %v", got)
 		}
+		// A reminder that still waits, for example after a 429, gets no second one behind it.
 		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`)
+		if got := reminders(); got[every10+"/"+inc] != 1 {
+			t.Fatalf("while a reminder waits: %v", got)
+		}
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET status = 'sent', sent_at = now(), created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`)
 		if got := reminders(); got[every10+"/"+inc] != 2 {
 			t.Fatalf("after the interval: %v", got)
 		}
 
 		// A selection without the channel excludes it; selecting it includes it again.
-		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`,
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET status = 'sent', sent_at = now(), created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`,
 			`INSERT INTO monitor_channels (tenant_id, monitor_id, channel_id) VALUES ('`+tenantA+`', '`+monA+`', '`+off+`')`)
 		if got := reminders(); got[every10+"/"+inc] != 2 {
 			t.Fatalf("channel not selected: %v", got)
@@ -290,7 +295,7 @@ func TestIntegrationNotificationChannels(t *testing.T) {
 
 		// The function serialises itself: a call blocked by another transaction's lock waits and
 		// then queues nothing that the first call queued.
-		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`)
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET status = 'sent', sent_at = now(), created_at = now() - interval '11 minutes' WHERE kind = 'reminder'`)
 		holder, err := worker.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)

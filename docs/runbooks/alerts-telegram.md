@@ -50,7 +50,7 @@ Telegram deliveries use the same queue and the same retry rules as the other cha
 
 | Answer of Telegram | What Proreta does | `last_error` |
 |---|---|---|
-| `429` | Waits for `retry_after` of the answer, between 1 second and 10 minutes plus up to 25%. Without `retry_after` it waits 30 seconds. No attempt is used up. Telegram limits a bot to about 20 messages per minute in one group | `rate_limited` |
+| `429` | Waits for `retry_after` of the answer, between 1 second and 10 minutes plus up to 25%. Without `retry_after` it waits 30 seconds. No attempt is used up, and the other messages of the channel wait too. Telegram limits a bot to about 20 messages per minute in one group | `rate_limited` |
 | `401` or `404` | The token is not valid. The delivery and the channel become `failed` | `bad_token` |
 | `400` "chat not found" | The delivery and the channel become `failed` | `chat_not_found` |
 | `403` | The bot was blocked or removed, or it may not write. The delivery and the channel become `failed` | `bot_blocked` |

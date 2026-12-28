@@ -438,7 +438,7 @@ func TestIntegrationMergedIncidentStaysQuiet(t *testing.T) {
 	f.apply(kept, failed("timeout"))
 	mergedID, keptID := *f.state(merged).current, *f.state(kept).current
 	pgtest.MustExec(t, f.admin, `UPDATE incidents SET merged_into_id = '`+keptID.String()+`' WHERE id = '`+mergedID.String()+`'`)
-	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET created_at = now() - interval '1 hour'`)
+	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET status = 'sent', sent_at = now(), created_at = now() - interval '1 hour'`)
 
 	var n int
 	if err := f.admin.QueryRow(f.ctx, `SELECT enqueue_incident_reminders(100)`).Scan(&n); err != nil || n != 1 {
