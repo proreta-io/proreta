@@ -155,6 +155,15 @@ func TestIntegrationReports(t *testing.T) {
 		}
 	})
 
+	t.Run("a status code outside 100 to 599 is stored without the code", func(t *testing.T) {
+		odd := report(counted, 1, slot(counted, 0), false)
+		odd.StatusCode, odd.ErrorKind = 999, "unexpected_status"
+		want("999", send(odd), "recorded")
+		if n := count(`SELECT count(*) FROM check_results WHERE monitor_id = $1 AND NOT ok AND status_code IS NULL AND error_kind = 'unexpected_status'`, counted.ID); n != 1 {
+			t.Fatalf("stored %d rows", n)
+		}
+	})
+
 	t.Run("recorded at the slot, applied, replay changes nothing", func(t *testing.T) {
 		var batch []wire.Report
 		for k := int64(5); k >= 0; k-- {

@@ -127,7 +127,7 @@ func (g *Handler) recordReport(ctx context.Context, tx pgx.Tx, id specula.Identi
 		return "", false, err
 	}
 	res := checks.Result{
-		OK: x.OK, StatusCode: x.StatusCode, LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
+		OK: x.OK, StatusCode: checks.KnownStatus(x.StatusCode), LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
 		TLSNotAfter: x.TLSNotAfter, CheckedAt: time.Unix(x.Slot, 0).UTC(),
 	}
 	opened, permanent, err := g.d.Recorder.WriteSlot(ctx, sp, id.TenantID, x.MonitorID, id.LocationID, res, now.Sub(res.CheckedAt) > g.d.LateAlertAfter)
@@ -156,8 +156,6 @@ func validReport(x wire.Report) bool {
 	case x.OK != (x.ErrorKind == ""):
 		return false
 	case x.ErrorKind != "" && !knownKinds[x.ErrorKind]:
-		return false
-	case x.StatusCode != 0 && (x.StatusCode < 100 || x.StatusCode > 599):
 		return false
 	case x.LatencyMs < 0 || x.LatencyMs > maxLatencyMs:
 		return false
