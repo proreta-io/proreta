@@ -110,11 +110,11 @@ function Editor({
     staleTime: Infinity,
     enabled: canWrite,
   });
-  // A new postmortem starts from the template once it has loaded.
+  // A new postmortem starts from the template once it has loaded, unless the person already typed.
   const [seeded, setSeeded] = useState(pm !== undefined);
   if (!seeded && template.data) {
     setSeeded(true);
-    setBody(template.data.bodyMd);
+    if (body === "") setBody(template.data.bodyMd);
   }
 
   const status: PostmortemStatus = pm?.status ?? "draft";

@@ -151,6 +151,28 @@ describe("postmortem", () => {
     expect(screen.queryByText("Needs approval")).not.toBeInTheDocument();
   });
 
+  it("keeps the text typed before the template arrives", async () => {
+    let answer = () => {};
+    const arrived = new Promise<void>((resolve) => (answer = resolve));
+    mockApi({
+      ...routes({ status: "resolved", resolvedAt: "2026-12-04T12:00:00Z" }),
+      "GET /api/v1/incidents/i1/postmortem": () => problem(404, "Not found"),
+      "GET /api/v1/postmortem-template": async () => {
+        await arrived;
+        return json({ version: 1, bodyMd: "# Summary" });
+      },
+    });
+    renderApp("/incidents/i1/postmortem");
+    await userEvent.click(await screen.findByRole("button", { name: "Write the postmortem" }));
+    const internal = await screen.findByLabelText("Internal postmortem");
+    await userEvent.type(internal, "My text");
+    answer();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Insert template" })).toBeEnabled(),
+    );
+    expect(internal).toHaveValue("My text");
+  });
+
   it("starts from the template, previews safely and creates it", async () => {
     const mock = mockApi({
       ...routes({ status: "resolved", resolvedAt: "2026-12-04T12:00:00Z" }),
