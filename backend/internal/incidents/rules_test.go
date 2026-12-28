@@ -146,7 +146,7 @@ func TestDeadlineDue(t *testing.T) {
 		PresetNIS2Notification: a.Add(72 * time.Hour),
 		PresetNIS2Early24h:     a.Add(24 * time.Hour),
 		PresetCRAEarly24h:      a.Add(24 * time.Hour),
-		PresetNIS2Final1m:      time.Date(2026, 3, 3, 8, 30, 0, 0, time.UTC), // Go's AddDate normalises 31 February
+		PresetNIS2Final1m:      time.Date(2026, 2, 28, 8, 30, 0, 0, time.UTC), // there is no 31 February
 		PresetCRAFinal14d:      fix.Add(14 * 24 * time.Hour),
 		PresetCustom:           custom,
 	}
