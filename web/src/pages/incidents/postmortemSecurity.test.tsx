@@ -643,6 +643,29 @@ describe("security findings register", () => {
     });
   });
 
+  it("starts the form again when another finding is edited", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/incident-people": () => json({ items: [{ userId: "u2", name: "Bob" }] }),
+      "GET /api/v1/security-findings": () =>
+        json({
+          items: [
+            finding({ assigneeUserId: "u9" }),
+            finding({ id: "sf2", number: 7, title: "Leaked key" }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/security-findings");
+    // Somebody with a project role only is not in the organization's list, but has not left.
+    const row = await screen.findByRole("row", { name: /FND-6/ });
+    expect(await within(row).findByText("Assigned")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit FND-6" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit FND-7" }));
+    const form = screen.getByRole("form", { name: "Edit FND-7" });
+    expect(within(form).getByLabelText("Title")).toHaveValue("Leaked key");
+  });
+
   it("shows the figures above the register and due, overdue and age in its rows", async () => {
     mockApi({
       ...register(),
