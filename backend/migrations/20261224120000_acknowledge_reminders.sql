@@ -50,6 +50,9 @@ CREATE OR REPLACE FUNCTION enqueue_incident_reminders(p_limit integer) RETURNS i
           AND (SELECT max(d.created_at) FROM notification_deliveries AS d
                WHERE d.incident_id = i.id AND d.channel_id = c.id AND d.kind IN ('opened', 'reminder'))
               <= now() - make_interval(mins => c.reminder_minutes)
+          -- A message still waits: more reminders would only pile up behind it.
+          AND NOT EXISTS (SELECT 1 FROM notification_deliveries AS d
+                          WHERE d.incident_id = i.id AND d.channel_id = c.id AND d.status IN ('pending', 'in_progress'))
         ORDER BY i.started_at, i.id, c.id
         LIMIT least(greatest(p_limit, 0), 1000)
     ),
