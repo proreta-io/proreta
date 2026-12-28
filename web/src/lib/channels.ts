@@ -1,4 +1,5 @@
 import type { Channel, ChannelCreate, ChannelEvent, ChannelUpdate } from "../api/endpoints";
+import { changedOf } from "./monitorForm";
 import { validateSlackUrl } from "./slack";
 import {
   defaultTemplates,
@@ -188,13 +189,14 @@ export function toChannelCreate(v: ChannelFormValues): ChannelCreate {
   return { ...common, webhookUrl, mention: [...new Set(parseMention(v.mention))] };
 }
 
-/** The PATCH body; the webhook URL or bot token is sent only when a new one was typed. */
-export function toChannelUpdate(v: ChannelFormValues): ChannelUpdate {
-  // The type cannot change after creation.
-  const body = toChannelCreate(v);
-  delete body.type;
-  if (!body.webhookUrl) delete body.webhookUrl;
-  if (!body.botToken) delete body.botToken;
+/**
+ * The PATCH body: only what differs from `opened`, the values the form opened with, so a save does
+ * not undo what a colleague changed since. The URL and the token open empty: they are sent only
+ * when a new one was typed.
+ */
+export function toChannelUpdate(opened: ChannelFormValues, v: ChannelFormValues): ChannelUpdate {
+  const body = changedOf(toChannelCreate(opened), toChannelCreate(v));
+  delete body.type; // never differs, but the types do not know it
   return body;
 }
 

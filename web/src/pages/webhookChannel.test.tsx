@@ -176,13 +176,6 @@ describe("webhook channels in settings", () => {
     await userEvent.type(template, "{{{{event}}");
     await userEvent.click(screen.getByRole("button", { name: "Save channel" }));
     await waitFor(() => expect(sent).toBeDefined());
-    expect(sent).toEqual({
-      name: "Incident tool",
-      events: ["down"],
-      reminderMinutes: 0,
-      allowRestricted: false,
-      contentType: "text",
-      bodyTemplate: "{{event}}",
-    });
+    expect(sent).toEqual({ contentType: "text", bodyTemplate: "{{event}}" });
   });
 });
