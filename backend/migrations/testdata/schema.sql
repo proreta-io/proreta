@@ -1382,6 +1382,7 @@ status_page_domain_takeover(text,uuid,text[]) owner=proreta_owner definer=true a
 status_page_domains_due(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_domains_export(boolean) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_incident_impacts(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+status_page_incident_recoveries(uuid[]) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incident_updates(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incidents(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_member_access(text,bytea) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_statuspage=X/proreta_owner
@@ -4593,6 +4594,30 @@ BEGIN
     JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
     WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
       AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL AND i.visibility = 'tenant';
+END
+$function$
+CREATE OR REPLACE FUNCTION public.status_page_incident_recoveries(p_incident_ids uuid[])
+ RETURNS TABLE(incident_id uuid, up_from timestamp with time zone, up_until timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+BEGIN
+    IF v_tenant IS NULL THEN
+        RAISE EXCEPTION 'status_page_incident_recoveries: app.tenant_id is not set' USING ERRCODE = 'PRI02';
+    END IF;
+    RETURN QUERY
+    SELECT p.incident_id, p.previous, p.at
+    FROM (
+        SELECT e.incident_id, e.kind, e.at, e.id,
+               lag(e.at) OVER (PARTITION BY e.incident_id ORDER BY e.id) AS previous
+        FROM incident_events AS e
+        WHERE e.tenant_id = v_tenant AND e.incident_id = ANY (p_incident_ids) AND e.kind IN ('resolved', 'reopened')
+    ) AS p
+    WHERE p.kind = 'reopened' AND p.previous < p.at
+    ORDER BY p.incident_id, p.at, p.id;
 END
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_incident_updates(p_page_id uuid, p_since timestamp with time zone)

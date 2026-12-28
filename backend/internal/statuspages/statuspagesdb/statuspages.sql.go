@@ -24,7 +24,9 @@ FROM (
     WHERE c.tenant_id = $1 AND c.monitor_id = ANY($2::uuid[]) AND c.checked_at >= date_trunc('hour', now(), 'UTC') - interval '2 hours'
       AND NOT EXISTS (SELECT 1 FROM result_rollups_hourly AS r
                       WHERE r.tenant_id = c.tenant_id AND r.monitor_id = c.monitor_id AND r.location_id = c.location_id
-                        AND r.hour = date_trunc('hour', c.checked_at, 'UTC'))
+                        AND r.hour = date_trunc('hour', c.checked_at, 'UTC')
+                        -- Implied by checked_at above; without it the plan reads the old rollups too.
+                        AND r.hour >= date_trunc('hour', now(), 'UTC') - interval '2 hours')
 ) AS u
 GROUP BY monitor_id, day
 `

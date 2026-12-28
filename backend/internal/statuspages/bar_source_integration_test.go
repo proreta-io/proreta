@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/proreta-io/proreta/backend/internal/platform/uuidv7"
 	"github.com/proreta-io/proreta/backend/internal/statuspages"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
@@ -83,6 +84,26 @@ func TestIntegrationBarSource(t *testing.T) {
 	}
 	if c[3].Uptime == nil || *c[3].Uptime != 100 || c[3].Status != statuspages.Operational {
 		t.Fatalf("silent: incidents off colour nothing: %+v", c[3])
+	}
+
+	// Reopened after an hour of recovery: the time the monitor was up is not down time.
+	var reopened uuid.UUID
+	if err := f.admin.QueryRow(ctx, `UPDATE incidents SET started_at = $3 WHERE tenant_id = $1 AND monitor_id = $2 RETURNING id`, tenant, hurt, now.Add(-125*time.Hour)).Scan(&reopened); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		kind string
+		at   time.Time
+	}{{"created", now.Add(-125 * time.Hour)}, {"resolved", now.Add(-124 * time.Hour)}, {"reopened", now.Add(-time.Hour)}, {"resolved", end}} {
+		f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind, at) VALUES ($1, $2, $3, $4, $5)`, uuidv7.New(), tenant, reopened, e.kind, e.at)
+	}
+	split, err := svc.Preview(ctx, a, page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1 h + 55 min of 30 days are down, 0.27 %; the whole span would be 17 %.
+	if up := split.Components[1].Uptime; up == nil || *up < 99.5 || *up >= 100 {
+		t.Fatalf("hurt after a reopening: uptime %v", up)
 	}
 
 	// An incident unpublished from the page stops colouring it too.
