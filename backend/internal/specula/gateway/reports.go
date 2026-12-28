@@ -130,7 +130,7 @@ func (g *Handler) recordReport(ctx context.Context, tx pgx.Tx, id specula.Identi
 		OK: x.OK, StatusCode: checks.KnownStatus(x.StatusCode), LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
 		TLSNotAfter: x.TLSNotAfter, CheckedAt: time.Unix(x.Slot, 0).UTC(),
 	}
-	opened, permanent, err := g.d.Recorder.WriteSlot(ctx, sp, id.TenantID, x.MonitorID, id.LocationID, res, now.Sub(res.CheckedAt) > g.d.LateAlertAfter)
+	opened, permanent, err := g.d.Recorder.WriteSlot(ctx, sp, id.TenantID, x.MonitorID, id.LocationID, res, now.Sub(res.CheckedAt) > g.d.LateAlertAfter, e.Until != nil)
 	switch {
 	case errors.Is(err, checkresult.ErrDuplicate):
 		return wire.OutcomeDuplicate, false, sp.Rollback(ctx)

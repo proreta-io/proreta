@@ -321,6 +321,26 @@ func TestIntegrationReports(t *testing.T) {
 		), "recorded", "superseded", "superseded")
 	})
 
+	t.Run("a failure from before an edit is kept, but opens no incident", func(t *testing.T) {
+		edited, err := mon.Create(ctx, macts(tenantA), monitors.CreateInput{Name: "Edited", SpeculaID: &s.ID, HTTP: &monitors.HTTPSettings{URL: &url, FailureThreshold: &one}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pgtest.MustExec(t, admin, `UPDATE monitor_schedule_epochs SET active_from = now() - interval '2 hours', anchor = floor(extract(epoch FROM now() - interval '2 hours'))::bigint + 7 WHERE monitor_id = '`+edited.ID.String()+`'`)
+		old := slot(edited, 5)
+		right := "https://right.internal.example.com/"
+		if _, err := mon.Update(ctx, macts(tenantA), edited.ID, monitors.UpdateInput{HTTP: &monitors.HTTPSettings{URL: &right}}); err != nil {
+			t.Fatal(err)
+		}
+		want("old address", send(report(edited, 1, old, false)), "recorded")
+		if n := count(`SELECT count(*) FROM check_results WHERE monitor_id = $1 AND NOT ok`, edited.ID); n != 1 {
+			t.Fatalf("stored %d results, want 1", n)
+		}
+		if n := count(`SELECT count(*) FROM incidents WHERE monitor_id = $1`, edited.ID); n != 0 {
+			t.Fatalf("%d incidents from a check of the old address", n)
+		}
+	})
+
 	t.Run("metrics", func(t *testing.T) {
 		recorded := metricValue(t, reg, "proreta_specula_reports_total", "outcome", "recorded")
 		for _, o := range []string{"recorded", "duplicate", "superseded", "expired", "rejected"} {
