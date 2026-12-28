@@ -226,7 +226,7 @@ When a project may use at least one Specula, the monitor form has a **Run from**
 
   **Security.** The executor has no address guard: it connects to any address it can reach, including loopback (its own admin port), link-local and cloud metadata addresses such as `169.254.169.254`. Anyone who can create monitors in a project the Specula is shared with can aim it there, and sees the status, the latency and the certificate expiry; a TCP monitor with an expect rule also tells them whether a reply matched. Share a Specula only with projects you trust, and restrict what the executor's namespace or host may reach with egress rules (a Kubernetes NetworkPolicy or a firewall).
 - Moving a monitor between *Proreta cloud* and a Specula ends an open incident and starts its status over. A target that only works inside your network is refused when you move it back to *Proreta cloud*.
-- Method, headers and body work as in [Monitor requests](../monitor-requests.md). The executor receives the decrypted headers and body over TLS, so install it only where you trust the host.
+- Method, headers and body work as in [Monitor requests](../monitor-requests.md). The executor receives the decrypted headers and body over TLS, so install it only where you trust the host. An `https` monitor with custom headers or a body fails with the reason `redirect` when the target redirects to `http`: enter the final address.
 
 ## Status
 | Status | Meaning |
