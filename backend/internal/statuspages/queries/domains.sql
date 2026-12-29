@@ -2,8 +2,13 @@
 -- applied by the definer status_page_domain_record_check, not here.
 
 -- name: InsertDomain :exec
-INSERT INTO status_page_domains (id, tenant_id, page_id, host, token)
-VALUES (@id, @tenant_id, @page_id, @host, @token);
+-- A host that was removed while the platform admin had it disabled stays disabled when the
+-- organization adds it again: the last row of the host holds the last decision of the admin.
+INSERT INTO status_page_domains (id, tenant_id, page_id, host, token, disabled_at)
+VALUES (@id, @tenant_id, @page_id, @host, @token, (
+    SELECT d.disabled_at FROM status_page_domains AS d
+    WHERE d.tenant_id = @tenant_id AND d.host = @host
+    ORDER BY d.created_at DESC, d.id DESC LIMIT 1));
 
 -- name: ListPageDomains :many
 -- The unreleased domains of a page, the primary one first.

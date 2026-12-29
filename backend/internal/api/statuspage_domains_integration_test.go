@@ -309,6 +309,53 @@ func TestIntegrationStatusPageDomainsLifecycle(t *testing.T) {
 	}
 }
 
+// TestIntegrationStatusPageDomainsBlockSurvivesReAdd: the organization cannot lift the block of the
+// platform admin by removing the domain and adding it again. The last decision of the admin wins.
+func TestIntegrationStatusPageDomainsBlockSurvivesReAdd(t *testing.T) {
+	w := newDomainWorld(t, "domainblock", 10)
+	alpha, beta := w.sp.byProject["alpha"], w.sp.byProject["beta"]
+	add := func(page, host string, disabled bool) string {
+		t.Helper()
+		r := w.add(t, page, host, w.hdrO)
+		if r.code != http.StatusCreated || r.body["disabled"] != disabled {
+			t.Fatalf("add %s: %d %s, want disabled %v", host, r.code, r.raw, disabled)
+		}
+		return r.body["id"].(string)
+	}
+	remove := func(page, id string) {
+		t.Helper()
+		if r := w.c.do(http.MethodDelete, w.domainsPath(page)+"/"+id, "", w.hdrO); r.code != http.StatusNoContent {
+			t.Fatalf("remove: %d %s", r.code, r.raw)
+		}
+	}
+	admin := func(id string, disabled bool) {
+		t.Helper()
+		if n := w.count(t, `SELECT admin_status_page_domain_set_disabled((SELECT id FROM users WHERE is_system_admin), $1, $2, 'abuse', gen_random_uuid(), NULL)::int`, id, disabled); n != 1 {
+			t.Fatal("the switch changed nothing")
+		}
+	}
+
+	id := add(alpha, "status.acme.com", false)
+	admin(id, true)
+	remove(alpha, id)
+	// Another page and another spelling of the host, twice.
+	id = add(beta, "Status.ACME.com.", true)
+	remove(beta, id)
+	id = add(alpha, "status.acme.com", true)
+	// Another host of the organization is not affected.
+	add(alpha, "other.acme.com", false)
+	// The admin lifts the block, and that decision stays too.
+	admin(id, false)
+	remove(alpha, id)
+	id = add(alpha, "status.acme.com", false)
+	// The deletion of the page releases the domain and keeps the block.
+	admin(id, true)
+	if r := w.c.do(http.MethodDelete, "/api/v1/status-pages/"+alpha, "", w.hdrO); r.code != http.StatusNoContent {
+		t.Fatalf("delete page: %d %s", r.code, r.raw)
+	}
+	add(beta, "status.acme.com", true)
+}
+
 // TestIntegrationStatusPageDomainsTakeover: a stale CNAME never takes a host another organization
 // holds; the host moves only when the holder's own token is gone from DNS and the claimant's is there.
 func TestIntegrationStatusPageDomainsTakeover(t *testing.T) {

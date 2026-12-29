@@ -74,7 +74,7 @@ func decide(attempts int, sendErr error, now time.Time) outcome {
 	}
 	if se.Kind == notify.KindRateLimited {
 		// 30 s (without a Retry-After; the row keeps no throttle count, and one second would mean
-		// thousands of calls in the hour a throttled row may live) to 10 min, plus up to 25% so
+		// thousands of calls in the time a throttled row may live) to 10 min, plus up to 25% so
 		// replicas that were throttled together do not return together.
 		d := se.RetryAfter
 		if d <= 0 {

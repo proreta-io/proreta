@@ -125,6 +125,14 @@ WHERE d.tenant_id = @tenant_id AND d.incident_id = @incident_id AND d.status <> 
   AND c.deleted_at IS NULL AND c.status = 'active' AND m.notifications_enabled IS NOT FALSE
 ORDER BY d.channel_id, d.created_at DESC, d.id DESC;
 
+-- name: LastTLSWarning :one
+-- When the monitor's last certificate warning after @since was queued.
+SELECT created_at
+FROM notification_deliveries
+WHERE tenant_id = @tenant_id AND monitor_id = @monitor_id AND kind = 'tls_expiring' AND created_at > @since
+ORDER BY created_at DESC
+LIMIT 1;
+
 -- name: DeliveryStillRouted :one
 -- A queued delivery is sent only while its channel may still serve the monitor: organization-wide,
 -- or of the monitor's current project. A move of either after the row was queued fails it.

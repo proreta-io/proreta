@@ -70,4 +70,4 @@ The migrate Job is a Helm hook of the chart, so plain Helm and Argo CD run the s
 Never edit an applied file. Write a new forward migration that corrects it. For an emergency, stop the rollout, fix forward, push. If a migration is half-applied (non-transactional), check `goose_db_version` and the catalog before writing the fix.
 
 ## Rollback of the application
-Roll the image tag back in your values file only between releases with the same migrations: api, worker and jobs refuse to start when the database has a migration newer than their binary. Otherwise roll forward; the schema is never rolled back (restore from the pre-release snapshot as a last resort).
+Roll the image tag back in your values file only between releases with the same migrations: api, worker and jobs refuse to start when the database has a migration newer than their binary. Otherwise roll forward; the schema is never rolled back (as a last resort restore the backup from before the upgrade: into a new database, with the chart version that made it, never over the newer schema, see the [installation guide](../install.md#back-up-the-database)).

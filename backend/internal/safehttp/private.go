@@ -13,7 +13,8 @@ import (
 // reaches any address, port and scheme (http or https), because the customer chose the targets
 // and the executor runs on the customer's side. It still ignores proxy settings from the
 // environment, keeps no connection between requests, follows at most MaxRedirects redirects over
-// http or https, and applies the same-host rule to requests that carry custom headers or a body.
+// http or https, and applies the same-host rule to requests that carry custom headers or a body:
+// these also never go from https to http.
 //
 // It removes the SSRF guard, so it must never be used by a process that runs on our
 // infrastructure: only cmd/specula builds one, and TestPrivateClientOnlyInSpecula enforces it.
@@ -45,8 +46,13 @@ func NewPrivateClient(opts Options) *http.Client {
 			if s := strings.ToLower(req.URL.Scheme); s != "https" && s != "http" {
 				return ErrRedirectNotHTTPS
 			}
-			if req.Context().Value(sameHostKey{}) != nil && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
-				return ErrRedirectCrossHost
+			if req.Context().Value(sameHostKey{}) != nil {
+				if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+					return ErrRedirectCrossHost
+				}
+				if strings.EqualFold(via[0].URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+					return ErrRedirectNotHTTPS
+				}
 			}
 			return nil
 		},

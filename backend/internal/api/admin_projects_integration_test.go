@@ -133,6 +133,20 @@ func TestIntegrationAdminOrganizationProjects(t *testing.T) {
 		if len(items) != 3 {
 			t.Fatalf("members after adds: %s", r.raw)
 		}
+		// A person with a direct role only counts in that project, not in the others.
+		pgtest.MustExec(t, env.AdminConn(t), fmt.Sprintf(`INSERT INTO memberships (tenant_id, user_id, role) VALUES ('%[1]s', '%[2]s', NULL);
+			INSERT INTO project_members (tenant_id, project_id, user_id, role) VALUES ('%[1]s', '%[3]s', '%[2]s', 'viewer')`, tenant, outsider, projectID))
+		counts := map[string]any{}
+		for _, it := range c.do(http.MethodGet, base, "", ah).body["items"].([]any) {
+			counts[it.(map[string]any)["id"].(string)] = it.(map[string]any)["memberCount"]
+		}
+		if counts[projectID] != float64(4) || counts[defaultID] != float64(3) {
+			t.Fatalf("member counts: %v", counts)
+		}
+		if items := c.do(http.MethodGet, mp, "", ah).body["items"].([]any); len(items) != 4 {
+			t.Fatalf("the list and the count differ: %d people", len(items))
+		}
+		pgtest.MustExec(t, env.AdminConn(t), `DELETE FROM project_members WHERE user_id = '`+outsider+`'; DELETE FROM memberships WHERE tenant_id = '`+tenant+`' AND user_id = '`+outsider+`'`)
 		if r := c.do(http.MethodDelete, mp+"/"+outsider, "", ah); r.code != http.StatusNotFound {
 			t.Fatalf("remove unlisted: %d", r.code)
 		}

@@ -55,6 +55,14 @@ SELECT EXISTS (
 DELETE FROM auth_identities
 WHERE user_id = @user_id AND provider = @provider;
 
+-- name: DeleteUnprovenIdentities :execrows
+-- The provider accounts that were linked before anybody proved the address of the user. One that proved
+-- it has the time of the verification and stays.
+DELETE FROM auth_identities AS i
+USING users AS u
+WHERE i.user_id = @user_id AND u.id = i.user_id
+  AND (u.email_verified_at IS NULL OR i.created_at < u.email_verified_at);
+
 -- name: HasGoogleDomain :one
 -- The proof of control for claiming a domain: the user's Google identity signed in or was linked
 -- with that Workspace domain (hd) not before @not_before (a fresh sign-in).

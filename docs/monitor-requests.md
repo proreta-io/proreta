@@ -23,6 +23,7 @@ Header values and the body can hold tokens, so they are write-only:
 - They are encrypted before they are stored (AES-256-GCM, bound to the organization and the monitor) with the keys in the Secret `<release>-request`, and are never returned by the API, written to logs, audit rows or check results.
 - The monitor page shows the method, the header **names** and whether a body is set.
 - When you edit a monitor, a saved header keeps its value if you leave the value empty, and the body is kept unless you replace it. Leave the new body empty to remove it.
+- When you change the host, the port or the **Run from** location, or change the URL from `https` to `http`, enter the saved header values and the body again, or remove them. They are hidden, so Proreta does not carry them over to a new target. The API answers `422` on `http.headers` (or `http.headers[i].value`) and `http.body`, also when the request changes only `location`.
 - The audit log records which fields changed (`http.headers`, `http.body`, `http.method`), never their content.
 
 Installations that have no request keys (the Secret `<release>-request`, see the [chart README](../deploy/helm/proreta/README.md)) accept a method but refuse headers and a body with an error on the form.
@@ -66,7 +67,7 @@ Proreta applies the limit when it stores a result. A change of the limit applies
 - The server cannot go back to a version without these settings by a change of the image: an older version refuses to start on the newer database schema. Restore the database backup from before the upgrade ([install guide](install.md#upgrade)). The settings that you added after that backup are then lost.
 
 ## Redirects
-A check with custom headers or a body follows redirects only on the same host. A redirect to another host ends the check with the error kind `redirect`, so a token or a body is never sent to a third party. A plain `GET` without headers or body keeps following redirects (up to three, HTTPS only) as before. Every hop goes through the same address checks as the first request. At a [Specula](runbooks/specula.md) there are no address checks, and a redirect to `http` is followed as well.
+A check with custom headers or a body follows redirects only on the same host. A redirect to another host ends the check with the error kind `redirect`, so a token or a body is never sent to a third party. A plain `GET` without headers or body keeps following redirects (up to three, HTTPS only) as before. Every hop goes through the same address checks as the first request. At a [Specula](runbooks/specula.md) there are no address checks, and a plain `GET` also follows a redirect to `http`. A check with custom headers or a body that starts with `https` does not: it ends with the error kind `redirect`, so a secret never leaves TLS.
 
 ## Back up the key
 The request key is generated in the cluster like the other Secrets; see [Back up the secrets](install.md#back-up-the-secrets). If it is lost, the stored header values and bodies cannot be decrypted: the affected monitors fail their checks until you enter the values again.

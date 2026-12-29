@@ -400,13 +400,17 @@ function ReadOnly({ page }: { page: Page }) {
 function Editor({ page }: { page: Page }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [branding, setBranding] = useState({
-    title: page.title,
-    slug: page.slug,
-    description: page.description,
-    logoUrl: page.logoUrl ?? "",
-    accentColor: page.accentColor ?? "",
-  });
+  const [branding, setBranding] = useState(() => brandingOf(page));
+  // A refetch updates the fields that were not edited, so a save does not send them back.
+  const [seen, setSeen] = useState(page);
+  if (page !== seen) {
+    const before = brandingOf(seen);
+    const edited = Object.entries(branding).filter(
+      ([k, v]) => v !== before[k as keyof typeof before],
+    );
+    setSeen(page);
+    setBranding({ ...brandingOf(page), ...Object.fromEntries(edited) });
+  }
   const preview = useQuery({
     queryKey: queryKeys.statusPagePreview(page.id),
     queryFn: () => previewStatusPage(page.id),
@@ -496,6 +500,14 @@ interface BrandingValue {
   accentColor: string;
 }
 
+const brandingOf = (page: Page): BrandingValue => ({
+  title: page.title,
+  slug: page.slug,
+  description: page.description,
+  logoUrl: page.logoUrl ?? "",
+  accentColor: page.accentColor ?? "",
+});
+
 function Branding({
   page,
   value,
@@ -514,7 +526,12 @@ function Branding({
   };
   const save = useMutation({
     mutationFn: (body: StatusPageUpdate) => updateStatusPage(page.id, body),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // The saved page is the new base at once, so a later change of a colleague is not undone.
+      queryClient.setQueryData<Awaited<ReturnType<typeof listStatusPages>>>(
+        queryKeys.statusPages,
+        (old) => old && { ...old, items: old.items.map((p) => (p.id === saved.id ? saved : p)) },
+      );
       void queryClient.invalidateQueries({ queryKey: queryKeys.statusPages });
       void queryClient.invalidateQueries({ queryKey: queryKeys.statusPagePreview(page.id) });
       toast("Status page saved");
@@ -542,13 +559,19 @@ function Branding({
       next.description = `Use at most ${DESCRIPTION_MAX} characters.`;
     setErrors(next);
     if (Object.keys(next).length > 0) return;
-    const body: StatusPageUpdate = {};
-    if (value.title.trim() !== page.title) body.title = value.title.trim();
-    if (value.slug !== page.slug) body.slug = value.slug;
-    if (value.description.trim() !== page.description) body.description = value.description.trim();
-    if (value.logoUrl.trim() !== (page.logoUrl ?? "")) body.logoUrl = value.logoUrl.trim();
-    if (value.accentColor.trim().toLowerCase() !== (page.accentColor ?? ""))
-      body.accentColor = value.accentColor.trim();
+    // As the server stores them, so a saved field no longer counts as edited.
+    const clean: BrandingValue = {
+      title: value.title.trim(),
+      slug: value.slug,
+      description: value.description.trim(),
+      logoUrl: value.logoUrl.trim(),
+      accentColor: value.accentColor.trim().toLowerCase(),
+    };
+    onChange(clean);
+    const opened = brandingOf(page);
+    const body: StatusPageUpdate = Object.fromEntries(
+      Object.entries(clean).filter(([k, v]) => v !== opened[k as keyof BrandingValue]),
+    );
     if (Object.keys(body).length === 0) {
       toast("Nothing to save");
       return;

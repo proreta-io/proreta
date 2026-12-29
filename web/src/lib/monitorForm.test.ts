@@ -3,6 +3,7 @@ import {
   emptyMonitorForm,
   mapServerErrors,
   toCreateRequest,
+  toMonitorChanges,
   toMonitorRequest,
   validateHost,
   validatePort,
@@ -179,6 +180,86 @@ describe("validateMonitorForm", () => {
     expect(kept.http).not.toHaveProperty("body");
     expect(toMonitorRequest({ ...stored, bodyDirty: true, body: "" }).http?.body).toBe("");
     expect(toMonitorRequest({ ...valid, method: "POST", body: "x" }).http?.body).toBe("x");
+  });
+
+  it("sends only what differs from the opened form", () => {
+    const opened: MonitorFormValues = {
+      ...valid,
+      method: "POST",
+      headers: [{ name: "Authorization", value: "", stored: true }],
+      bodyStored: true,
+      contentValue: "ok",
+      contentStored: true,
+      channelIds: ["c1"],
+      projectId: "p1",
+    };
+    const changes = (over: Partial<MonitorFormValues>) =>
+      toMonitorChanges(opened, { ...opened, ...over });
+    expect(changes({})).toEqual({});
+    expect(changes({ name: "New" })).toEqual({ name: "New" });
+    expect(changes({ speculaId: "s1" })).toEqual({
+      location: { type: "specula", speculaId: "s1" },
+    });
+    expect(changes({ failureThreshold: 3, projectId: "p2" })).toEqual({
+      projectId: "p2",
+      http: { failureThreshold: 3 },
+    });
+    // A rule and a list are one value: they go whole.
+    expect(changes({ contentMode: "not_contains" })).toEqual({
+      http: { content: { mode: "not_contains", value: "ok" } },
+    });
+    expect(
+      changes({ headers: [...opened.headers, { name: "X-New", value: "v", stored: false }] }),
+    ).toEqual({ http: { headers: [{ name: "Authorization" }, { name: "X-New", value: "v" }] } });
+    expect(changes({ bodyDirty: true, body: "" })).toEqual({ http: { body: "" } });
+  });
+
+  it("asks for the stored secrets again when the target moves", () => {
+    const opened: MonitorFormValues = {
+      ...valid,
+      url: "https://example.com/health",
+      method: "POST",
+      speculaId: "s1",
+      headers: [{ name: "Authorization", value: "", stored: true }],
+      bodyStored: true,
+    };
+    const errs = (over: Partial<MonitorFormValues>, from = opened) =>
+      validateMonitorForm({ ...from, ...over }, from);
+    expect(errs({ url: "https://example.com/other" })).toEqual({});
+    for (const moved of [
+      { url: "https://other.example.com/health" },
+      { url: "http://example.com/health" },
+      { speculaId: "s2" },
+      { speculaId: "" },
+    ]) {
+      expect(errs(moved)).toEqual({
+        headers: expect.stringMatching(/^Header 1: .* enter the value again, or remove it\.$/),
+        body: expect.stringMatching(/^The host, .* enter the value again, or remove it\.$/),
+      });
+      expect(
+        errs({
+          ...moved,
+          headers: [{ name: "Authorization", value: "again", stored: true }],
+          bodyDirty: true,
+        }),
+      ).toEqual({});
+      expect(errs({ ...moved, headers: [], bodyDirty: true })).toEqual({});
+    }
+    // From http to https the values are safer than before.
+    const plain = { ...opened, url: "http://example.com/health" };
+    expect(errs({ url: "https://example.com/health" }, plain)).toEqual({});
+  });
+
+  it("sends the limits of a tcp reply together with a new rule", () => {
+    const tcp: MonitorFormValues = { ...valid, type: "tcp", host: "db.example.com", port: "5432" };
+    expect(toMonitorChanges(tcp, { ...tcp, port: "5433" })).toEqual({ tcp: { port: 5433 } });
+    expect(toMonitorChanges(tcp, { ...tcp, expectValue: "ok" })).toEqual({
+      tcp: {
+        expect: { mode: "contains", value: "ok" },
+        readTimeoutSeconds: 5,
+        maxResponseBytes: 4096,
+      },
+    });
   });
 
   it("checks the method, headers and body", () => {

@@ -90,6 +90,7 @@ var definerAllowList = map[string][]string{
 	// epoch functions and triggers that only the monitor and state triggers call.
 	"specula_schedule":                  {"proreta_worker"},
 	"specula_has_capability":            {"proreta_worker"},
+	"specula_has_project":               {"proreta_worker"},
 	"rollup_mark_dirty":                 {"proreta_worker"},
 	"rollup_drain_dirty":                {"proreta_worker"},
 	"specula_epoch_open":                {},
@@ -219,9 +220,10 @@ var definerAllowList = map[string][]string{
 	"incident_delete":            {"proreta_api"},
 	"incident_events_erase_user": {},
 	// Public fields of published manual incidents for the status page snapshot (api and jobs).
-	"status_page_incidents":        {"proreta_api", "proreta_worker"},
-	"status_page_incident_updates": {"proreta_api", "proreta_worker"},
-	"status_page_incident_impacts": {"proreta_api", "proreta_worker"},
+	"status_page_incidents":           {"proreta_api", "proreta_worker"},
+	"status_page_incident_updates":    {"proreta_api", "proreta_worker"},
+	"status_page_incident_impacts":    {"proreta_api", "proreta_worker"},
+	"status_page_incident_recoveries": {"proreta_api", "proreta_worker"},
 }
 
 // extraPolicies are the permissive policies on tenant tables that are not tenant isolation

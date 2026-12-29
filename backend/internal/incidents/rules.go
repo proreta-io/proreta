@@ -230,7 +230,11 @@ func deadlineDue(preset string, aware, mitigated, custom *time.Time) (time.Time,
 	case PresetNIS2Early24h, PresetCRAEarly24h:
 		return a.Add(24 * time.Hour), nil
 	case PresetNIS2Final1m:
-		return a.AddDate(0, 1, 0), nil
+		due := a.AddDate(0, 1, 0)
+		if due.Day() != a.Day() { // the next month is shorter: its last day, not the overflow into the one after
+			due = due.AddDate(0, 0, -due.Day())
+		}
+		return due, nil
 	}
 	return time.Time{}, fmt.Errorf("unknown preset %q", preset)
 }

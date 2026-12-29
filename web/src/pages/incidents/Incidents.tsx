@@ -408,11 +408,8 @@ function IncidentList() {
                   </Td>
                   <Td className="text-caption max-md:hidden">
                     {i.commanderUserId ? (
-                      people.people.length > 0 ? (
-                        people.nameOf(i.commanderUserId)
-                      ) : (
-                        "Assigned"
-                      )
+                      (people.people.find((p) => p.userId === i.commanderUserId)?.name ??
+                      "Assigned")
                     ) : (
                       <span className="text-subtle-foreground">—</span>
                     )}

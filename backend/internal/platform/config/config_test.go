@@ -69,6 +69,10 @@ func TestLoadAPIDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != 25*time.Second {
 		t.Fatalf("shutdown timeout = %v", cfg.ShutdownTimeout)
 	}
+	// Three pods (two replicas and the extra one of a rollout) share the 20 connections of the role.
+	if cfg.DatabaseMaxConns*3 > 20 {
+		t.Fatalf("api pool = %d, three pods exceed the limit of proreta_api", cfg.DatabaseMaxConns)
+	}
 	if len(cfg.EncryptionKeys["k1"]) != 32 || cfg.EncryptionKeyID != "k1" {
 		t.Fatal("encryption keys not decoded")
 	}

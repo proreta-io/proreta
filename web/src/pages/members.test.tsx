@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getCsrfToken } from "../api/client";
 import type { Invitation, Member, MonitorDetail } from "../api/endpoints";
 import { json, mockApi, permissionsBody, problem, renderApp, session } from "../test/utils";
 
@@ -685,6 +686,8 @@ describe("members page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Leave Acme?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
     expect(await screen.findByText("Make another member an owner first.")).toBeInTheDocument();
+    // The person stays signed in, so the next change still needs the token.
+    expect(getCsrfToken()).toBe("csrf-1");
   });
 
   it("lets an owner delete the organization and signs out", async () => {

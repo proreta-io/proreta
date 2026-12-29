@@ -5,12 +5,11 @@ import {
   createManagedIncident,
   getIncidentTemplate,
   incidentKeys,
-  listMonitorsPage,
-  queryKeys,
   type IncidentSeverity,
   type ManagedIncident,
 } from "../../api/endpoints";
 import MarkdownField from "../../components/MarkdownField";
+import MonitorPicker, { type PickedMonitor } from "../../components/MonitorPicker";
 import { useToast } from "../../components/Toasts";
 import { Alert, Button, Checkbox, Field, Input, Segmented, Select } from "../../components/ui";
 import {
@@ -90,7 +89,10 @@ export default function CreateIncidentForm({
     setSeeded(true);
     if (summary === "") setSummary(template.data.bodyMd);
   }
-  const [monitorIds, setMonitorIds] = useState<string[]>([]);
+  const [monitors, setMonitors] = useState<PickedMonitor[]>([]);
+  const [pick, setPick] = useState<PickedMonitor | null>(null);
+  // A monitor that was chosen but not added yet counts too: the form shows its name.
+  const monitorIds = [...monitors, ...(pick ? [pick] : [])].map((m) => m.id);
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [awareAt, setAwareAt] = useState(() => toLocalInput(new Date().toISOString()));
   const [startedAt, setStartedAt] = useState("");
@@ -98,12 +100,6 @@ export default function CreateIncidentForm({
   const [general, setGeneral] = useState<string>();
   const titleInput = useRef<HTMLInputElement>(null);
   useEffect(() => titleInput.current?.focus(), []);
-
-  const monitors = useQuery({
-    queryKey: queryKeys.monitorPages(wholeOrg ? undefined : project || undefined, "", "picker"),
-    queryFn: () => listMonitorsPage(wholeOrg ? undefined : project, undefined, {}, 100),
-    enabled: !!project,
-  });
 
   const create = useMutation({
     mutationFn: () =>
@@ -170,7 +166,6 @@ export default function CreateIncidentForm({
     if (Object.keys(found).length === 0) create.mutate();
   }
 
-  const monitorList = monitors.data?.items ?? [];
   return (
     <form
       aria-label="Open an incident"
@@ -190,7 +185,8 @@ export default function CreateIncidentForm({
               value={project}
               onChange={(e) => {
                 setProject(e.target.value);
-                setMonitorIds([]);
+                setMonitors([]);
+                setPick(null);
               }}
             >
               {orgChoice && <option value={ORG}>Whole organization</option>}
@@ -336,24 +332,55 @@ export default function CreateIncidentForm({
           </div>
         </fieldset>
       )}
-      {monitorList.length > 0 && (
-        <fieldset className="flex flex-col gap-1">
+      {project && (
+        <fieldset className="flex flex-col gap-2">
           <legend className="pb-1.5 text-caption font-medium text-foreground">
             Affected monitors (optional)
           </legend>
-          <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-            {monitorList.map((m) => (
-              <Checkbox
-                key={m.id}
-                label={m.name}
-                checked={monitorIds.includes(m.id)}
-                onChange={(e) =>
-                  setMonitorIds((ids) =>
-                    e.target.checked ? [...ids, m.id] : ids.filter((x) => x !== m.id),
-                  )
-                }
-              />
-            ))}
+          {monitors.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {monitors.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{m.name}</span>
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    aria-label={`Remove ${m.name}`}
+                    onClick={() => setMonitors(monitors.filter((x) => x.id !== m.id))}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-end gap-2">
+            <MonitorPicker
+              // The text of the search belongs to the project it was typed for.
+              key={project}
+              label="Add a monitor"
+              projectId={wholeOrg ? undefined : project}
+              exclude={new Set(monitors.map((m) => m.id))}
+              picked={pick}
+              onPick={setPick}
+              projectOf={
+                wholeOrg
+                  ? (id) => can.projects.find((p) => p.projectId === id)?.name ?? ""
+                  : undefined
+              }
+              className="min-w-0 flex-1"
+            />
+            <Button
+              variant="secondary"
+              disabled={!pick}
+              onClick={() => {
+                if (!pick) return;
+                setMonitors([...monitors, pick]);
+                setPick(null);
+              }}
+            >
+              Add
+            </Button>
           </div>
           {errors.monitorIds && (
             <span role="alert" className="text-caption text-down">

@@ -280,7 +280,6 @@ func TestIntegrationOAuthDomainAutoClaim(t *testing.T) {
 func TestIntegrationOAuthDomains(t *testing.T) {
 	e := newOAuthEnv(t, "auth_oauth_domains", auth.Options{AllowedDomains: []string{"example.com", "proof.example"}})
 	admin := e.adminLogin()
-	ap := e.principal(admin)
 	owner := auth.Actor{TenantID: admin.Tenant.ID, UserID: admin.User.ID}
 
 	// Claiming is limited to the operator's list; without a list it is off.
@@ -288,6 +287,7 @@ func TestIntegrationOAuthDomains(t *testing.T) {
 	if _, err := off0.CreateAuthDomain(e.ctx, owner, "example.com", "", true); !errors.Is(err, auth.ErrDomainNotAllowed) {
 		t.Fatalf("claim with an empty allow-list: %v", err)
 	}
+	ap := e.principal(e.adminLogin()) // the second service set the password again, which ended the session
 	// Claiming needs a fresh Google Workspace sign-in with that hd (proof of control).
 	if _, err := e.svc.CreateAuthDomain(e.ctx, owner, "Example.com", "", true); !errors.Is(err, auth.ErrDomainNotVerified) {
 		t.Fatalf("claim without proof: %v", err)

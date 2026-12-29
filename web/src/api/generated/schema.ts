@@ -673,7 +673,10 @@ export interface paths {
      *     (`{"http": {"url": "..."}}` changes the URL and keeps the expected status). The type of a
      *     monitor cannot change; sending the sub-object of another type is 422 on `http`, `tcp` or
      *     `heartbeat`. `http.intervalSeconds` and `http.timeoutSeconds` are fixed (60 and 10):
-     *     sending them with a different value fails with 422. A new `http.url` restarts the
+     *     sending them with a different value fails with 422. Stored header values and a stored body
+     *     are not carried to another host, port or location, nor from `https` to `http`: send them
+     *     again in the same request or remove them, else it fails with 422 on `http.headers` or
+     *     `http.body`, also when only `location` is sent. A new `http.url` restarts the
      *     monitor like a resume (status `unknown`, an open incident is resolved without a
      *     notification). A heartbeat's deadline follows new `heartbeat.expectedIntervalSeconds` and
      *     `heartbeat.graceSeconds` values. `channelIds` replaces the monitor's channel selection
@@ -1048,7 +1051,7 @@ export interface paths {
     put?: never;
     /**
      * Send a test message to a channel
-     * @description Sends a test message to the channel's webhook (for a `webhook` channel, its template rendered with sample data and event `test`) or Telegram chat. Fails with 404 for an unknown channel, 429 when the organization tested a channel within the last 5 seconds or when the service rate-limits the channel (both with Retry-After), and 502 `urn:proreta:problem:channel-delivery-failed` when the service does not accept the message (its answer is never returned). A removed or revoked webhook (the service answers 404 or 410) marks the channel `failed`, and so does Telegram when it does not know the bot token or the chat, or when the bot may not write to the chat.
+     * @description Sends a test message to the channel's webhook (for a `webhook` channel, its template rendered with sample data and event `test`) or Telegram chat. Fails with 404 for an unknown channel, 429 when the organization tested a channel within the last 5 seconds or when the service rate-limits the channel (both with Retry-After), and 502 `urn:proreta:problem:channel-delivery-failed` when the service does not accept the message (its answer is never returned). A removed or revoked webhook (Slack answers 404 or 410, any other endpoint 410) marks the channel `failed`, and so does Telegram when it does not know the bot token or the chat, or when the bot may not write to the chat.
      */
     post: operations["testChannel"];
     delete?: never;
@@ -1186,8 +1189,9 @@ export interface paths {
      *     already belong to the organization (with or without an organization role). `role` is the
      *     direct role in this project: it raises the organization role there and never lowers it.
      *     Nobody grants a role above their own and a maintainer does not change an owner (403). A
-     *     project has no last-owner rule: organization owners always control every project. Audited
-     *     as `project.member_changed`.
+     *     project has no last-owner rule: organization owners always control every project. A lower
+     *     role revokes the person's open invitations into the project that they could not create with
+     *     it. Audited as `project.member_changed`.
      */
     put: operations["putProjectMember"];
     post?: never;
@@ -1195,7 +1199,8 @@ export interface paths {
      * Remove a person's direct role from a project
      * @description Project owner or maintainer, or an organization owner or maintainer, under the rules of the
      *     role change. The person keeps any organization role, and loses access to the project at its
-     *     next request when it has none. Audited as `project.member_changed`.
+     *     next request when it has none. Their open invitations into the project are revoked, unless
+     *     the organization role still allows them. Audited as `project.member_changed`.
      */
     delete: operations["removeProjectMember"];
     options?: never;
@@ -1587,6 +1592,7 @@ export interface paths {
      *     one, or taking its role away, is 409 `urn:proreta:problem:last-owner`. The system admin's
      *     role in the default organization cannot be changed (409 `urn:proreta:problem:system-admin`).
      *     Audited as `member.role_changed`. The new role applies on the member's next request.
+     *     A lower role revokes the open invitations the person could not create with it.
      */
     patch: operations["updateMember"];
     trace?: never;
@@ -2735,6 +2741,7 @@ export interface paths {
      *     added to another organization (409 `urn:proreta:problem:system-admin`). A deleted
      *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). A disabled
      *     account can be added but cannot sign in. A new role applies on the member's next request.
+     *     A lower role revokes the open invitations the person could not create with it.
      *     Audited in the organization as `admin.member.added` or `admin.member.role_changed`.
      *     Platform admins only.
      */
@@ -2931,7 +2938,8 @@ export interface paths {
      *     deleted organization cannot be changed (409 `urn:proreta:problem:organization-deleted`).
      *     Audited in the organization as `admin.project_member.added`, or
      *     `admin.project_member.updated` (`from`, `to`) when the role changes; saving the same role
-     *     again writes nothing. Platform admins only.
+     *     again writes nothing. A lower role revokes the person's open invitations into the project
+     *     that they could not create with it. Platform admins only.
      */
     put: operations["adminPutOrganizationProjectMember"];
     post?: never;
@@ -2939,8 +2947,9 @@ export interface paths {
      * Remove a member from a project
      * @description The direct role is removed; the person loses access to the project at its next request
      *     unless it has an organization role. 404 when the user has no direct role in the project. A deleted
-     *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). Audited in the
-     *     organization as `admin.project_member.removed`. Platform admins only.
+     *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). The person's
+     *     open invitations into the project are revoked, unless the organization role still allows
+     *     them. Audited in the organization as `admin.project_member.removed`. Platform admins only.
      */
     delete: operations["adminRemoveOrganizationProjectMember"];
     options?: never;
@@ -4859,7 +4868,7 @@ export interface components {
       url?: string;
       expectedStatus?: components["schemas"]["ExpectedStatus"];
       method?: components["schemas"]["HttpMethod"];
-      /** @description Replaces the custom headers; omit to keep them, send `[]` to remove them all */
+      /** @description Replaces the custom headers; omit to keep them, send `[]` to remove them all. When the host, the port or the location of the monitor changes, or the URL goes from `https` to `http`, stored values are not kept. Send them again or remove them, else the update fails with 422 */
       headers?: components["schemas"]["HttpHeaderInput"][];
       body?: components["schemas"]["HttpBody"];
       content?: components["schemas"]["HttpContent"];
@@ -5393,7 +5402,7 @@ export interface components {
       /** @description The channel also gets restricted (security) incidents of its project; others never hear of them. False when `configHidden` is true */
       allowRestricted: boolean;
       /**
-       * @description `failed` means the endpoint answered 404 or 410 (a Slack webhook was revoked), or that Telegram refused the bot token or the chat; nothing is sent until a new webhook URL, bot token or chat id is stored.
+       * @description `failed` means that a Slack webhook was revoked (404 or 410), that the endpoint of a `webhook` channel answered 410, or that Telegram refused the bot token or the chat; nothing is sent until a new webhook URL, bot token or chat id is stored.
        * @enum {string}
        */
       status: "active" | "failed";

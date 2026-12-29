@@ -223,6 +223,12 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string, 
 		if err := q.SupersedePasswordResets(ctx, authdb.SupersedePasswordResetsParams{UserID: row.UserID, Now: &now}); err != nil {
 			return fmt.Errorf("supersede resets: %w", err)
 		}
+		// Whoever registered the address may have linked their own provider account before the owner of
+		// the mailbox proved it.
+		unlinked, err := q.DeleteUnprovenIdentities(ctx, row.UserID)
+		if err != nil {
+			return fmt.Errorf("delete identities: %w", err)
+		}
 		// The link went to this mailbox, which proves it is the account's.
 		if u.EmailVerifiedAt == nil {
 			if _, err := q.MarkEmailVerifiedFor(ctx, authdb.MarkEmailVerifiedForParams{ID: row.UserID, Email: row.Email, Now: &now}); err != nil {
@@ -233,7 +239,8 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string, 
 		if err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
-		return s.auditForUser(ctx, tx, row.UserID, &row.UserID, ActionPasswordResetCompleted, ip, map[string]any{"sessionsRevoked": revoked})
+		return s.auditForUser(ctx, tx, row.UserID, &row.UserID, ActionPasswordResetCompleted, ip,
+			map[string]any{"sessionsRevoked": revoked, "identitiesRemoved": unlinked})
 	})
 	if errors.Is(err, ErrResetInvalid) {
 		return err

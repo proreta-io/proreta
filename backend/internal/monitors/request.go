@@ -129,17 +129,21 @@ func (s *Service) planRequest(verr *validation.Error, cur httpConfig, tenantID, 
 	return cfg, sec, dirty, changed, nil
 }
 
-// hostMovedProblems refuses to carry the stored header values and body to another host. They are
-// write-only, so an editor who cannot read them could otherwise point the monitor at their own
-// host and have the next check send them there. cfg is the config with the new URL; after a
-// move the values must be sent again (or removed with an empty list or body).
-func hostMovedProblems(verr *validation.Error, oldURL string, cfg httpConfig, h *HTTPSettings) {
+// targetMovedProblems refuses to carry the stored header values and body to another host or
+// location, or from https to http. They are write-only, so an editor who cannot read them could
+// otherwise have the next check send them to their own host or network, or in clear text. cfg is
+// the config with the new URL; after a move the values must be sent again (or removed with an
+// empty list or body).
+func targetMovedProblems(verr *validation.Error, oldURL string, cfg httpConfig, h *HTTPSettings, locChanged bool) {
 	from, err1 := url.Parse(oldURL)
 	to, err2 := url.Parse(cfg.URL)
-	if err1 != nil || err2 != nil || strings.EqualFold(from.Host, to.Host) {
+	if err1 != nil || err2 != nil {
 		return
 	}
-	const msg = "the host changed: send the value again, or remove it"
+	if !locChanged && strings.EqualFold(from.Host, to.Host) && (from.Scheme != "https" || to.Scheme != "http") {
+		return
+	}
+	const msg = "the host, the scheme or the location changed: send the value again, or remove it"
 	if h.Headers == nil && len(cfg.HeaderNames) > 0 {
 		verr.Add(fieldHeaders, msg)
 	}

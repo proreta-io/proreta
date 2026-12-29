@@ -104,9 +104,6 @@ func AllowsBody(m string) bool {
 	return false
 }
 
-// SafeMethod reports whether m is read-only by convention; the others act on the target.
-func SafeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead }
-
 // ValidateHeaders checks a header list and returns a message per problem, keyed by the index of
 // the header ("headers[2].name") or "headers" for the list itself.
 func ValidateHeaders(h []Header) map[string]string {

@@ -567,9 +567,8 @@ function ChannelForm({
   const queryClient = useQueryClient();
   const creating = channel === undefined;
   const { defaultProject } = useChannelProjects();
-  const [values, setValues] = useState<ChannelFormValues>(
-    channel ? valuesFromChannel(channel) : emptyChannelForm,
-  );
+  const [opened] = useState(channel ? valuesFromChannel(channel) : emptyChannelForm);
+  const [values, setValues] = useState<ChannelFormValues>(opened);
   const [errors, setErrors] = useState<ChannelFormErrors>({});
   const [general, setGeneral] = useState<string | undefined>();
   // Editing keeps the stored webhook or bot token until the user asks to replace it.
@@ -587,9 +586,13 @@ function ChannelForm({
     mutationFn: (v: ChannelFormValues) => {
       if (creating)
         return createChannel(toChannelCreate({ ...v, project: v.project || defaultProject }));
-      // The project is sent only when it changes (a move).
-      const unchanged = v.project === valuesFromChannel(channel).project;
-      return updateChannel(channel.id, toChannelUpdate(unchanged ? { ...v, project: "" } : v));
+      return updateChannel(channel.id, {
+        ...toChannelUpdate(opened, v),
+        // Saving the chat turns a failed channel on again, also when the ID is the same.
+        ...(channel.type === "telegram" && channel.status === "failed"
+          ? { chatId: v.chatId.trim() }
+          : {}),
+      });
     },
     onSuccess: (saved) => {
       // The URL and the token are secrets: they are never shown again after saving.
