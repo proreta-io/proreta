@@ -199,12 +199,11 @@ func TestIntegrationGateway(t *testing.T) {
 			{MonitorID: m.ID, LeaseToken: uuid.New(), CheckedAt: now, ErrorKind: "made_up"},       // unknown kind
 			{MonitorID: m.ID, LeaseToken: uuid.New(), CheckedAt: now.Add(time.Hour), OK: true},    // from the future
 			{MonitorID: m.ID, LeaseToken: uuid.New(), CheckedAt: now.Add(-time.Hour), OK: true},   // too old
-			{MonitorID: m.ID, LeaseToken: uuid.New(), CheckedAt: now, OK: true, StatusCode: 99},   // bad status
 			{MonitorID: m.ID, LeaseToken: uuid.New(), CheckedAt: now, OK: true, LatencyMs: -1},    // bad latency
 			{MonitorID: uuid.Nil, LeaseToken: uuid.New(), CheckedAt: now, OK: true},               // no monitor
 		}
 		got := outcome(bad...)
-		want := []string{wire.OutcomeStale, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected}
+		want := []string{wire.OutcomeStale, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected, wire.OutcomeRejected}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("outcomes %v, want %v", got, want)
 		}

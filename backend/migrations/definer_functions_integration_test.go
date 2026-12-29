@@ -134,6 +134,7 @@ var definerCalls = map[string]string{
 	// ignored, the epoch functions find no monitor, the triggers are not callable.
 	"specula_schedule":                  `SELECT * FROM specula_schedule(gen_random_uuid(), gen_random_uuid())`,
 	"specula_has_capability":            `SELECT specula_has_capability(gen_random_uuid(), gen_random_uuid(), 'http/content')`,
+	"specula_has_project":               `SELECT specula_has_project(gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
 	"rollup_mark_dirty":                 `SELECT rollup_mark_dirty(now())`,
 	"rollup_drain_dirty":                `SELECT * FROM rollup_drain_dirty(1)`,
 	"specula_epoch_open":                `SELECT specula_epoch_open(gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
@@ -144,12 +145,13 @@ var definerCalls = map[string]string{
 	"specula_status_counts":             `SELECT * FROM specula_status_counts()`,
 	"specula_delivery_context":          `SELECT * FROM specula_delivery_context(gen_random_uuid(), gen_random_uuid())`,
 	// The redaction refuses without a tenant (PRI02); the erasure trigger is not callable.
-	"incident_event_redact":        `SELECT incident_event_redact(gen_random_uuid(), gen_random_uuid())`,
-	"incident_delete":              `SELECT incident_delete(gen_random_uuid())`,
-	"incident_events_erase_user":   `SELECT incident_events_erase_user()`,
-	"status_page_incidents":        `SELECT * FROM status_page_incidents(gen_random_uuid(), now())`,
-	"status_page_incident_updates": `SELECT * FROM status_page_incident_updates(gen_random_uuid(), now())`,
-	"status_page_incident_impacts": `SELECT * FROM status_page_incident_impacts(gen_random_uuid())`,
+	"incident_event_redact":           `SELECT incident_event_redact(gen_random_uuid(), gen_random_uuid())`,
+	"incident_delete":                 `SELECT incident_delete(gen_random_uuid())`,
+	"incident_events_erase_user":      `SELECT incident_events_erase_user()`,
+	"status_page_incidents":           `SELECT * FROM status_page_incidents(gen_random_uuid(), now())`,
+	"status_page_incident_updates":    `SELECT * FROM status_page_incident_updates(gen_random_uuid(), now())`,
+	"status_page_incident_impacts":    `SELECT * FROM status_page_incident_impacts(gen_random_uuid())`,
+	"status_page_incident_recoveries": `SELECT * FROM status_page_incident_recoveries('{}')`,
 }
 
 // Every definer function in the allow-list is executable by exactly the roles listed there: a

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AdminPlan } from "../api/endpoints";
 import { json, mockApi, renderApp, session } from "../test/utils";
@@ -149,6 +149,36 @@ describe("admin plans", () => {
     expect(within(dialog).getByText(/monitors \(4 in use\)/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(sent).toMatchObject({ name: "Starter", limits: { monitors: 2 } }));
+  });
+
+  it("keeps what is typed when the plan is fetched again", async () => {
+    let peak = 1;
+    mockApi({
+      ...asAdmin,
+      "GET /api/v1/admin/plans/free": () =>
+        json(plan({ peakUsage: { ...limits, monitors: peak, specula: 0 } })),
+    });
+    const { queryClient } = renderApp("/admin/plans/free");
+    await userEvent.type(await screen.findByLabelText("Name"), " typed");
+    peak = 2;
+    await act(() => queryClient.invalidateQueries({ queryKey: ["admin", "plans", "free"] }));
+    expect(await screen.findByText(/busiest organization on this plan uses 2/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Free typed");
+  });
+
+  it("opens with the current plan, not with an older cached one", async () => {
+    let name = "Free";
+    mockApi({
+      ...asAdmin,
+      "GET /api/v1/admin/plans": () => json({ items: [plan({ name })] }),
+      "GET /api/v1/admin/plans/free": () => json(plan({ name })),
+    });
+    renderApp("/admin/plans/free");
+    expect(await screen.findByLabelText("Name")).toHaveValue("Free");
+    await userEvent.click(screen.getByRole("link", { name: "Cancel" }));
+    name = "Starter";
+    await userEvent.click(await screen.findByRole("link", { name: /Free|Starter/ }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("Starter");
   });
 
   it("deletes a custom plan only after a confirmation", async () => {

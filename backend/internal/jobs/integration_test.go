@@ -318,7 +318,16 @@ func TestIntegrationDelivery(t *testing.T) {
 		if r.status != "pending" || r.retryIn < 40*time.Second || r.retryIn > 60*time.Second || r.attempts != 0 || *r.lastError != "rate_limited" {
 			t.Fatalf("after 429: %+v", r)
 		}
-		pgtest.MustExec(t, e.admin, `UPDATE notification_deliveries SET status = 'failed' WHERE id = '`+id.String()+`'`)
+		// The channel waits, not only this message.
+		other := e.deliver(tenantA, e.monitor(tenantA, "Rl2"), notify.DeliveryResolved, map[string]any{"monitorName": "Rl2", "durationSeconds": 5})
+		if n := d.RunOnce(e.ctx); n != 0 {
+			t.Fatalf("claimed %d from a channel that asked to wait", n)
+		}
+		e.makeDue()
+		d.RunOnce(e.ctx)
+		if a, b := e.row(id), e.row(other); a.status != "sent" || b.status != "sent" {
+			t.Fatalf("after the wait: %+v, %+v", a, b)
+		}
 	})
 
 	t.Run("a 429 sequence does not use up attempts but is bounded by age", func(t *testing.T) {
@@ -340,12 +349,23 @@ func TestIntegrationDelivery(t *testing.T) {
 		}
 
 		old := e.deliver(tenantA, m, notify.DeliveryResolved, map[string]any{"monitorName": "Burst", "durationSeconds": 6})
-		pgtest.MustExec(t, e.admin, `UPDATE notification_deliveries SET created_at = now() - interval '61 minutes' WHERE id = '`+old.String()+`'`)
+		age := func(interval string) {
+			pgtest.MustExec(t, e.admin, `UPDATE notification_deliveries SET created_at = now() - interval '`+interval+`' WHERE id = '`+old.String()+`'`)
+		}
+		age("23 hours")
+		e.slack.queue(429)
+		d.RunOnce(e.ctx)
+		if r := e.row(old); r.status != "pending" || r.attempts != 0 {
+			t.Fatalf("429 on a row of 23 hours: %+v", r)
+		}
+		age("25 hours")
+		e.makeDue()
 		e.slack.queue(429)
 		d.RunOnce(e.ctx)
 		if r := e.row(old); r.status != "failed" || r.attempts != 1 || *r.lastError != "rate_limited" {
-			t.Fatalf("429 on a row older than an hour: %+v", r)
+			t.Fatalf("429 on a row older than a day: %+v", r)
 		}
+		pgtest.MustExec(t, e.admin, `UPDATE notification_deliveries SET next_attempt_at = now() WHERE id = '`+old.String()+`'`)
 		e.slack.retryAfter = ""
 	})
 

@@ -117,15 +117,9 @@ func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput)
 		// access list, but in the organization by everyone with organization security access: the
 		// mover keeps sight of it through the access list, and the list stops granting anything.
 		if dest.Visibility == VisibilityRestricted {
-			if target != nil && !visible(a, dest, false) {
-				// shortcut: may put the list one over MaxAccess, which only caps manual grants.
-				granter := a.UserID
-				n, err := q.GrantAccess(ctx, incidentsdb.GrantAccessParams{TenantID: a.TenantID, IncidentID: id, UserID: a.UserID, GrantedBy: &granter})
-				if err != nil {
-					return fmt.Errorf("incidents: grant: %w", err)
-				}
-				if n > 0 {
-					moved["accessGrantedUserId"] = a.UserID.String()
+			if target != nil {
+				if err := keepSight(ctx, q, a, dest, moved); err != nil {
+					return err
 				}
 			}
 			if dest.OrgSecurity() {
@@ -184,6 +178,24 @@ func (m *Manager) Move(ctx context.Context, a Actor, id uuid.UUID, in MoveInput)
 		return err
 	})
 	return out, err
+}
+
+// keepSight adds the actor to the access list when they could not read the restricted incident after
+// their own change, and names them in data. dest is the incident after the change.
+func keepSight(ctx context.Context, q *incidentsdb.Queries, a Actor, dest Incident, data map[string]any) error {
+	if visible(a, dest, false) {
+		return nil
+	}
+	// shortcut: may put the list one over MaxAccess, which only caps manual grants.
+	granter := a.UserID
+	n, err := q.GrantAccess(ctx, incidentsdb.GrantAccessParams{TenantID: a.TenantID, IncidentID: dest.ID, UserID: a.UserID, GrantedBy: &granter})
+	if err != nil {
+		return fmt.Errorf("incidents: grant: %w", err)
+	}
+	if n > 0 {
+		data["accessGrantedUserId"] = a.UserID.String()
+	}
+	return nil
 }
 
 // checkMovable refuses the move while something would be left in an inconsistent state. dest is

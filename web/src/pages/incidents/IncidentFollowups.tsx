@@ -276,7 +276,7 @@ function FollowupRow({
 
 function FollowupForm({
   scope,
-  followup,
+  followup: current,
   onDone,
 }: {
   scope: FollowupScope;
@@ -286,6 +286,9 @@ function FollowupForm({
   const { people } = scope;
   const queryClient = useQueryClient();
   const toast = useToast();
+  // The follow-up the form opened with: only what differs from it is sent, so a save does not undo
+  // what a colleague changed since.
+  const [followup] = useState(current);
   const [values, setValues] = useState<Values>({
     title: followup?.title ?? "",
     owner: followup?.ownerUserId ?? "",
@@ -311,12 +314,16 @@ function FollowupForm({
       const clear: NonNullable<IncidentFollowupUpdate["clear"]> = [];
       if (!values.owner && followup.ownerUserId) clear.push("ownerUserId");
       if (!values.dueOn && followup.dueOn) clear.push("dueOn");
+      const title = values.title.trim();
+      const link = values.link.trim();
       return scope.update(followup.id, {
-        title: values.title.trim(),
-        ...(values.owner ? { ownerUserId: values.owner } : {}),
-        ...(values.dueOn ? { dueOn: values.dueOn } : {}),
+        ...(title !== followup.title ? { title } : {}),
+        ...(values.owner && values.owner !== followup.ownerUserId
+          ? { ownerUserId: values.owner }
+          : {}),
+        ...(values.dueOn && values.dueOn !== followup.dueOn ? { dueOn: values.dueOn } : {}),
         // An empty link removes the stored one.
-        externalUrl: values.link.trim(),
+        ...(link !== (followup.externalUrl ?? "") ? { externalUrl: link } : {}),
         ...(clear.length ? { clear } : {}),
       });
     },

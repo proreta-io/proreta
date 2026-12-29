@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -54,6 +55,8 @@ func (n *WebhookNotifier) Send(ctx context.Context, webhookURL, contentType, bod
 	var se *SendError
 	if errors.As(err, &se) {
 		se.Generic = true
+		// Slack answers 404 for a removed webhook, any other endpoint also while it is deployed.
+		se.Permanent = se.Permanent && se.Status != http.StatusNotFound
 	}
 	return err
 }

@@ -363,29 +363,32 @@ CREATE OR REPLACE FUNCTION claim_deliveries(n integer) RETURNS TABLE(id uuid, te
         FOR UPDATE OF e SKIP LOCKED
     );
 
-    WITH eligible AS (
+    WITH heads AS (
+        -- The oldest open delivery of each subject and channel: a newer one waits for it.
+        SELECT DISTINCT ON (o.monitor_id, o.specula_id, o.channel_id)
+               o.id, o.tenant_id, o.channel_id, o.status, o.next_attempt_at, o.created_at
+        FROM notification_deliveries AS o
+        WHERE o.status IN ('pending', 'in_progress')
+          AND NOT EXISTS (SELECT 1 FROM notification_channels AS c WHERE c.id = o.channel_id AND c.type = 'telegram_bot')
+        ORDER BY o.monitor_id, o.specula_id, o.channel_id, o.created_at, o.id
+    ), eligible AS (
         SELECT d.id, d.created_at,
                row_number() OVER (PARTITION BY d.channel_id ORDER BY d.created_at, d.id) AS rn
-        FROM notification_deliveries AS d
+        FROM heads AS d
         WHERE d.status = 'pending'
           AND d.next_attempt_at <= now()
-          AND NOT EXISTS (SELECT 1 FROM notification_channels AS c WHERE c.id = d.channel_id AND c.type = 'telegram_bot')
           AND EXISTS (
               SELECT 1 FROM tenants AS t
               WHERE t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
           )
           AND NOT EXISTS (
-              SELECT 1
-              FROM notification_deliveries AS o
-              WHERE o.monitor_id IS NOT DISTINCT FROM d.monitor_id
-                AND o.specula_id IS NOT DISTINCT FROM d.specula_id
-                AND o.channel_id = d.channel_id
-                AND o.status IN ('pending', 'in_progress')
-                AND (o.created_at, o.id) < (d.created_at, d.id)
-          )
-          AND NOT EXISTS (
               SELECT 1 FROM notification_deliveries AS p
               WHERE p.channel_id = d.channel_id AND p.status = 'in_progress'
+          )
+          -- A 429 is about the channel, not about one message: the others wait too.
+          AND NOT EXISTS (
+              SELECT 1 FROM notification_deliveries AS r
+              WHERE r.channel_id = d.channel_id AND r.last_error = 'rate_limited' AND r.next_attempt_at > now()
           )
     ), picked AS (
         SELECT e.id FROM eligible AS e
@@ -411,6 +414,10 @@ CREATE OR REPLACE FUNCTION claim_deliveries(n integer) RETURNS TABLE(id uuid, te
 $$;
 -- +goose StatementEnd
 
+-- claim_bot_deliveries asks which groups got a message in the last seconds. A message can be a day old
+-- when it is sent, so the time of its creation does not help.
+CREATE INDEX notification_deliveries_sent_idx ON notification_deliveries USING btree (sent_at) WHERE (sent_at IS NOT NULL);
+
 -- The messages of the bot. All organizations share its limits, so they take turns: the first message of
 -- each organization, then the second one. One message at a time for a group, and at most one in 3
 -- seconds, because Telegram takes 20 a minute. Expired leases and deleted organizations are
@@ -420,21 +427,20 @@ CREATE FUNCTION claim_bot_deliveries(n integer) RETURNS TABLE(id uuid, tenant_id
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
-    WITH first_of_channel AS (
+    WITH heads AS (
+        -- The oldest open delivery of each subject and channel: a newer one waits for it.
+        SELECT DISTINCT ON (o.monitor_id, o.specula_id, o.channel_id)
+               o.id, o.tenant_id, o.channel_id, o.status, o.next_attempt_at, o.created_at
+        FROM notification_deliveries AS o
+        JOIN notification_channels AS c ON c.id = o.channel_id AND c.type = 'telegram_bot'
+        WHERE o.status IN ('pending', 'in_progress')
+        ORDER BY o.monitor_id, o.specula_id, o.channel_id, o.created_at, o.id
+    ), first_of_channel AS (
         SELECT DISTINCT ON (d.channel_id) d.id, d.tenant_id, d.channel_id, d.created_at
-        FROM notification_deliveries AS d
-        JOIN notification_channels AS c ON c.id = d.channel_id AND c.type = 'telegram_bot'
+        FROM heads AS d
         JOIN tenants AS t ON t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
         WHERE d.status = 'pending'
           AND d.next_attempt_at <= now()
-          AND NOT EXISTS (
-              SELECT 1 FROM notification_deliveries AS o
-              WHERE o.monitor_id IS NOT DISTINCT FROM d.monitor_id
-                AND o.specula_id IS NOT DISTINCT FROM d.specula_id
-                AND o.channel_id = d.channel_id
-                AND o.status IN ('pending', 'in_progress')
-                AND (o.created_at, o.id) < (d.created_at, d.id)
-          )
         ORDER BY d.channel_id, d.created_at, d.id
     ), eligible AS (
         SELECT f.id, f.created_at, row_number() OVER (PARTITION BY f.tenant_id ORDER BY f.created_at, f.id) AS turn
@@ -442,10 +448,12 @@ CREATE FUNCTION claim_bot_deliveries(n integer) RETURNS TABLE(id uuid, tenant_id
         WHERE NOT EXISTS (
             SELECT 1 FROM notification_deliveries AS p WHERE p.channel_id = f.channel_id AND p.status = 'in_progress'
         ) AND NOT EXISTS (
-            -- created_at only lets the index of the tenant answer; a delivery is over long before that
             SELECT 1 FROM notification_deliveries AS p
-            WHERE p.tenant_id = f.tenant_id AND p.created_at > now() - interval '2 hours'
-              AND p.channel_id = f.channel_id AND p.status = 'sent' AND p.sent_at > now() - interval '3 seconds'
+            WHERE p.channel_id = f.channel_id AND p.sent_at > now() - interval '3 seconds'
+        ) AND NOT EXISTS (
+            -- A 429 is about the channel, not about one message: the others wait too.
+            SELECT 1 FROM notification_deliveries AS r
+            WHERE r.channel_id = f.channel_id AND r.last_error = 'rate_limited' AND r.next_attempt_at > now()
         )
     ), picked AS (
         SELECT e.id FROM eligible AS e

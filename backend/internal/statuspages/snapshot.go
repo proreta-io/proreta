@@ -239,6 +239,16 @@ type Interval struct {
 	End   *time.Time
 }
 
+// without cuts the closed gaps, in order, out of an interval.
+func without(iv Interval, gaps []Interval) []Interval {
+	out := make([]Interval, 0, len(gaps)+1)
+	for _, g := range gaps {
+		out = append(out, Interval{Start: iv.Start, End: &g.Start})
+		iv.Start = *g.End
+	}
+	return append(out, iv)
+}
+
 // HeartbeatDays builds the bars of a heartbeat from its incident durations: the observed
 // part of each day is from the monitor's creation to now, and down time is the overlap with
 // incidents. Days before the creation have no data.

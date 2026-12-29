@@ -148,7 +148,7 @@ paths:
             X-Schedule-Valid-Until: {schema: {type: string, format: date-time}, description: "The extended `validUntil`"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "413":
-          description: More than 5000 monitors are placed at this location; no schedule is served until some are moved or removed
+          description: More than 5000 monitors are placed at this location, or the schedule is larger than 32 MiB; no schedule is served until some are moved or removed
         "429": {$ref: "#/components/responses/TooManyRequests"}
   /specula/v1/reports:
     post:

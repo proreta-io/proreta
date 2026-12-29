@@ -25,6 +25,7 @@ import {
   type StatusPage,
   type StatusPageImpact,
 } from "../../api/endpoints";
+import MonitorPicker, { type PickedMonitor } from "../../components/MonitorPicker";
 import { useToast } from "../../components/Toasts";
 import {
   Badge,
@@ -52,6 +53,7 @@ import {
 } from "../../lib/incidents";
 import { canManageStatusPageOf, usePermissions } from "../../lib/permissions";
 import type { IncidentContext } from "./IncidentDetails";
+import { firstMatches, INCOMPLETE_LIST } from "./shared";
 
 function Panel({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -79,7 +81,9 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
   const { incident: i, canUpdate, fail } = ctx;
   const apply = useApply(i.id);
   const toast = useToast();
-  const [choice, setChoice] = useState("");
+  const can = usePermissions();
+  const [choice, setChoice] = useState<PickedMonitor | null>(null);
+  // The list starts with the monitors that are down: enough to suggest related ones.
   const monitors = useQuery({
     queryKey: queryKeys.monitorPages(i.projectId ?? undefined, "", "picker"),
     queryFn: () => listMonitorsPage(i.projectId ?? undefined, undefined, {}, 100),
@@ -89,7 +93,7 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
     mutationFn: (monitorId: string) => linkIncidentMonitor(i.id, monitorId),
     onSuccess: (incident) => {
       apply(incident);
-      setChoice("");
+      setChoice(null);
       toast("Monitor linked");
     },
     onError: (err) => fail(err, "Could not link it."),
@@ -102,16 +106,15 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
     },
     onError: (err) => fail(err, "Could not unlink it."),
   });
-  const seen = (id: string) => monitors.data?.items.some((m) => m.id === id) ?? false;
   // A reader without a role in the monitor's project is still told its name, and its project.
   const ref = (id: string) => i.references?.monitors.find((m) => m.id === id);
   const nameOf = (id: string) =>
     monitors.data?.items.find((m) => m.id === id)?.name ??
     ref(id)?.name ??
     "A monitor you cannot see";
+  const projectName = (id: string) => can.projects.find((p) => p.projectId === id)?.name;
   const linked = i.monitorIds ?? [];
   const automatic = isAutomatic(i);
-  const available = (monitors.data?.items ?? []).filter((m) => !linked.includes(m.id));
   const related = relatedMonitors(i, monitors.data?.items ?? []);
 
   return (
@@ -130,7 +133,7 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
         <ul className="flex flex-col gap-1">
           {linked.map((id) => (
             <li key={id} className="flex items-center justify-between gap-2">
-              {seen(id) || !ref(id) ? (
+              {!ref(id) || projectName(ref(id)!.projectId) !== undefined ? (
                 <Link to={`/monitors/${id}`} className="min-w-0 [overflow-wrap:anywhere] underline">
                   {nameOf(id)}
                 </Link>
@@ -158,25 +161,22 @@ export function MonitorsPanel({ ctx }: { ctx: IncidentContext }) {
           ))}
         </ul>
       )}
-      {canUpdate && !automatic && available.length > 0 && (
+      {canUpdate && !automatic && (
         <div className="flex items-end gap-2">
-          <Field label="Link a monitor" className="min-w-0 flex-1">
-            {(c) => (
-              <Select {...c} value={choice} onChange={(e) => setChoice(e.target.value)}>
-                <option value="">Choose a monitor</option>
-                {available.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <MonitorPicker
+            label="Link a monitor"
+            projectId={i.projectId ?? undefined}
+            exclude={new Set(linked)}
+            picked={choice}
+            onPick={setChoice}
+            projectOf={i.projectId ? undefined : (id) => projectName(id) ?? ""}
+            className="min-w-0 flex-1"
+          />
           <Button
             variant="secondary"
             disabled={!choice}
             busy={link.isPending}
-            onClick={() => link.mutate(choice)}
+            onClick={() => choice && link.mutate(choice.id)}
           >
             Link
           </Button>
@@ -748,9 +748,12 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
   });
   const candidates = useQuery({
     queryKey: [...incidentKeys.incidentFindings(i.id), "picker"],
-    queryFn: () => listSecurityFindings(i.projectId ?? undefined, undefined),
+    queryFn: () =>
+      firstMatches(
+        (cursor) => listSecurityFindings(i.projectId ?? undefined, undefined, cursor),
+        (f) => f.incidentId === null && canManageFinding(can, f),
+      ),
     enabled: canLink,
-    select: (d) => d.items.filter((f) => f.incidentId === null && canManageFinding(can, f)),
   });
   const save = useMutation({
     mutationFn: ({ f, link }: { f: SecurityFinding; link: boolean }) =>
@@ -772,7 +775,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
   if (findings.isError || (findings.data && items.length === 0 && !can.anywhere("security.read"))) {
     return null;
   }
-  const toLink = candidates.data?.find((f) => f.id === choice);
+  const toLink = candidates.data?.items.find((f) => f.id === choice);
   return (
     <Panel id="findings-heading" title="Linked findings">
       {findings.isPending ? (
@@ -805,7 +808,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
           ))}
         </ul>
       )}
-      {canLink && (candidates.data?.length ?? 0) > 0 && (
+      {canLink && (candidates.data?.items.length ?? 0) > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <Select
             aria-label="Link a finding"
@@ -814,7 +817,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
             className="min-w-0 flex-1"
           >
             <option value="">Link a finding…</option>
-            {candidates.data?.map((f) => (
+            {candidates.data?.items.map((f) => (
               <option key={f.id} value={f.id}>
                 FND-{f.number} {f.title}
               </option>
@@ -829,6 +832,9 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
             Link
           </Button>
         </div>
+      )}
+      {canLink && candidates.data?.more && (
+        <p className="text-caption text-muted-foreground">{INCOMPLETE_LIST}</p>
       )}
       {can.anywhere("security.read") && (
         <Link to="/security-findings" className="self-start underline">

@@ -39,6 +39,43 @@ func (q *Queries) CountProjectContents(ctx context.Context, arg CountProjectCont
 	return i, err
 }
 
+const countProjectMembers = `-- name: CountProjectMembers :many
+SELECT p.id, count(*)::bigint AS members
+FROM projects AS p
+JOIN memberships AS m ON m.tenant_id = p.tenant_id
+LEFT JOIN project_members AS pm
+       ON pm.tenant_id = p.tenant_id AND pm.project_id = p.id AND pm.user_id = m.user_id
+WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
+  AND (m.role IS NOT NULL OR pm.user_id IS NOT NULL)
+GROUP BY p.id
+`
+
+type CountProjectMembersRow struct {
+	ID      uuid.UUID
+	Members int64
+}
+
+// The number of people ListProjectMembers returns, for every live project that has any.
+func (q *Queries) CountProjectMembers(ctx context.Context, tenantID uuid.UUID) ([]CountProjectMembersRow, error) {
+	rows, err := q.db.Query(ctx, countProjectMembers, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountProjectMembersRow
+	for rows.Next() {
+		var i CountProjectMembersRow
+		if err := rows.Scan(&i.ID, &i.Members); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteProjectMember = `-- name: DeleteProjectMember :execrows
 DELETE FROM project_members
 WHERE tenant_id = $1 AND project_id = $2 AND user_id = $3
@@ -351,7 +388,7 @@ type LockProjectRow struct {
 	IsDefault bool
 }
 
-// Serialises changes of one project (rename, delete, members) and deletes against new monitors
+// Serialises changes of one project (rename, delete) and deletes against new monitors
 // and channels, which take FOR KEY SHARE (LockProjectForUse).
 func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (LockProjectRow, error) {
 	row := q.db.QueryRow(ctx, lockProject, arg.TenantID, arg.ID)
@@ -377,7 +414,8 @@ type LockProjectForUseParams struct {
 	ID       uuid.UUID
 }
 
-// A monitor or channel is created in or moved to the project: the project must stay live until
+// A monitor or channel is created in or moved to the project, or its members
+// change: the project must stay live until
 // this transaction commits.
 func (q *Queries) LockProjectForUse(ctx context.Context, arg LockProjectForUseParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockProjectForUse, arg.TenantID, arg.ID)

@@ -242,6 +242,30 @@ func TestIntegrationIncidentLifecycle(t *testing.T) {
 	}
 }
 
+// Two servers behind one address show different certificates in turn: one warning a day, not one a check.
+func TestIntegrationTLSWarningOnceADay(t *testing.T) {
+	f := newFixture(t)
+	f.addSlack(tenantA)
+	m := f.createMonitor(1, true)
+	first, second := f.clock.Add(9*24*time.Hour), f.clock.Add(10*24*time.Hour)
+	alternate := func(want int) {
+		t.Helper()
+		for range 3 {
+			f.apply(m, machine.Result{OK: true, TLSNotAfter: &first})
+			f.apply(m, machine.Result{OK: true, TLSNotAfter: &second})
+		}
+		if d := f.deliveries(m); len(d) != want {
+			t.Fatalf("%d warnings, want %d: %+v", len(d), want, d)
+		}
+	}
+	alternate(1)
+	// The row has the time of the database, the results have the clock of the fixture.
+	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET created_at = '`+f.clock.Add(-23*time.Hour).Format(time.RFC3339)+`'`)
+	alternate(1)
+	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET created_at = '`+f.clock.Add(-25*time.Hour).Format(time.RFC3339)+`'`)
+	alternate(2)
+}
+
 // A late result marks the incident it opens or resolves, also for a monitor without a channel
 // (the outbox carries the marker only when a channel exists); a live result does not.
 func TestIntegrationLateMarkerOnIncident(t *testing.T) {
@@ -420,7 +444,7 @@ func TestIntegrationMergedIncidentStaysQuiet(t *testing.T) {
 	f.apply(kept, failed("timeout"))
 	mergedID, keptID := *f.state(merged).current, *f.state(kept).current
 	pgtest.MustExec(t, f.admin, `UPDATE incidents SET merged_into_id = '`+keptID.String()+`' WHERE id = '`+mergedID.String()+`'`)
-	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET created_at = now() - interval '1 hour'`)
+	pgtest.MustExec(t, f.admin, `UPDATE notification_deliveries SET status = 'sent', sent_at = now(), created_at = now() - interval '1 hour'`)
 
 	var n int
 	if err := f.admin.QueryRow(f.ctx, `SELECT enqueue_incident_reminders(100)`).Scan(&n); err != nil || n != 1 {

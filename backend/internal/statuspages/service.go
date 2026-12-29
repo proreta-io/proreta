@@ -245,6 +245,10 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Page, er
 	id := uuidv7.New()
 	var out Page
 	err = db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
+		// The quota check takes this lock too: take it before the project's, like every other path.
+		if err := plans.Lock(ctx, tx, a.TenantID); err != nil {
+			return err
+		}
 		if in.ProjectID != nil {
 			_, err := projects.ForUse(ctx, tx, a.TenantID, in.ProjectID)
 			if errors.Is(err, projects.ErrNotFound) || (err == nil && !a.Access.Sees(*in.ProjectID)) {

@@ -742,3 +742,32 @@ func TestPrivateClientReachesPrivateTargets(t *testing.T) {
 		_ = resp.Body.Close()
 	}
 }
+
+// Custom headers and a body never leave https, also on the same host.
+func TestPrivateClientKeepsSecretsOnHTTPS(t *testing.T) {
+	check := NewPrivateClient(Options{MaxRedirects: 3}).CheckRedirect
+	request := func(ctx context.Context, url string) *http.Request {
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, url, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	marked := WithSameHostRedirects(context.Background())
+	for _, tc := range []struct {
+		name     string
+		ctx      context.Context
+		from, to string
+		want     error
+	}{
+		{"https to http with secrets", marked, "https://app.internal/a", "http://app.internal/a", ErrRedirectNotHTTPS},
+		{"https to https with secrets", marked, "https://app.internal/a", "https://app.internal/b", nil},
+		{"http to https with secrets", marked, "http://app.internal/a", "https://app.internal/a", nil},
+		{"http to http with secrets", marked, "http://app.internal/a", "http://app.internal/b", nil},
+		{"https to http without secrets", context.Background(), "https://app.internal/a", "http://app.internal/a", nil},
+	} {
+		if err := check(request(tc.ctx, tc.to), []*http.Request{request(tc.ctx, tc.from)}); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}

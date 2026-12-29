@@ -978,7 +978,7 @@ func TestIntegrationFollowupsAndCaps(t *testing.T) {
 
 	// Timeline cap: fill up to the limit, then a further update is refused but a redaction still works.
 	ev := f.create(f.member, incidents.CreateInput{})
-	have := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1`, ev.ID)
+	have := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind <> 'created'`, ev.ID)
 	f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind, body)
 		SELECT gen_random_uuid(), $1, $2, 'note_added', 'n' FROM generate_series(1, $3)`, tenantA, ev.ID, incidents.MaxEvents-have-1)
 	last, err := f.m.PostUpdate(f.ctx, f.actor(f.member), ev.ID, "the last one", incidents.AudienceInternal)

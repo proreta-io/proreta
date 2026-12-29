@@ -27,7 +27,7 @@ The bot must not have a webhook. Do not use a bot that another program already u
 The `api` process and the `jobs` process need outgoing access to `https://api.telegram.org`, port 443. Nothing connects to Proreta: the bot asks Telegram for new messages, so the installation needs no public address. The client is the guarded client of the other channels: it uses no proxy from the environment and follows no redirects.
 
 ### Replace or remove the bot
-- **A new token of the same bot** (after `/revoke`): enter it within an hour. All links stay. Messages wait while Telegram refuses the token, and fail after one hour.
+- **A new token of the same bot** (after `/revoke`): enter it within 24 hours. All links stay. Messages wait while Telegram refuses the token, and fail after 24 hours (a reminder after one hour).
 - **Another bot**: every linked group becomes `failed`, and every linked account becomes inactive. People link them again. If you set the earlier bot again, its links work again.
 - **Remove**: Proreta erases the token. The links behave as with another bot.
 

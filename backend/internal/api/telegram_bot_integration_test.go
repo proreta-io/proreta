@@ -970,13 +970,13 @@ func TestIntegrationTelegramBotOutages(t *testing.T) {
 	if got := w.one(`SELECT status || ' ' || last_error || ' ' || attempts FROM notification_deliveries WHERE channel_id = $1`, ch); got != "pending bad_token 0" || status() != "active" {
 		t.Fatalf("after a revoked token: %s, channel %s", got, status())
 	}
-	// After an hour it ends, and the metric of the operator's alert counts it as failed.
+	// After a day it ends, and the metric of the operator's alert counts it as failed.
 	old := w.incident(w.alpha, "")
-	pgtest.MustExec(t, w.admin, `UPDATE notification_deliveries SET created_at = now() - interval '61 minutes' WHERE incident_id = '`+old+`'`)
+	pgtest.MustExec(t, w.admin, `UPDATE notification_deliveries SET created_at = now() - interval '25 hours' WHERE incident_id = '`+old+`'`)
 	w.tg.failNext("sendMessage", `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
 	w.bots.RunOnce(context.Background())
 	if got := w.one(`SELECT status FROM notification_deliveries WHERE incident_id = $1`, old); got != "failed" || status() != "active" || !strings.Contains(w.logs.String(), `"status":"failed","error_kind":"bad_token"`) {
-		t.Fatalf("after an hour: %s, channel %s", got, status())
+		t.Fatalf("after a day: %s, channel %s", got, status())
 	}
 	w.setBot(botToken2)
 	pgtest.MustExec(t, w.admin, `UPDATE notification_deliveries SET next_attempt_at = now()`)
