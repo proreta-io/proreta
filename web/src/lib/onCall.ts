@@ -244,6 +244,13 @@ export function toOnCallUpdate(
   return body;
 }
 
+/** Whether the shifts in force or the planned ones differ. `gaps` moves with the clock, so it does not count. */
+export function shiftsChanged(a: OnCallSchedule, b: OnCallSchedule): boolean {
+  const settings = (s: OnCallSchedule) =>
+    JSON.stringify([s.current, s.planned].map((r) => r && [r.startsAt, r.timeZone, r.shifts]));
+  return settings(a) !== settings(b);
+}
+
 /** The settings in force, sent again from now: this replaces a planned change and changes nobody. */
 export const cancelPlannedBody = (current: OnCallRotation, now: number): OnCallScheduleUpdate => ({
   rotation: {

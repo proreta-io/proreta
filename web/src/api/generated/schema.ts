@@ -1393,8 +1393,8 @@ export interface paths {
      *     that start at `startsAt`, exactly then, also in the middle of a shift. Without `startsAt` they
      *     start when the running shift ends (at once when no shift runs), so the person on call does not
      *     change before that. A schedule has one planned change (`planned`); a new one replaces it. To
-     *     cancel a planned change, send the current settings again. Every person in `rotation` must be an
-     *     active member of the organization.
+     *     cancel a planned change, send the current settings again with `startsAt` set to now. Every
+     *     person in `rotation` must be an active member of the organization.
      *
      *     `main` and `automaticPage` apply at once, to the next monitor that goes down. To turn the
      *     automatic page on, the plan must include incident management (403

@@ -33,6 +33,7 @@ import {
   fromZoneInput,
   knownZone,
   nextShift,
+  shiftsChanged,
   SHIFT_PEOPLE_MAX,
   SHIFTS_MAX,
   timeZones,
@@ -50,6 +51,9 @@ import { ContactsWarning, TelegramBadge } from "./contacts";
 import MorePeople from "./MorePeople";
 import { useOnCallPeople } from "./people";
 import { useFocusFirstError } from "./useFocusFirstError";
+
+const CHANGED =
+  "The shifts changed since you opened this form. Reload the page to see them, then make your change again.";
 
 /** Creates a schedule, or renames one and plans a change of its shifts. */
 export default function OnCallForm({ mode }: { mode: "create" | "edit" }) {
@@ -104,6 +108,7 @@ function ScheduleForm({
   const queryClient = useQueryClient();
   const toast = useToast();
   const [initial] = useState(given);
+  const [opened] = useState(schedule);
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<OnCallErrors>({});
   const { form, quiet } = useFocusFirstError(errors);
@@ -113,10 +118,16 @@ function ScheduleForm({
   const zones = useMemo(() => timeZones(initial.timeZone), [initial.timeZone]);
 
   const save = useMutation({
-    mutationFn: () =>
-      schedule
-        ? updateOnCallSchedule(schedule.id, toOnCallUpdate(initial, values))
-        : createOnCallSchedule({ name: values.name.trim(), rotation: toRotation(values) }),
+    mutationFn: async () => {
+      if (!opened)
+        return createOnCallSchedule({ name: values.name.trim(), rotation: toRotation(values) });
+      const body = toOnCallUpdate(initial, values);
+      // The shifts are sent whole, so an old form would undo what a colleague saved.
+      // shortcut: two saves in the same moment still pass, add a version to the API if that happens
+      if (body.rotation && shiftsChanged(opened, await getOnCallSchedule(opened.id)))
+        throw new Error(CHANGED);
+      return updateOnCallSchedule(opened.id, body);
+    },
     onSuccess: (saved) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.onCall });
       toast(
@@ -130,7 +141,8 @@ function ScheduleForm({
     },
     onError: (err) => {
       const fields = err instanceof ApiError ? err.fieldErrorMap() : {};
-      setErrors(Object.keys(fields).length > 0 ? fields : { form: errorMessage(err) });
+      const text = err instanceof Error && err.message === CHANGED ? CHANGED : errorMessage(err);
+      setErrors(Object.keys(fields).length > 0 ? fields : { form: text });
     },
   });
 

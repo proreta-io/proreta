@@ -432,7 +432,8 @@ function AddOverride({
 }) {
   const refresh = useRefreshOnCall();
   const toast = useToast();
-  const zone = s.current.timeZone;
+  // The typed times keep their zone when a planned change brings another one.
+  const [zone] = useState(s.current.timeZone);
   const [userId, setUserId] = useState("");
   const [from, setFrom] = useState(() => toZoneInput(Date.now(), zone));
   const [to, setTo] = useState("");

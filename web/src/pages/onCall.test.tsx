@@ -20,8 +20,8 @@ const api: Project = { ...web, id: "a", name: "Api", slug: "api" };
 const anna = { userId: "ua", displayName: "Anna", available: true };
 const olena = { userId: "uo", displayName: "Olena", available: false };
 
-/** Next January, so that the year is always in the text. */
-const YEAR = new Date().getUTCFullYear() + 1;
+/** A January of a later year, also on 31 December in Kyiv, so that the year is always in the text. */
+const YEAR = new Date().getUTCFullYear() + 2;
 
 const schedule: OnCallSchedule = {
   id: "s1",
@@ -427,6 +427,22 @@ describe("schedule form", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     expect(await screen.findByText("Schedule saved")).toBeInTheDocument();
     expect(await lastBody(mock, "PATCH", S1)).toEqual({ name: "Ops" });
+  });
+
+  it("does not undo a change of the shifts that a colleague saved", async () => {
+    let stored: OnCallSchedule = schedule;
+    const mock = mockApi({
+      ...as("owner"),
+      ...withSchedule(),
+      [`GET ${S1}`]: () => json(stored),
+      [`PATCH ${S1}`]: () => json(schedule),
+    });
+    renderApp("/on-call/s1/edit");
+    await userEvent.type(await screen.findByLabelText("Shift name"), " 2");
+    stored = { ...schedule, planned };
+    await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    expect(await screen.findByText(/The shifts changed since you opened/)).toBeInTheDocument();
+    expect(requests(mock, "PATCH", S1)).toHaveLength(0);
   });
 
   it("puts the errors of the server next to the person and keeps an overlap in view", async () => {
