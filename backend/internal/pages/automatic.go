@@ -24,7 +24,7 @@ const automaticReason = "A monitor is down"
 // Conditions on a planned incident i of the monitor m. needed: it still needs somebody. ready: and
 // nobody is being paged about it with /page.
 const (
-	needed = `i.resolved_at IS NULL AND i.acknowledged_at IS NULL AND i.merged_into_id IS NULL AND m.notifications_enabled`
+	needed = `i.resolved_at IS NULL AND i.acknowledged_at IS NULL AND i.merged_into_id IS NULL AND m.notifications_enabled AND m.page_on_call`
 	ready  = needed + ` AND NOT EXISTS (SELECT 1 FROM pages r WHERE r.tenant_id = i.tenant_id AND r.incident_id = i.id AND r.origin = 'manual' AND r.state IN ('waiting', 'active'))`
 )
 

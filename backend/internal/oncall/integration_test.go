@@ -56,7 +56,7 @@ func TestIntegrationChangeOfTheSettings(t *testing.T) {
 	}
 	update := func(id uuid.UUID, in oncall.RotationInput) oncall.Schedule {
 		t.Helper()
-		sc, err := svc.Update(ctx, a, id, nil, &in)
+		sc, err := svc.Update(ctx, a, id, oncall.Changes{Rotation: &in})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestIntegrationChangeOfTheSettings(t *testing.T) {
 	past := clk.Now().Add(-time.Hour)
 	in := settings(&past, anna)
 	var verr *validation.Error
-	if _, err := svc.Update(ctx, a, sc.ID, nil, &in); !errors.As(err, &verr) || verr.Fields[0].Field != "rotation.startsAt" {
+	if _, err := svc.Update(ctx, a, sc.ID, oncall.Changes{Rotation: &in}); !errors.As(err, &verr) || verr.Fields[0].Field != "rotation.startsAt" {
 		t.Fatalf("a change in the past: %v", err)
 	}
 	// Schedules that disappear while the list is read are left out; the list does not fail.
@@ -149,5 +149,48 @@ func TestIntegrationChangeOfTheSettings(t *testing.T) {
 	var rows int
 	if err := env.AdminConn(t).QueryRow(ctx, `SELECT count(*) FROM on_call_rotations`).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("rotations kept: %d (%v), want 1", rows, err)
+	}
+}
+
+// TestIntegrationMainScheduleConcurrently: a new main schedule and other changes of the same schedules
+// wait for each other and do not deadlock.
+func TestIntegrationMainScheduleConcurrently(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("oncallmain"))
+	ctx := context.Background()
+	tenant, anna := uuid.New(), uuid.New()
+	pgtest.MustExec(t, env.AdminConn(t),
+		`INSERT INTO tenants (id, slug, name) VALUES ('`+tenant.String()+`', 'a', 'A')`,
+		`INSERT INTO users (id, email) VALUES ('`+anna.String()+`', 'anna@example.com')`,
+		`INSERT INTO memberships (tenant_id, user_id, role) VALUES ('`+tenant.String()+`', '`+anna.String()+`', 'owner')`)
+	svc := oncall.NewService(env.Pool(t, env.APIURL, 4), clock.NewFake(time.Date(2026, 1, 6, 2, 0, 0, 0, time.UTC)))
+	a := oncall.Actor{TenantID: tenant, Access: authz.Actor{UserID: anna, Role: authz.Owner}}
+	var ids []uuid.UUID
+	for _, name := range []string{"X", "Y"} {
+		sc, err := svc.Create(ctx, a, name, oncall.RotationInput{TimeZone: "UTC", Shifts: []oncall.Shift{
+			{Name: "Day", Start: 0, End: 0, Days: []int{1, 2, 3, 4, 5, 6, 7}, People: []uuid.UUID{anna}, TurnDays: 7, FirstDay: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, sc.ID)
+	}
+	for i := range 20 {
+		main := i%2 == 0
+		changes := []struct {
+			id uuid.UUID
+			c  oncall.Changes
+		}{
+			{ids[0], oncall.Changes{Main: &main}},
+			{ids[0], oncall.Changes{AutoPage: &oncall.AutoPage{DelayMinutes: i + 10}}},
+			{ids[1], oncall.Changes{Main: &main}},
+		}
+		errs := make(chan error, len(changes))
+		for _, ch := range changes {
+			go func() { _, err := svc.Update(ctx, a, ch.id, ch.c); errs <- err }()
+		}
+		for range changes {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: %v", i, err)
+			}
+		}
 	}
 }

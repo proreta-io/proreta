@@ -4,6 +4,7 @@ import { errorMessage, errorMeta } from "../../api/client";
 import { listOnCallSchedules, POLL_MS, queryKeys } from "../../api/endpoints";
 import { OnCallNowText, StaleNote } from "../../components/OnCallNow";
 import {
+  Badge,
   buttonClass,
   EmptyNote,
   ErrorState,
@@ -39,7 +40,7 @@ export default function OnCallSchedules() {
           <Link to="/projects" className="underline underline-offset-3">
             Projects
           </Link>
-          . Proreta shows who is on call but does not send them messages yet.
+          . A schedule can page the person on call when a monitor goes down.
         </p>
       </div>
       {manage && (
@@ -82,7 +83,8 @@ export default function OnCallSchedules() {
                     className="font-medium break-words underline underline-offset-3"
                   >
                     {s.name}
-                  </Link>
+                  </Link>{" "}
+                  {s.main && <Badge>Main</Badge>}
                 </Td>
                 <Td>
                   <OnCallNowText value={s.now} zone={s.current.timeZone} now={now} />

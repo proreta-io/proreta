@@ -38,6 +38,7 @@ function item(over: Partial<MonitorListItem>): MonitorListItem {
     notificationsEnabled: true,
     incidentsOnStatusPage: true,
     incidentsEnabled: true,
+    pageOnCall: true,
     paused: false,
     status: "up",
     statusSince: "2026-10-20T10:00:00Z",

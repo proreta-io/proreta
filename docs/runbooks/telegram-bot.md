@@ -1,6 +1,6 @@
 # Runbook: Telegram bot
 
-An installation can have one Telegram bot. With it, people acknowledge incidents, see open incidents, see who is on call and page that person in Telegram. The bot is off until the platform admin sets it. Without it Proreta makes no request to Telegram for this feature.
+An installation can have one Telegram bot. With it, people acknowledge incidents, see open incidents, see who is on call and page that person in Telegram. Proreta can also [page that person by itself](../on-call.md#when-a-monitor-goes-down) when a monitor goes down. The bot is off until the platform admin sets it. Without it Proreta makes no request to Telegram for this feature.
 
 A person works with the bot in two places:
 

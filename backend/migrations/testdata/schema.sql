@@ -37,9 +37,9 @@ monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/pror
 notification_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_deliveries kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
 on_call_overrides kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-on_call_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+on_call_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 on_call_rotations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
-on_call_schedules kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+on_call_schedules kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 org_auth_domains kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 page_incidents kind=r owner=proreta_owner rls=true force=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ard/proreta_owner
 page_open_incidents kind=v owner=proreta_owner rls=false force=false options=security_invoker=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
@@ -347,6 +347,7 @@ monitors.13 deleted_at timestamp with time zone
 monitors.14 project_id uuid not null
 monitors.15 incidents_on_status_page boolean not null default true
 monitors.16 incidents_enabled boolean not null default true
+monitors.17 page_on_call boolean not null default true
 notification_channels.1 id uuid not null
 notification_channels.2 tenant_id uuid not null
 notification_channels.3 type text not null
@@ -400,6 +401,9 @@ on_call_schedules.1 tenant_id uuid not null
 on_call_schedules.2 id uuid not null
 on_call_schedules.3 name text not null acl=proreta_api=w/proreta_owner
 on_call_schedules.4 created_at timestamp with time zone not null default now()
+on_call_schedules.5 main boolean not null default false acl=proreta_api=w/proreta_owner
+on_call_schedules.6 auto_page boolean not null default false acl=proreta_api=w/proreta_owner
+on_call_schedules.7 auto_page_delay_minutes integer not null default 5 acl=proreta_api=w/proreta_owner
 org_auth_domains.1 id uuid not null
 org_auth_domains.2 tenant_id uuid not null
 org_auth_domains.3 domain text not null
@@ -958,6 +962,7 @@ on_call_rotations on_call_rotations_pkey PRIMARY KEY (tenant_id, schedule_id, st
 on_call_rotations on_call_rotations_shifts_check CHECK ((jsonb_typeof(shifts) = 'array'::text))
 on_call_rotations on_call_rotations_tenant_id_schedule_id_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE CASCADE
 on_call_rotations on_call_rotations_time_zone_check CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 64)))
+on_call_schedules on_call_schedules_auto_page_delay_minutes_check CHECK (((auto_page_delay_minutes >= 0) AND (auto_page_delay_minutes <= 1440)))
 on_call_schedules on_call_schedules_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 80)))
 on_call_schedules on_call_schedules_pkey PRIMARY KEY (tenant_id, id)
 on_call_schedules on_call_schedules_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
@@ -1280,6 +1285,7 @@ CREATE INDEX on_call_overrides_schedule_idx ON public.on_call_overrides USING bt
 CREATE UNIQUE INDEX on_call_projects_pkey ON public.on_call_projects USING btree (tenant_id, project_id)
 CREATE INDEX on_call_projects_schedule_idx ON public.on_call_projects USING btree (tenant_id, schedule_id)
 CREATE UNIQUE INDEX on_call_rotations_pkey ON public.on_call_rotations USING btree (tenant_id, schedule_id, starts_at)
+CREATE UNIQUE INDEX on_call_schedules_main_idx ON public.on_call_schedules USING btree (tenant_id) WHERE main
 CREATE UNIQUE INDEX on_call_schedules_name_idx ON public.on_call_schedules USING btree (tenant_id, lower(name))
 CREATE UNIQUE INDEX on_call_schedules_pkey ON public.on_call_schedules USING btree (tenant_id, id)
 CREATE UNIQUE INDEX org_auth_domains_domain_key ON public.org_auth_domains USING btree (domain)

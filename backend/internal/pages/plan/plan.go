@@ -5,11 +5,14 @@ package plan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/proreta-io/proreta/backend/internal/entitlements"
 )
 
 // Incident is an incident of a monitor that just opened, or opened again.
@@ -25,8 +28,29 @@ type Page struct {
 // check result, so an error repeats the check.
 type Rule func(ctx context.Context, tx pgx.Tx, in Incident) (*Page, error)
 
-// Decide is the only place that knows which incidents page. No setting exists yet, so none does.
-func Decide(context.Context, pgx.Tx, Incident) (*Page, error) { return nil, nil }
+// Decide is the only place that knows which incidents page. The main schedule of the organization
+// decides for all monitors, also when its page is off. Without a main one, the schedule of the project
+// decides.
+func Decide(ctx context.Context, tx pgx.Tx, in Incident) (*Page, error) {
+	var id uuid.UUID
+	var minutes int
+	err := tx.QueryRow(ctx, `SELECT s.id, s.auto_page_delay_minutes
+		FROM monitors m
+		JOIN tenants t ON t.id = m.tenant_id
+		JOIN plans p ON p.key = t.plan_key AND $3 = ANY (p.features)
+		LEFT JOIN on_call_schedules main ON main.tenant_id = m.tenant_id AND main.main
+		LEFT JOIN on_call_projects c ON c.tenant_id = m.tenant_id AND c.project_id = m.project_id
+		JOIN on_call_schedules s ON s.tenant_id = m.tenant_id AND s.id = coalesce(main.id, c.schedule_id)
+		WHERE m.tenant_id = $1 AND m.id = $2 AND m.page_on_call AND s.auto_page`,
+		in.TenantID, in.MonitorID, string(entitlements.IncidentManagement)).Scan(&id, &minutes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Page{ScheduleID: id, Delay: time.Duration(minutes) * time.Minute}, nil
+}
 
 // Reopened forgets what an earlier outage left for an incident that opens again: a button from then must
 // not acknowledge the new outage.

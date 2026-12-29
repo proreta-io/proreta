@@ -20,12 +20,12 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
 
-// autoWorld feeds check results as the worker does, with a rule in place of the missing setting.
+// autoWorld feeds check results as the worker does, and can put a rule in place of the setting.
 type autoWorld struct {
 	*botWorld
 	pool *db.Pool
 	inc  *incidents.Service
-	// rule answers for the next incidents; nil is the answer of the release.
+	// rule answers for the next incidents; nil reads the setting.
 	rule plan.Rule
 	at   time.Time
 }
@@ -118,7 +118,7 @@ func TestIntegrationAutomaticPage(t *testing.T) {
 	schedule := w.schedule("Night", []string{w.alpha}, onCall)
 	a, b, c := w.monitor("Shop <a>"), w.monitor("Shop b"), w.monitor("Shop c")
 
-	// Without a setting nobody is paged, also with a schedule.
+	// The page of a new schedule is off.
 	w.down(a)
 	w.want("no setting", planCount, "0")
 	w.up(a)
@@ -163,7 +163,7 @@ func TestIntegrationAutomaticPage(t *testing.T) {
 	w.down(a)
 	w.pass("3 minutes")
 	w.down(b)
-	w.pass("2 minutes")
+	w.pass("3 minutes")
 	sent := w.work()
 	text := textOf(sent["52"])
 	if len(sent) != 1 || !strings.Contains(text, "2 monitors are down") || !strings.Contains(text, "Shop &lt;a&gt;") || !strings.Contains(text, "Shop b") {
@@ -494,4 +494,70 @@ func TestIntegrationAutomaticPageLateIncidents(t *testing.T) {
 		}
 		w.pass("2 minutes")
 	}
+}
+
+// Which schedule an incident pages: the main one for every project, or the one of the project.
+func TestIntegrationAutomaticPageSetting(t *testing.T) {
+	w := newAutoWorld(t, "autopagesetting")
+	pgtest.MustExec(t, w.admin, `INSERT INTO incident_settings (tenant_id, reopen_window_minutes) SELECT id, 0 FROM tenants ON CONFLICT (tenant_id) DO UPDATE SET reopen_window_minutes = 0`)
+	ops, team := w.schedule("Operations", nil, w.userIDs["maintainer"]), w.schedule("Team", []string{w.alpha}, w.userIDs["member"])
+	patch := func(want int, schedule, body, who string) response {
+		t.Helper()
+		return w.call(want, "PATCH", onCallPath+"/"+schedule, body, who)
+	}
+	monitor := func(project string) string {
+		return w.call(201, "POST", "/api/v1/monitors",
+			`{"type":"http","projectId":"`+project+`","name":"M","http":{"url":"https://shop.example.com/","failureThreshold":1}}`, "owner").body["id"].(string)
+	}
+	a, b := monitor(w.alpha), monitor(w.beta)
+	// planned is the schedule and the delay in minutes that a failure of the monitor plans, "" for none.
+	planned := func(m string) string {
+		t.Helper()
+		w.down(m)
+		got := w.one(`SELECT coalesce((SELECT schedule_id || ' ' || round(extract(epoch FROM due_at - now()) / 60) FROM page_plans), '')`)
+		w.up(m)
+		pgtest.MustExec(t, w.admin, `DELETE FROM page_plans`)
+		return got
+	}
+	want := func(what, wantA, wantB string) {
+		t.Helper()
+		if gotA, gotB := planned(a), planned(b); gotA != wantA || gotB != wantB {
+			t.Fatalf("%s: alpha %q, beta %q, want %q and %q", what, gotA, gotB, wantA, wantB)
+		}
+	}
+	const on = `{"automaticPage":{"enabled":true,"delayMinutes":7}}`
+
+	want("off by default", "", "")
+	patch(403, team, on, "member")
+	if r := patch(200, team, on, "maintainer"); r.body["main"] != false || !strings.Contains(r.raw, `"automaticPage":{"delayMinutes":7,"enabled":true}`) {
+		t.Fatalf("setting: %s", r.raw)
+	}
+	want("no main schedule", team+" 7", "")
+
+	// The main schedule decides for all projects, also when its page is off.
+	patch(200, ops, `{"main":true}`, "maintainer")
+	want("main with the page off", "", "")
+	patch(200, ops, `{"automaticPage":{"enabled":true,"delayMinutes":0}}`, "maintainer")
+	want("main", ops+" 0", ops+" 0")
+
+	// A monitor that does not page, and a plan without the feature.
+	w.call(200, "PATCH", "/api/v1/monitors/"+a, `{"pageOnCall":false}`, "owner")
+	want("monitor off", "", ops+" 0")
+	w.call(200, "PATCH", "/api/v1/monitors/"+a, `{"pageOnCall":true}`, "owner")
+	pgtest.MustExec(t, w.admin, `UPDATE plans SET features = '{}'`)
+	want("no feature", "", "")
+	patch(403, team, on, "maintainer")
+	patch(200, team, `{"automaticPage":{"enabled":false,"delayMinutes":7}}`, "maintainer")
+	pgtest.MustExec(t, w.admin, `UPDATE plans SET features = '{incident_management}'`)
+
+	// Another main schedule takes the place, and the main one cannot be deleted.
+	patch(200, team, `{"main":true,"automaticPage":{"enabled":true,"delayMinutes":9}}`, "maintainer")
+	w.want("one main", `SELECT string_agg(id::text, ',') FROM on_call_schedules WHERE main`, team)
+	w.want("audit", `SELECT count(*)::text FROM audit_log WHERE action = 'on_call.schedule_updated' AND metadata ->> 'previousMainScheduleId' = '`+ops+`'`, "1")
+	want("another main", team+" 9", team+" 9")
+	pgtest.MustExec(t, w.admin, `DELETE FROM on_call_projects`)
+	w.call(409, "DELETE", onCallPath+"/"+team, "", "maintainer")
+	patch(200, team, `{"main":false}`, "maintainer")
+	want("no main again", "", "")
+	w.call(204, "DELETE", onCallPath+"/"+team, "", "maintainer")
 }

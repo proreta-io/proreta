@@ -26,6 +26,8 @@ const YEAR = new Date().getUTCFullYear() + 1;
 const schedule: OnCallSchedule = {
   id: "s1",
   name: "Operations",
+  main: false,
+  automaticPage: { enabled: false, delayMinutes: 5 },
   current: {
     timeZone: "Europe/Kyiv",
     startsAt: "2026-01-05T00:00:00Z",
@@ -616,5 +618,78 @@ describe("who can be reached", () => {
     });
     await userEvent.selectOptions(select, "ub");
     expect(screen.getByText(/^Olena, Bohdan\. The bot cannot write/)).toBeInTheDocument();
+  });
+});
+
+describe("when a monitor goes down", () => {
+  const second: OnCallSchedule = { ...schedule, id: "s2", name: "Team", projectIds: [] };
+  const open = async (role: MembershipRole, s: OnCallSchedule, others: OnCallSchedule[] = []) => {
+    const mock = mockApi({
+      ...as(role),
+      "GET /api/v1/on-call/schedules": () => json({ items: [s, ...others] }),
+      "GET /api/v1/on-call/schedules/s1": () => json(s),
+      "PATCH /api/v1/on-call/schedules/s1": () => json(s),
+    });
+    renderApp("/on-call/s1");
+    const block = within(await screen.findByRole("region", { name: "When a monitor goes down" }));
+    return { mock, block };
+  };
+
+  it("turns the page on and makes the schedule the main one", async () => {
+    const { mock, block } = await open("maintainer", schedule);
+    expect(await block.findByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(block.getByRole("checkbox", { name: /Main schedule/ }));
+    await userEvent.click(block.getByRole("checkbox", { name: /Page the person on call/ }));
+    const wait = block.getByRole("textbox", { name: /Wait first/ });
+    await userEvent.clear(wait);
+    await userEvent.type(wait, "1441");
+    expect(block.getByText("Enter a number from 0 to 1440.")).toBeInTheDocument();
+    await userEvent.click(block.getByRole("button", { name: "Save" }));
+    expect(requests(mock, "PATCH", S1)).toHaveLength(0);
+    await userEvent.clear(wait);
+    await userEvent.type(wait, "0");
+    await userEvent.click(block.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(requests(mock, "PATCH", S1)).toHaveLength(1));
+    expect(await lastBody(mock, "PATCH", S1)).toEqual({
+      main: true,
+      automaticPage: { enabled: true, delayMinutes: 0 },
+    });
+  });
+
+  it("says that another schedule is the main one, and hides the switch without effect", async () => {
+    const { block } = await open("owner", schedule, [{ ...second, main: true }]);
+    expect(await block.findByRole("link", { name: "Team" })).toHaveAttribute("href", "/on-call/s2");
+    expect(block.queryByRole("checkbox", { name: /Page the person/ })).not.toBeInTheDocument();
+    await userEvent.click(block.getByRole("checkbox", { name: /Main schedule/ }));
+    expect(block.getByRole("checkbox", { name: /Page the person/ })).not.toBeChecked();
+  });
+
+  it("shows the setting without a form to a person who cannot change it", async () => {
+    const { block } = await open("viewer", {
+      ...schedule,
+      main: true,
+      automaticPage: { enabled: true, delayMinutes: 5 },
+    });
+    expect(
+      block.getByText("The person on call is paged after 5 min, for all projects."),
+    ).toBeInTheDocument();
+    expect(block.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("does not say who decides while the other schedules are unknown", async () => {
+    mockApi({
+      ...as("owner"),
+      "GET /api/v1/on-call/schedules": () => json({ title: "Failed" }, 500),
+      "GET /api/v1/on-call/schedules/s1": () => json(schedule),
+    });
+    renderApp("/on-call/s1");
+    const block = within(await screen.findByRole("region", { name: "When a monitor goes down" }));
+    expect(await block.findByText("Cannot load the schedules")).toBeInTheDocument();
+    expect(block.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("does not offer to delete the main schedule", async () => {
+    await open("owner", { ...schedule, main: true, projectIds: [] });
+    expect(screen.getByRole("button", { name: "Delete schedule" })).toBeDisabled();
   });
 });

@@ -1380,7 +1380,8 @@ export interface paths {
     post?: never;
     /**
      * Delete an on-call schedule
-     * @description Deletes the schedule and its overrides. A schedule that a project selects is not deleted: 409
+     * @description Deletes the schedule and its overrides. The main schedule and one that a project selects are not
+     *     deleted: 409
      *     `urn:proreta:problem:on-call-schedule-in-use`. Audited as `on_call.schedule_deleted`.
      */
     delete: operations["deleteOnCallSchedule"];
@@ -1393,7 +1394,11 @@ export interface paths {
      *     start when the running shift ends (at once when no shift runs), so the person on call does not
      *     change before that. A schedule has one planned change (`planned`); a new one replaces it. To
      *     cancel a planned change, send the current settings again. Every person in `rotation` must be an
-     *     active member of the organization. Audited as `on_call.schedule_updated`.
+     *     active member of the organization.
+     *
+     *     `main` and `automaticPage` apply at once, to the next monitor that goes down. To turn the
+     *     automatic page on, the plan must include incident management (403
+     *     `urn:proreta:problem:feature-unavailable`). Audited as `on_call.schedule_updated`.
      */
     patch: operations["updateOnCallSchedule"];
     trace?: never;
@@ -4922,6 +4927,12 @@ export interface components {
        */
       incidentsEnabled?: boolean;
       /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall?: boolean;
+      /**
        * Format: uuid
        * @description The monitor's project; the Default project when omitted
        */
@@ -4953,6 +4964,12 @@ export interface components {
        *     resolved when the monitor recovers.
        */
       incidentsEnabled?: boolean;
+      /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall?: boolean;
       /**
        * Format: uuid
        * @description Moves the monitor to this project
@@ -5040,6 +5057,12 @@ export interface components {
        *     resolved when the monitor recovers.
        */
       incidentsEnabled: boolean;
+      /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -5179,6 +5202,12 @@ export interface components {
        *     resolved when the monitor recovers.
        */
       incidentsEnabled: boolean;
+      /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -5724,6 +5753,12 @@ export interface components {
       /** Format: uuid */
       id: string;
       name: string;
+      /**
+       * @description Whether this is the main schedule: the automatic pages of all projects of the organization
+       *     go to it. An organization has at most one.
+       */
+      main: boolean;
+      automaticPage: components["schemas"]["OnCallAutomaticPage"];
       current: components["schemas"]["OnCallRotation"];
       /** @description The change of the settings that has not started yet */
       planned: components["schemas"]["OnCallRotation"] | null;
@@ -5734,6 +5769,20 @@ export interface components {
       /** @description Everybody the shifts and the overrides name */
       people: components["schemas"]["OnCallPerson"][];
       now: components["schemas"]["OnCallNow"];
+    };
+    /**
+     * @description Whether Proreta pages the person on call when a monitor goes down. The main schedule decides for
+     *     all projects. When the organization has no main schedule, each schedule decides for the projects
+     *     that select it. While another schedule is the main one, this setting has no effect.
+     */
+    OnCallAutomaticPage: {
+      /** @description Off for a new schedule */
+      enabled: boolean;
+      /**
+       * @description How long to wait. Nobody is paged when the monitor recovers or somebody acknowledges the
+       *     incident in this time. A page that starts for another monitor takes the waiting ones with it.
+       */
+      delayMinutes: number;
     };
     OnCallScheduleList: {
       items: components["schemas"]["OnCallSchedule"][];
@@ -5748,6 +5797,9 @@ export interface components {
     };
     OnCallScheduleUpdate: {
       name?: string;
+      /** @description True takes the place of the current main schedule */
+      main?: boolean;
+      automaticPage?: components["schemas"]["OnCallAutomaticPage"];
       rotation?: components["schemas"]["OnCallRotationChange"];
     };
     ProjectOnCall: {
@@ -7698,7 +7750,7 @@ export interface components {
      *     | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
      *     | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
      *     | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
-     *     | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule |
+     *     | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule, or it is the main one |
      *     | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
      *     | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
      *     | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |
