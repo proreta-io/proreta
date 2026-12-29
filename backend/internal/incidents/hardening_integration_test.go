@@ -98,7 +98,7 @@ func TestIntegrationTimelineCapsKeepLifecycle(t *testing.T) {
 	}
 	fill := func(kind string, upTo int) {
 		t.Helper()
-		have := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind NOT IN ('created', 'reopened')`, in.ID)
+		have := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind NOT IN ('created', 'reopened', 'paged', 'page_ended')`, in.ID)
 		f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind, body)
 			SELECT gen_random_uuid(), $1, $2, $3, 'n' FROM generate_series(1, $4)`, tenantA, in.ID, kind, upTo-have)
 	}
@@ -114,8 +114,10 @@ func TestIntegrationTimelineCapsKeepLifecycle(t *testing.T) {
 		t.Fatalf("commander on a full note timeline: %v", err)
 	}
 
-	// Entries of the monitor do not use up the limit of the people.
-	f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind) SELECT gen_random_uuid(), $1, $2, 'reopened' FROM generate_series(1, $3)`, tenantA, in.ID, incidents.MaxTimeline)
+	// Entries of the monitor and its automatic pages do not use up the limit of the people.
+	for _, kind := range []string{"reopened", "paged", "page_ended"} {
+		f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind) SELECT gen_random_uuid(), $1, $2, $3 FROM generate_series(1, $4)`, tenantA, in.ID, kind, incidents.MaxTimeline)
+	}
 	if _, err := f.m.SetCommander(f.ctx, f.actor(f.member), in.ID, nil); err != nil {
 		t.Fatalf("commander on a timeline full of monitor entries: %v", err)
 	}

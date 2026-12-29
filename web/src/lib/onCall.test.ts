@@ -70,6 +70,8 @@ it("offers UTC and a stored zone the browser does not list", () => {
 const schedule: OnCallSchedule = {
   id: "s1",
   name: "Operations",
+  main: false,
+  automaticPage: { enabled: false, delayMinutes: 5 },
   current: {
     timeZone: "Europe/Kyiv",
     startsAt: "2026-12-01T00:00:00Z",

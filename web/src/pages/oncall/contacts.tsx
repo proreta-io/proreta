@@ -14,7 +14,7 @@ export function useOnCallContacts() {
   const data = contacts.data;
   const hasTelegram: HasTelegram = (userId) =>
     data?.telegramBot ? data.telegramUserIds.includes(userId) : undefined;
-  return { hasTelegram, failed: contacts.isError && !data };
+  return { hasTelegram, noBot: data?.telegramBot === false, failed: contacts.isError && !data };
 }
 
 export function TelegramBadge({ connected }: { connected: boolean | undefined }) {

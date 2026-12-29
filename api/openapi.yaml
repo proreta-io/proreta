@@ -1163,6 +1163,7 @@ paths:
                     notificationsEnabled: true
                     incidentsOnStatusPage: true
                     incidentsEnabled: true
+                    pageOnCall: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -1194,6 +1195,7 @@ paths:
                     notificationsEnabled: true
                     incidentsOnStatusPage: true
                     incidentsEnabled: true
+                    pageOnCall: true
                     paused: false
                     status: unknown
                     statusSince: "2026-11-10T09:00:00Z"
@@ -2523,7 +2525,11 @@ paths:
         start when the running shift ends (at once when no shift runs), so the person on call does not
         change before that. A schedule has one planned change (`planned`); a new one replaces it. To
         cancel a planned change, send the current settings again with `startsAt` set to now. Every
-        person in `rotation` must be an active member of the organization. Audited as `on_call.schedule_updated`.
+        person in `rotation` must be an active member of the organization.
+
+        `main` and `automaticPage` apply at once, to the next monitor that goes down. To turn the
+        automatic page on, the plan must include incident management (403
+        `urn:proreta:problem:feature-unavailable`). Audited as `on_call.schedule_updated`.
       tags: [on-call]
       security:
         - cookieAuth: []
@@ -2560,7 +2566,8 @@ paths:
       x-experimental: true
       summary: Delete an on-call schedule
       description: |
-        Deletes the schedule and its overrides. A schedule that a project selects is not deleted: 409
+        Deletes the schedule and its overrides. The main schedule and one that a project selects are not
+        deleted: 409
         `urn:proreta:problem:on-call-schedule-in-use`. Audited as `on_call.schedule_deleted`.
       tags: [on-call]
       security:
@@ -9530,6 +9537,12 @@ components:
             component of a status page and its bars still follow the results, but no incident is
             opened, so nobody is notified of the outage. An incident that is already open is still
             resolved when the monitor recovers.
+        pageOnCall:
+          type: boolean
+          description: |
+            Whether an incident of the monitor can page the person on call by itself (default true). It
+            does so when the on-call schedule that decides has its automatic page on (see
+            `updateOnCallSchedule`) and `notificationsEnabled` is on.
         projectId:
           type: string
           format: uuid
@@ -9575,6 +9588,12 @@ components:
             component of a status page and its bars still follow the results, but no incident is
             opened, so nobody is notified of the outage. An incident that is already open is still
             resolved when the monitor recovers.
+        pageOnCall:
+          type: boolean
+          description: |
+            Whether an incident of the monitor can page the person on call by itself (default true). It
+            does so when the on-call schedule that decides has its automatic page on (see
+            `updateOnCallSchedule`) and `notificationsEnabled` is on.
         projectId:
           type: string
           format: uuid
@@ -9664,7 +9683,7 @@ components:
       description: |
         A monitor in the list. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present
         and the other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, incidentsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, incidentsEnabled, pageOnCall, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime24h]
       properties:
         id:
           type: string
@@ -9693,6 +9712,12 @@ components:
             component of a status page and its bars still follow the results, but no incident is
             opened, so nobody is notified of the outage. An incident that is already open is still
             resolved when the monitor recovers.
+        pageOnCall:
+          type: boolean
+          description: |
+            Whether an incident of the monitor can page the person on call by itself (default true). It
+            does so when the on-call schedule that decides has its automatic page on (see
+            `updateOnCallSchedule`) and `notificationsEnabled` is on.
         paused:
           type: boolean
         status:
@@ -9877,7 +9902,7 @@ components:
       description: |
         One monitor. The type's sub-object (`http`, `tcp` or `heartbeat`) is always present and the
         other one is omitted; a client must ignore a sub-object it does not know.
-      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, incidentsEnabled, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
+      required: [id, projectId, type, name, notificationsEnabled, incidentsOnStatusPage, incidentsEnabled, pageOnCall, paused, status, statusSince, lastErrorKind, lastCheckedAt, ongoingIncident, uptime, channelIds, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -9906,6 +9931,12 @@ components:
             component of a status page and its bars still follow the results, but no incident is
             opened, so nobody is notified of the outage. An incident that is already open is still
             resolved when the monitor recovers.
+        pageOnCall:
+          type: boolean
+          description: |
+            Whether an incident of the monitor can page the person on call by itself (default true). It
+            does so when the on-call schedule that decides has its automatic page on (see
+            `updateOnCallSchedule`) and `notificationsEnabled` is on.
         paused:
           type: boolean
         status:
@@ -10710,13 +10741,20 @@ components:
     OnCallSchedule:
       type: object
       additionalProperties: false
-      required: [id, name, current, planned, overrides, projectIds, people, now]
+      required: [id, name, main, automaticPage, current, planned, overrides, projectIds, people, now]
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        main:
+          type: boolean
+          description: |
+            Whether this is the main schedule: the automatic pages of all projects of the organization
+            go to it. An organization has at most one.
+        automaticPage:
+          $ref: "#/components/schemas/OnCallAutomaticPage"
         current:
           $ref: "#/components/schemas/OnCallRotation"
         planned:
@@ -10742,6 +10780,25 @@ components:
             $ref: "#/components/schemas/OnCallPerson"
         now:
           $ref: "#/components/schemas/OnCallNow"
+    OnCallAutomaticPage:
+      type: object
+      additionalProperties: false
+      description: |
+        Whether Proreta pages the person on call when a monitor goes down. The main schedule decides for
+        all projects. When the organization has no main schedule, each schedule decides for the projects
+        that select it. While another schedule is the main one, this setting has no effect.
+      required: [enabled, delayMinutes]
+      properties:
+        enabled:
+          type: boolean
+          description: Off for a new schedule
+        delayMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          description: |
+            How long to wait. Nobody is paged when the monitor recovers or somebody acknowledges the
+            incident in this time. A page that starts for another monitor takes the waiting ones with it.
     OnCallScheduleList:
       type: object
       additionalProperties: false
@@ -10772,6 +10829,11 @@ components:
           type: string
           minLength: 1
           maxLength: 80
+        main:
+          type: boolean
+          description: True takes the place of the current main schedule
+        automaticPage:
+          $ref: "#/components/schemas/OnCallAutomaticPage"
         rotation:
           $ref: "#/components/schemas/OnCallRotationChange"
     ProjectOnCall:
@@ -14237,7 +14299,7 @@ components:
         | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
         | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
         | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
-        | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule |
+        | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule, or it is the main one |
         | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
         | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
         | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |

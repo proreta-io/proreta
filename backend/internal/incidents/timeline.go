@@ -52,7 +52,7 @@ type eventInput struct {
 // appendEvent writes a timeline entry by the actor, within the per-incident caps: notes, updates
 // and evidence stop at MaxEvents entries, other entries at MaxTimeline, and the entries that
 // acknowledge or close an incident or take it off a page always go in, so a full timeline never
-// blocks them. Entries of the monitor do not count: a flapping one writes thousands. The caller holds the incident's row lock, so the count is exact.
+// blocks them. Entries of the monitor and its automatic pages do not count: a flapping one writes thousands. The caller holds the incident's row lock, so the count is exact.
 func (m *Manager) appendEvent(ctx context.Context, q *incidentsdb.Queries, a Actor, incidentID uuid.UUID, in eventInput) (Event, error) {
 	if !closing(in) {
 		n, err := q.CountEvents(ctx, incidentsdb.CountEventsParams{TenantID: a.TenantID, IncidentID: incidentID})
@@ -286,6 +286,11 @@ func (m *Manager) RecordPaged(ctx context.Context, tx pgx.Tx, a Actor, id, perso
 	}
 	_, err = m.appendEvent(ctx, q, a, id, eventInput{Kind: "paged", Audience: AudienceInternal, Data: map[string]any{"userId": person}})
 	return in, err
+}
+
+// RecordPagedBySystem writes that an automatic page to person covers the incident. tx is a tenant transaction (jobs).
+func RecordPagedBySystem(ctx context.Context, tx pgx.Tx, tenantID, incidentID, person uuid.UUID) error {
+	return systemEvent(ctx, tx, tenantID, incidentID, time.Now(), "paged", map[string]any{"userId": person})
 }
 
 // RecordPageEnded writes the end of a page. actor is the person who answered, nil for the system.
