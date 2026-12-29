@@ -39,6 +39,7 @@ const listItem = (over: Partial<MonitorListItem>): MonitorListItem => ({
   notificationsEnabled: true,
   incidentsOnStatusPage: true,
   incidentsEnabled: true,
+  pageOnCall: true,
   paused: false,
   status: "up",
   statusSince: new Date(Date.now() - 3_600_000).toISOString(),
@@ -508,6 +509,7 @@ describe("monitor form", () => {
       notificationsEnabled: false,
       incidentsOnStatusPage: true,
       incidentsEnabled: true,
+      pageOnCall: true,
       channelIds: [],
     });
     expect(screen.getByRole("status")).toHaveTextContent("Monitor created");
@@ -563,6 +565,7 @@ describe("monitor form", () => {
       notificationsEnabled: true,
       incidentsOnStatusPage: true,
       incidentsEnabled: true,
+      pageOnCall: true,
       channelIds: [],
     });
     expect(screen.getByText("db.example.com:5432")).toBeInTheDocument();
@@ -2060,6 +2063,7 @@ describe("watchdogs", () => {
       notificationsEnabled: true,
       incidentsOnStatusPage: true,
       incidentsEnabled: true,
+      pageOnCall: true,
       channelIds: [],
     });
     expect(screen.getByLabelText("Heartbeat URL")).toHaveValue(url);

@@ -195,8 +195,8 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status = problemProjectNotEmpty, "The project is not empty", http.StatusConflict
 		p.Detail = "Move or delete its monitors, channels and status pages first."
 	case errors.Is(err, oncall.ErrInUse):
-		p.Type, p.Title, p.Status = problemOnCallInUse, "A project uses this schedule", http.StatusConflict
-		p.Detail = "Select another schedule, or none, in its projects first."
+		p.Type, p.Title, p.Status = problemOnCallInUse, "The schedule is in use", http.StatusConflict
+		p.Detail = "Select another schedule, or none, in its projects first. If it is the main schedule, turn that off first."
 	case errors.Is(err, projects.ErrDefault):
 		p.Type, p.Title, p.Status = problemDefaultProject, "The Default project cannot be deleted", http.StatusConflict
 	case errors.Is(err, authz.ErrForbidden):

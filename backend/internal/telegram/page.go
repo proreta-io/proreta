@@ -404,12 +404,27 @@ func (s *Service) answerPage(ctx context.Context, bot notify.Bot, from int64, te
 		return "This page has ended.", true, true, nil
 	}
 	// Repeated after an error between the two: the page is answered, the incident not yet.
-	text, _, done, err = s.acknowledge(ctx, bot, from, tenant, p.IncidentID)
-	if err != nil {
-		return "", false, false, err
+	if len(p.Open) == 0 {
+		return "You acknowledged the page. Nothing on it is open any more.", false, true, nil
 	}
-	if !done {
-		return "You acknowledged the page, but not the incident. " + text, true, true, nil
+	// shortcut: one incident after the other, fine for hundreds; acknowledge them in one transaction when a
+	// page can list thousands.
+	failed, why := 0, ""
+	for _, id := range p.Open {
+		if text, _, done, err = s.acknowledge(ctx, bot, from, tenant, id); err != nil {
+			return "", false, false, err
+		}
+		if !done {
+			failed, why = failed+1, text
+		}
+	}
+	switch {
+	case failed > 0 && len(p.Open) == 1:
+		return "You acknowledged the page, but not the incident. " + why, true, true, nil
+	case failed > 0:
+		return fmt.Sprintf("You acknowledged the page, but not %d of its %d incidents. %s", failed, len(p.Open), why), true, true, nil
+	case len(p.Open) > 1:
+		return fmt.Sprintf("You acknowledged the page and its %d incidents.", len(p.Open)), false, true, nil
 	}
 	return "You acknowledged the page. " + text, false, true, nil
 }

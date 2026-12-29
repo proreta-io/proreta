@@ -362,6 +362,7 @@ const listItem = (id: string, projectId: string): MonitorListItem => ({
   notificationsEnabled: true,
   incidentsOnStatusPage: true,
   incidentsEnabled: true,
+  pageOnCall: true,
   paused: false,
   status: "up",
   statusSince: new Date().toISOString(),

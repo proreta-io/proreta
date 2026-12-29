@@ -2,7 +2,7 @@
 
 An on-call schedule says who is on call at each moment. It belongs to the organization, and each project selects one schedule or none. Proreta calculates the person from the schedule each time it is asked. No job switches the shifts.
 
-With the [Telegram bot](runbooks/telegram-bot.md) of the installation, `/oncall` shows who is on call and `/page` sends that person a message. The page of a schedule and its form show who connected Telegram, and warn about the people that a page cannot reach. In the API this is `listOnCallContacts`. Proreta does not call by phone, and it does not page anybody by itself.
+With the [Telegram bot](runbooks/telegram-bot.md) of the installation, `/oncall` shows who is on call and `/page` sends that person a message. The page of a schedule and its form show who connected Telegram, and warn about the people that a page cannot reach. In the API this is `listOnCallContacts`. Proreta can also page the person by itself [when a monitor goes down](#when-a-monitor-goes-down). It does not call by phone.
 
 ## Where to find it
 - **Settings → On-call schedules** lists the schedules. Open one to see its shifts, the times without a shift, a planned change and the overrides.
@@ -60,10 +60,32 @@ A change of the shifts does not take the running shift from the person who has i
 ## Who is on call
 `GET /api/v1/projects/{projectId}/on-call` returns the schedule of the project and `now`: the person, the shift and `until`, the moment at which the person changes. If `now.person` is `null`, nobody is on call, and `until` is when somebody will be. `until` is `null` if nothing changes within a year.
 
+## When a monitor goes down
+Proreta can send the person on call the same message as `/page`, without a command. This is off for a new schedule and after an upgrade. It needs the Telegram bot, a linked account of the person, and incident management in the plan.
+
+The settings are on the page of a schedule, under **When a monitor goes down**:
+
+| Setting | API field | Meaning |
+|---|---|---|
+| Main schedule | `main` | Its person on call is paged for the monitors of all projects. An organization has one main schedule at most. A new one takes the place of the old one |
+| Page the person on call | `automaticPage.enabled` | Turns the page on or off |
+| Wait first | `automaticPage.delayMinutes` | 0 to 1440 minutes. Nobody is paged if the monitor recovers or somebody acknowledges the incident in this time |
+
+- **With a main schedule**, only its settings count. If its page is off, nobody is paged for any project.
+- **Without a main schedule**, the schedule of the project counts. A project without a schedule pages nobody.
+
+To leave one monitor out, turn off **Page the person on call** in its form (`pageOnCall`). A monitor that opens no incidents or sends no alerts pages nobody either.
+
+The person must be able to acknowledge the incidents. For the main schedule choose people with the member role or higher in the organization: a viewer cannot acknowledge, and a person with a role in one project cannot acknowledge the incidents of the others.
+
+Proreta sends up to three messages, two minutes apart, until the person acknowledges. A schedule has one running page: monitors that fail meanwhile join its list, and it also takes the monitors whose wait has not ended. The timeline of each incident shows who was paged and how the page ended. **If nobody answers, or nobody is on call, only the timeline shows it.** Proreta does not page a next person.
+
+A change of the settings of a schedule applies to the next monitor that goes down. **A page that already waits is still sent** after you turn the page off or choose another main schedule. The switch of a monitor applies at once.
+
 ## When a person leaves
 A person who leaves the organization, or whose account is disabled or deleted, stays in the list, so the turns of the others do not move. The answers show this person with `available: false`. Nobody replaces the person automatically. Add an override for the running shift, then change the list. You cannot save new shifts or an override with a person who is not available.
 
 ## Who can do what
 Owners and maintainers of the organization create, change and delete schedules and overrides. Every role in the organization can read them. To select the schedule of a project, a person needs the maintainer role or higher in the project and a role in the organization. A person with a role only in a project can also be on call. Proreta does not check that the person can open every project that uses the schedule. Everybody who sees the project sees who is on call, also a person with a role only in this project. API tokens cannot use these operations. The full table is in [Roles and permissions](roles.md).
 
-A schedule that a project uses cannot be deleted: first select another schedule, or none, for the project. An organization can have 50 schedules. Each change is in the audit log.
+A schedule that a project uses cannot be deleted: first select another schedule, or none, for the project. The main schedule cannot be deleted either. An organization can have 50 schedules. Each change is in the audit log.

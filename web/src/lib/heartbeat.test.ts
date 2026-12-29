@@ -110,6 +110,7 @@ describe("watchdog form", () => {
       notificationsEnabled: true,
       incidentsOnStatusPage: true,
       incidentsEnabled: true,
+      pageOnCall: true,
       channelIds: [],
     });
     expect(toMonitorRequest(valid)).not.toHaveProperty("type");

@@ -36,6 +36,8 @@ export function onCallRoutes(deps: {
     const s: Schedule = {
       id: `oc-${++seq}`,
       name,
+      main: false,
+      automaticPage: { enabled: false, delayMinutes: 5 },
       current: { timeZone, shifts, startsAt: at(-24), gaps: [] },
       planned: null,
       overrides: [],
@@ -147,6 +149,9 @@ export function onCallRoutes(deps: {
         const input = body as S["OnCallScheduleUpdate"];
         if (!s) return notFound;
         if (input.name) s.name = input.name;
+        if (input.main) schedules.forEach((x) => (x.main = false));
+        if (input.main !== undefined) s.main = input.main;
+        if (input.automaticPage) s.automaticPage = input.automaticPage;
         if (input.rotation) {
           const { startsAt = at(6), ...settings } = input.rotation;
           const next = { ...settings, startsAt, gaps: [] };

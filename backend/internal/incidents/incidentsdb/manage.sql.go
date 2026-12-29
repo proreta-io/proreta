@@ -163,7 +163,8 @@ func (q *Queries) CountDeadlines(ctx context.Context, arg CountDeadlinesParams) 
 
 const countEvents = `-- name: CountEvents :one
 SELECT count(*)::int FROM incident_events
-WHERE tenant_id = $1 AND incident_id = $2 AND kind NOT IN ('created', 'resolved', 'reopened')
+WHERE tenant_id = $1 AND incident_id = $2 AND kind NOT IN ('created', 'resolved', 'reopened', 'page_ended')
+  AND NOT (kind = 'paged' AND actor_user_id IS NULL)
 `
 
 type CountEventsParams struct {
@@ -171,7 +172,8 @@ type CountEventsParams struct {
 	IncidentID uuid.UUID
 }
 
-// The entries people made: created, resolved and reopened come from the monitor.
+// The entries people made: created, resolved, reopened and a page without an actor come from the
+// monitor. The end of a page does not count: the page itself does, if a person started it.
 func (q *Queries) CountEvents(ctx context.Context, arg CountEventsParams) (int32, error) {
 	row := q.db.QueryRow(ctx, countEvents, arg.TenantID, arg.IncidentID)
 	var column_1 int32

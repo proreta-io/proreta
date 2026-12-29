@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, errorMessage, errorMeta } from "../../api/client";
@@ -45,9 +45,11 @@ import {
 import { usePermissions } from "../../lib/permissions";
 import { useNow } from "../../lib/useNow";
 import NotFound from "../NotFound";
+import AutomaticPage from "./AutomaticPage";
 import { ContactsWarning, TelegramBadge, type HasTelegram } from "./contacts";
 import MorePeople from "./MorePeople";
 import { useOnCallPeople } from "./people";
+import { useRefreshOnCall } from "./useRefreshOnCall";
 import { useFocusFirstError } from "./useFocusFirstError";
 
 const link = "underline underline-offset-3";
@@ -139,6 +141,8 @@ function Details({ schedule: s, stale }: { schedule: Schedule; stale: boolean })
           <OnCallNowText value={s.now} zone={zone} now={now} nameOf={people.name} />
         </p>
       </SettingsSection>
+
+      <AutomaticPage schedule={s} manage={manage} />
 
       <SettingsSection id="shifts" title="Shifts">
         <Rotation
@@ -281,12 +285,6 @@ function Gaps({ gaps, zone, now }: { gaps: OnCallRotation["gaps"]; zone: string;
       )}
     </Alert>
   );
-}
-
-/** Refetches every view of the schedules: the list, this page, the dashboard and the projects. */
-function useRefreshOnCall() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: queryKeys.onCall });
 }
 
 function CancelPlanned({ schedule }: { schedule: Schedule }) {
@@ -541,7 +539,7 @@ function DeleteSchedule({ schedule: s }: { schedule: Schedule }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [asking, setAsking] = useState(false);
-  const used = s.projectIds.length > 0;
+  const used = s.projectIds.length > 0 || s.main;
   const remove = useMutation({
     mutationFn: () => deleteOnCallSchedule(s.id),
     onSuccess: () => {
@@ -564,7 +562,9 @@ function DeleteSchedule({ schedule: s }: { schedule: Schedule }) {
         </Button>
         {used && (
           <p className="text-caption text-muted-foreground">
-            Projects use this schedule. Select another one, or none, for them first.
+            {s.main
+              ? "This is the main schedule. Make another one the main schedule, or turn that off, first."
+              : "Projects use this schedule. Select another one, or none, for them first."}
           </p>
         )}
       </div>
