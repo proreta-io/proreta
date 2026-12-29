@@ -103,7 +103,6 @@ Messages to linked groups use the queue, the retries and the results of the [Tel
 
 - All organizations share the limits of one bot. The organizations take turns, so one busy organization does not delay the others.
 - One group gets at most one message each 3 seconds.
-- A `429` answer delays only the message that got it.
 
 When the bot is removed from a group, the channel becomes `failed`. Add the bot again, edit the channel and press **Link again or to another group**.
 
