@@ -1,9 +1,12 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,6 +109,61 @@ func TestIntegrationRegistrationLimit(t *testing.T) {
 	}
 }
 
+// The configured admin login gets the same answer as any other taken address, so nobody can find it.
+func TestIntegrationRegisterDoesNotRevealAdminLogin(t *testing.T) {
+	w := newRegisterEnv(t, "auth_register_oracle", auth.Options{})
+	_, invite, _, err := w.svc.CreateInvitationFor(w.ctx, w.owner, auth.InvitationInput{Role: auth.RoleViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, invite string
+		emails       []string
+		want         error
+	}{
+		{"unknown invitation", "bogus", []string{registerAdmin, "owner@example.com", "nobody@example.net"}, auth.ErrInvitationInvalid},
+		{"open invitation, wrong password", invite, []string{registerAdmin, "owner@example.com"}, auth.ErrInvalidCredentials},
+		{"no invitation", "", []string{registerAdmin, "owner@example.com"}, auth.ErrEmailTaken},
+	} {
+		for _, email := range tc.emails {
+			if _, err := w.svc.Register(w.ctx, auth.RegisterInput{Email: email, Password: "another fine password", IP: netip.MustParseAddr("192.0.2.77"), InviteToken: tc.invite}); !errors.Is(err, tc.want) {
+				t.Errorf("%s, %s: %v, want %v", tc.name, email, err, tc.want)
+			}
+		}
+	}
+}
+
+// While the challenge cannot be checked, the registration attempts stay counted, which bounds the
+// outgoing calls, and the sign-in of the same address works.
+func TestIntegrationRegistrationChallengeOutage(t *testing.T) {
+	ch, logs := &fakeChallenge{ok: true}, &bytes.Buffer{}
+	ip := netip.MustParseAddr("192.0.2.77")
+	clk := &fakeClock{now: time.Now().UTC()}
+	w := newRegisterEnv(t, "auth_register_outage", auth.Options{
+		Challenge: ch, Clock: clk, IPLimiter: auth.NewLimiter(1, time.Hour, 100, clk), Logger: slog.New(slog.NewTextHandler(logs, nil)),
+	})
+	ch.err, ch.calls = errors.New("unreachable"), 0
+	in := auth.RegisterInput{Email: "a@example.net", Password: registerPassword, IP: ip, ChallengeToken: "tok"}
+
+	// A client that goes away is no outage.
+	gone, cancel := context.WithCancel(w.ctx)
+	cancel()
+	if _, err := w.svc.Register(gone, in); !errors.Is(err, context.Canceled) || strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("cancelled: %v\n%s", err, logs)
+	}
+	for range 4 {
+		if _, err := w.svc.Register(w.ctx, in); !errors.Is(err, auth.ErrChallengeUnavailable) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.svc.Register(w.ctx, in); !errors.Is(err, auth.ErrRateLimited) || ch.calls != 5 {
+		t.Fatalf("sixth attempt: %v after %d calls", err, ch.calls)
+	}
+	if _, err := w.svc.Login(w.ctx, auth.LoginInput{Login: "owner@example.com", Password: registerPassword, IP: ip}); err != nil {
+		t.Fatalf("sign-in during the outage: %v", err)
+	}
+}
+
 func TestIntegrationRegistrationChallenge(t *testing.T) {
 	ch := &fakeChallenge{ok: true}
 	w := newRegisterEnv(t, "auth_register_challenge", auth.Options{Challenge: ch})
@@ -131,13 +189,6 @@ func TestIntegrationRegistrationChallenge(t *testing.T) {
 	}
 	if ch.calls != 0 {
 		t.Fatalf("%d calls without a token", ch.calls)
-	}
-	// An outage refuses the registration and gives the attempt back.
-	ch.err = errors.New("unreachable")
-	for range 6 {
-		if err := register("a@example.net", "tok", ""); !errors.Is(err, auth.ErrChallengeUnavailable) {
-			t.Fatal(err)
-		}
 	}
 	// A refused token counts, and the answer does not reveal a taken address.
 	ch.err = nil

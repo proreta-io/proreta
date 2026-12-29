@@ -104,13 +104,8 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (LoginResult, 
 			return LoginResult{}, err
 		}
 	}
-	// The configured admin login is never registrable, so nobody can hold it before the admin
-	// claims it (BootstrapAdmin would refuse to start). Same answer as any taken address, and after
-	// the limits and the challenge like it, or the difference would reveal the login.
-	if normalizeLogin(email) == s.adminLogin {
-		s.registrations.WithLabelValues("email_taken").Inc()
-		return LoginResult{}, ErrEmailTaken
-	}
+	// The configured admin login needs no check here: BootstrapAdmin has created its user, so it is
+	// answered like any other taken address. A check of its own would reveal the login.
 	if invited {
 		return s.registerInvited(ctx, email, in, ipKey)
 	}
@@ -150,13 +145,17 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (LoginResult, 
 	}
 }
 
-// checkChallenge fails closed. An outage is not the visitor's fault, so it gives the registration
-// attempt back; the login limit keeps it and bounds the outgoing calls.
+// checkChallenge fails closed. When the token cannot be checked, the login attempt is given back, so
+// that an outage does not block the sign-in of a shared address. The registration attempt stays
+// counted and bounds the outgoing calls.
 func (s *Service) checkChallenge(ctx context.Context, token, ipKey string) error {
 	ok, err := s.challenge.Verify(ctx, token)
 	switch {
 	case err != nil:
-		s.registerLimit.Refund(ipKey)
+		s.ipLimit.Refund(ipKey)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return fmt.Errorf("auth: register: %w", ctx.Err()) // the client went away: not an outage
+		}
 		s.registrations.WithLabelValues("challenge_unavailable").Inc()
 		s.log.ErrorContext(ctx, "registration refused: the challenge could not be checked", "error", err)
 		return ErrChallengeUnavailable

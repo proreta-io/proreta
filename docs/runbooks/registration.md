@@ -7,8 +7,8 @@ Both apply to a registration by password **without an invitation**. A person wit
 ## The limit per client address
 One client address can send 5 registrations in one hour. After that, the api answers 429 with `Retry-After`. You cannot change the number.
 
-- A success, a taken address and a refused Turnstile token count. A form with an error (a short password, an invalid address) does not count, and a registration without a token does not count.
-- The limit for sign-in attempts (30 in 15 minutes) stays as it was. It also counts every registration.
+- A success, a taken address, a refused Turnstile token and a token that the api cannot check now count. A form with an error (a short password, an invalid address) does not count, and a registration without a token does not count.
+- The limit for sign-in attempts (30 in 15 minutes) stays as it was. It also counts registrations.
 - Each api replica counts by itself, in memory. With 2 replicas, one address can send up to 10 registrations in one hour. A restart clears the count.
 - An IPv6 client counts as its /64 network. Persons behind one shared IPv4 address (an office, a mobile network) share the 5 registrations. Send invitations to colleagues instead.
 
@@ -58,7 +58,7 @@ Do not add a second header next to the one of the image: a browser applies both,
 The api also compares the hostname in the answer with the host of `config.publicUrl`, and refuses a token from another host.
 
 ### When Cloudflare does not answer
-The api refuses the registration with 503 (`urn:proreta:problem:challenge-unavailable`). It waits 5 seconds at most. Sign-in, invitations and sign-up with a provider work as before. To open registration without the check, remove `config.turnstileSiteKey`.
+The api refuses the registration with 503 (`urn:proreta:problem:challenge-unavailable`). It waits 5 seconds at most. The attempt counts for the limit of 5 registrations, so a person who tries again and again can get 429 for up to one hour. It does not count for the limit of sign-in attempts. Sign-in, invitations and sign-up with a provider work as before. To open registration without the check, remove `config.turnstileSiteKey`.
 
 ## Troubleshooting
 | What you see | Cause and what to do |
