@@ -1250,6 +1250,7 @@ CREATE INDEX notification_deliveries_monitor_open_idx ON public.notification_del
 CREATE UNIQUE INDEX notification_deliveries_pkey ON public.notification_deliveries USING btree (id)
 CREATE INDEX notification_deliveries_rate_limited_idx ON public.notification_deliveries USING btree (channel_id, next_attempt_at) WHERE (last_error = 'rate_limited'::text)
 CREATE INDEX notification_deliveries_ready_idx ON public.notification_deliveries USING btree (next_attempt_at) WHERE (status = 'pending'::text)
+CREATE INDEX notification_deliveries_sent_idx ON public.notification_deliveries USING btree (sent_at) WHERE (sent_at IS NOT NULL)
 CREATE INDEX notification_deliveries_specula_open_idx ON public.notification_deliveries USING btree (specula_id, created_at, id) WHERE ((specula_id IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'in_progress'::text])))
 CREATE INDEX notification_deliveries_tenant_created_idx ON public.notification_deliveries USING btree (tenant_id, created_at DESC)
 CREATE UNIQUE INDEX on_call_overrides_pkey ON public.on_call_overrides USING btree (tenant_id, id)
@@ -3043,21 +3044,20 @@ CREATE OR REPLACE FUNCTION public.claim_bot_deliveries(n integer)
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-    WITH first_of_channel AS (
+    WITH heads AS (
+        -- The oldest open delivery of each subject and channel: a newer one waits for it.
+        SELECT DISTINCT ON (o.monitor_id, o.specula_id, o.channel_id)
+               o.id, o.tenant_id, o.channel_id, o.status, o.next_attempt_at, o.created_at
+        FROM notification_deliveries AS o
+        JOIN notification_channels AS c ON c.id = o.channel_id AND c.type = 'telegram_bot'
+        WHERE o.status IN ('pending', 'in_progress')
+        ORDER BY o.monitor_id, o.specula_id, o.channel_id, o.created_at, o.id
+    ), first_of_channel AS (
         SELECT DISTINCT ON (d.channel_id) d.id, d.tenant_id, d.channel_id, d.created_at
-        FROM notification_deliveries AS d
-        JOIN notification_channels AS c ON c.id = d.channel_id AND c.type = 'telegram_bot'
+        FROM heads AS d
         JOIN tenants AS t ON t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
         WHERE d.status = 'pending'
           AND d.next_attempt_at <= now()
-          AND NOT EXISTS (
-              SELECT 1 FROM notification_deliveries AS o
-              WHERE o.monitor_id IS NOT DISTINCT FROM d.monitor_id
-                AND o.specula_id IS NOT DISTINCT FROM d.specula_id
-                AND o.channel_id = d.channel_id
-                AND o.status IN ('pending', 'in_progress')
-                AND (o.created_at, o.id) < (d.created_at, d.id)
-          )
         ORDER BY d.channel_id, d.created_at, d.id
     ), eligible AS (
         SELECT f.id, f.created_at, row_number() OVER (PARTITION BY f.tenant_id ORDER BY f.created_at, f.id) AS turn
@@ -3065,10 +3065,12 @@ AS $function$
         WHERE NOT EXISTS (
             SELECT 1 FROM notification_deliveries AS p WHERE p.channel_id = f.channel_id AND p.status = 'in_progress'
         ) AND NOT EXISTS (
-            -- created_at only lets the index of the tenant answer; a delivery is over long before that
             SELECT 1 FROM notification_deliveries AS p
-            WHERE p.tenant_id = f.tenant_id AND p.created_at > now() - interval '2 hours'
-              AND p.channel_id = f.channel_id AND p.status = 'sent' AND p.sent_at > now() - interval '3 seconds'
+            WHERE p.channel_id = f.channel_id AND p.sent_at > now() - interval '3 seconds'
+        ) AND NOT EXISTS (
+            -- A 429 is about the channel, not about one message: the others wait too.
+            SELECT 1 FROM notification_deliveries AS r
+            WHERE r.channel_id = f.channel_id AND r.last_error = 'rate_limited' AND r.next_attempt_at > now()
         )
     ), picked AS (
         SELECT e.id FROM eligible AS e
@@ -3123,6 +3125,7 @@ AS $function$
                o.id, o.tenant_id, o.channel_id, o.status, o.next_attempt_at, o.created_at
         FROM notification_deliveries AS o
         WHERE o.status IN ('pending', 'in_progress')
+          AND NOT EXISTS (SELECT 1 FROM notification_channels AS c WHERE c.id = o.channel_id AND c.type = 'telegram_bot')
         ORDER BY o.monitor_id, o.specula_id, o.channel_id, o.created_at, o.id
     ), eligible AS (
         SELECT d.id, d.created_at,
@@ -3130,7 +3133,6 @@ AS $function$
         FROM heads AS d
         WHERE d.status = 'pending'
           AND d.next_attempt_at <= now()
-          AND NOT EXISTS (SELECT 1 FROM notification_channels AS c WHERE c.id = d.channel_id AND c.type = 'telegram_bot')
           AND EXISTS (
               SELECT 1 FROM tenants AS t
               WHERE t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL

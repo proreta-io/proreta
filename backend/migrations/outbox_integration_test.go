@@ -2,6 +2,7 @@ package migrations_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -264,6 +265,69 @@ func TestIntegrationOutbox(t *testing.T) {
 		}
 		if got := claimOn(tx, 10); len(got) != 2 {
 			t.Fatalf("claimed %d, want 2", len(got))
+		}
+	})
+
+	t.Run("the queue of the bot", func(t *testing.T) {
+		settle()
+		group := uuid.New().String()
+		pgtest.MustExec(t, admin, `INSERT INTO notification_channels (id, tenant_id, type, telegram_chat_id, telegram_bot_id) VALUES ('`+group+`', '`+tenantA+`', 'telegram_bot', '-100', 1)`)
+		claimBot := func(q interface {
+			QueryRow(context.Context, string, ...any) pgx.Row
+		}) string {
+			t.Helper()
+			var id, token string
+			switch err := q.QueryRow(ctx, `SELECT id::text, claim_token::text FROM claim_bot_deliveries(10)`).Scan(&id, &token); {
+			case errors.Is(err, pgx.ErrNoRows):
+				return ""
+			case err != nil:
+				t.Fatalf("claim: %v", err)
+			}
+			tokens[id] = token
+			return id
+		}
+		first := deliver(tenantA, seedMonitor(t, admin, tenantA, "now()", false, false), group, "tls_expiring", nil)
+		second := deliver(tenantA, seedMonitor(t, admin, tenantA, "now()", false, false), group, "tls_expiring", nil)
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '20 hours' WHERE id = '`+first+`'`)
+		if got := claimOn(worker, 10); len(got) != 0 {
+			t.Fatalf("claim_deliveries took %v from the bot", got)
+		}
+		if got := claimBot(worker); got != first {
+			t.Fatalf("claimed %q, want the oldest", got)
+		}
+		finish(first, "throttled", "rate_limited", "now() + interval '1 minute'")
+		if got := claimBot(worker); got != "" {
+			t.Fatalf("claimed %q from a group that must wait after a 429", got)
+		}
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET next_attempt_at = now() WHERE id = '`+first+`'`)
+		if got := claimBot(worker); got != first {
+			t.Fatalf("claimed %q after the wait, want the oldest", got)
+		}
+		finish(first, "sent", "", "NULL")
+		if got := claimBot(worker); got != "" {
+			t.Fatalf("claimed %q less than 3 seconds after a message that waited for 20 hours", got)
+		}
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET sent_at = now() - interval '4 seconds' WHERE id = '`+first+`'`)
+		if got := claimBot(worker); got != second {
+			t.Fatalf("claimed %q, want the second message", got)
+		}
+
+		settle()
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET sent_at = now() - interval '4 seconds' WHERE channel_id = '`+group+`'`)
+		pgtest.MustExec(t, admin, `INSERT INTO monitors (id, tenant_id, name, type, config, project_id)
+			SELECT gen_random_uuid(), tenant_id, 'botbulk', type, config, project_id FROM monitors, generate_series(1, 5000) WHERE id = '`+m1+`'`,
+			`INSERT INTO notification_deliveries (id, tenant_id, kind, monitor_id, channel_id, payload)
+			SELECT gen_random_uuid(), tenant_id, 'tls_expiring', id, '`+group+`', '{}' FROM monitors, generate_series(1, 2) WHERE name = 'botbulk'`)
+		tx, err := worker.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '1s'`); err != nil {
+			t.Fatal(err)
+		}
+		if got := claimBot(tx); got == "" {
+			t.Fatal("claimed nothing from a large backlog")
 		}
 	})
 

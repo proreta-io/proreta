@@ -32,8 +32,14 @@ const (
 	statusThrottled = "throttled"
 )
 
-// throttledMax is how long finish_delivery retries a throttled delivery.
-const throttledMax = time.Hour
+// throttledMax is how long finish_delivery retries a throttled delivery: the next reminder follows a
+// failed one, any other message is the only one of its kind.
+func throttledMax(kind string) time.Duration {
+	if kind == notify.DeliveryReminder {
+		return time.Hour
+	}
+	return 24 * time.Hour
+}
 
 // outcome is what to record for one attempt.
 type outcome struct {
