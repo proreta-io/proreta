@@ -95,7 +95,7 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `podAnnotations`, `podLabels`, `nodeSelector`, `tolerations`, `affinity` | empty | Applied to every pod. |
 | `podSecurityContext`, `securityContext` | restricted profile | Pod and container security contexts. Free-form maps: overriding them can break the restricted Pod Security profile. |
 | `strategy.rollingUpdate` | `maxSurge: 1`, `maxUnavailable: 0` | Rollout of every Deployment. |
-| `revisionHistoryLimit`, `terminationGracePeriodSeconds` | `3`, `30` | Deployment defaults. |
+| `revisionHistoryLimit`, `terminationGracePeriodSeconds` | `3`, `35` | Deployment defaults. |
 | `serviceAccount.annotations` | `{}` | Annotations of the workload ServiceAccounts (not the bootstrap ones). |
 | `serviceAccount.bootstrapAnnotations` | `{}` | Annotations of the two bootstrap ServiceAccounts, which do not inherit `serviceAccount.annotations`. |
 | `api.replicas`, `.httpPort`, `.resources`, `.env`, `.service.port` | `2`, `8080`, 50m/96Mi, `[]`, `8080` | API Deployment. |
@@ -225,8 +225,9 @@ Only the migrate Job reads `owner_url`.
   `RuntimeDefault`, only `emptyDir` volumes; no `hostNetwork`, `hostPort` or privileged containers.
 - ServiceAccount tokens: only the two bootstrap Jobs mount one (they create Secrets); every other ServiceAccount and
   pod sets `automountServiceAccountToken: false`.
-- Graceful shutdown: `terminationGracePeriodSeconds` 45 for worker and jobs (in-flight checks and sends finish), 30
-  for the others; rolling updates use `maxSurge: 1`, `maxUnavailable: 0`.
+- Graceful shutdown: `terminationGracePeriodSeconds` 45 for worker and jobs (in-flight checks and sends finish), 35
+  for the others. On Kubernetes 1.30 or newer the pods that serve requests (api, statuspage, speculagw, web) wait 5
+  seconds before they stop, so that no request reaches a closed port; rolling updates use `maxSurge: 1`, `maxUnavailable: 0`.
 - Probes: api, worker, jobs and statuspage use `/healthz` (liveness) and `/readyz` (readiness) on the admin port; web
   uses `/healthz` on its `http` port (served by nginx itself). Web mounts only `/tmp` (emptyDir) because
   `web/nginx.conf` keeps the pid and temp files there.

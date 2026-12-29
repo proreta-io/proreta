@@ -59,7 +59,8 @@ func (m *Manager) notifyChannels(ctx context.Context, q *incidentsdb.Queries, a 
 		return fmt.Errorf("incidents: channels: %w", err)
 	}
 	channels = slices.DeleteFunc(channels, func(c incidentsdb.IncidentChannelsRow) bool {
-		return in.Visibility == VisibilityRestricted && !c.AllowRestricted
+		// A linked Telegram group is a room of people the organization does not control.
+		return in.Visibility == VisibilityRestricted && !c.AllowRestricted || in.Source == SourceSecurity && c.Type == notify.TypeTelegramBot
 	})
 	if len(channels) == 0 {
 		return nil

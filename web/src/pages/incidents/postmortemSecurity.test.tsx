@@ -151,6 +151,28 @@ describe("postmortem", () => {
     expect(screen.queryByText("Needs approval")).not.toBeInTheDocument();
   });
 
+  it("keeps the text typed before the template arrives", async () => {
+    let answer = () => {};
+    const arrived = new Promise<void>((resolve) => (answer = resolve));
+    mockApi({
+      ...routes({ status: "resolved", resolvedAt: "2026-12-04T12:00:00Z" }),
+      "GET /api/v1/incidents/i1/postmortem": () => problem(404, "Not found"),
+      "GET /api/v1/postmortem-template": async () => {
+        await arrived;
+        return json({ version: 1, bodyMd: "# Summary" });
+      },
+    });
+    renderApp("/incidents/i1/postmortem");
+    await userEvent.click(await screen.findByRole("button", { name: "Write the postmortem" }));
+    const internal = await screen.findByLabelText("Internal postmortem");
+    await userEvent.type(internal, "My text");
+    answer();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Insert template" })).toBeEnabled(),
+    );
+    expect(internal).toHaveValue("My text");
+  });
+
   it("starts from the template, previews safely and creates it", async () => {
     const mock = mockApi({
       ...routes({ status: "resolved", resolvedAt: "2026-12-04T12:00:00Z" }),
@@ -619,6 +641,29 @@ describe("security findings register", () => {
       status: "fixed",
       clear: ["component"],
     });
+  });
+
+  it("starts the form again when another finding is edited", async () => {
+    mockApi({
+      ...register(),
+      "GET /api/v1/incident-people": () => json({ items: [{ userId: "u2", name: "Bob" }] }),
+      "GET /api/v1/security-findings": () =>
+        json({
+          items: [
+            finding({ assigneeUserId: "u9" }),
+            finding({ id: "sf2", number: 7, title: "Leaked key" }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderApp("/security-findings");
+    // Somebody with a project role only is not in the organization's list, but has not left.
+    const row = await screen.findByRole("row", { name: /FND-6/ });
+    expect(await within(row).findByText("Assigned")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit FND-6" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit FND-7" }));
+    const form = screen.getByRole("form", { name: "Edit FND-7" });
+    expect(within(form).getByLabelText("Title")).toHaveValue("Leaked key");
   });
 
   it("shows the figures above the register and due, overdue and age in its rows", async () => {

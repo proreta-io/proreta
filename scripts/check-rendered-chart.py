@@ -274,6 +274,9 @@ def check(path):
         grace = d["spec"]["template"]["spec"].get("terminationGracePeriodSeconds")
         if comp in ("worker", "jobs") and grace != 45:
             fail(f"{comp}: terminationGracePeriodSeconds is {grace}, want 45")
+        pause = d["spec"]["template"]["spec"]["containers"][0].get("lifecycle", {}).get("preStop", {}).get("sleep", {}).get("seconds")
+        if pause != (5 if comp in ("api", "statuspage", "speculagw", "web") else None):
+            fail(f"{comp}: the preStop pause is {pause}")
 
     # Specula gateway: the worker's database role and the request keyring, nothing else.
     gw = env_of("speculagw")

@@ -365,6 +365,15 @@ func (m markup) reminder(p Payload) string {
 	return fmt.Sprintf("%s %s is still down (%s)", m.icon(":bell:"), m.bold(p.MonitorName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second))
 }
 
+// PersonName is how a message of a channel or a chat calls a person. It never falls back to the email
+// address, which not everybody who reads the message may see.
+func PersonName(displayName string) string {
+	if name := strings.TrimSpace(displayName); name != "" {
+		return name
+	}
+	return "a member without a display name"
+}
+
 // acknowledged: `:eyes: *{name}* is down, acknowledged by {person}` and a link to the incident.
 func (m markup) acknowledged(p Payload, publicURL string) string {
 	subject := m.bold(p.MonitorName) + " is down"

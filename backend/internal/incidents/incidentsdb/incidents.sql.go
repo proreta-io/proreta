@@ -146,6 +146,32 @@ func (q *Queries) GetReopenWindow(ctx context.Context, tenantID uuid.UUID) (int3
 	return column_1, err
 }
 
+const incidentChatState = `-- name: IncidentChatState :one
+SELECT (acknowledged_at IS NOT NULL)::boolean AS acknowledged, (resolved_at IS NOT NULL)::boolean AS resolved,
+       (visibility <> 'tenant' OR source = 'security')::boolean AS secret
+FROM incidents
+WHERE tenant_id = $1 AND id = $2
+`
+
+type IncidentChatStateParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type IncidentChatStateRow struct {
+	Acknowledged bool
+	Resolved     bool
+	Secret       bool
+}
+
+// What a chat message about the incident may say: a restricted or security incident never appears in one.
+func (q *Queries) IncidentChatState(ctx context.Context, arg IncidentChatStateParams) (IncidentChatStateRow, error) {
+	row := q.db.QueryRow(ctx, incidentChatState, arg.TenantID, arg.ID)
+	var i IncidentChatStateRow
+	err := row.Scan(&i.Acknowledged, &i.Resolved, &i.Secret)
+	return i, err
+}
+
 const incidentMerged = `-- name: IncidentMerged :one
 SELECT (merged_into_id IS NOT NULL)::boolean FROM incidents WHERE tenant_id = $1 AND id = $2
 `

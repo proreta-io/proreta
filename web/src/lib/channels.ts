@@ -1,4 +1,5 @@
 import type { Channel, ChannelCreate, ChannelEvent, ChannelUpdate } from "../api/endpoints";
+import { changedOf } from "./monitorForm";
 import { validateSlackUrl } from "./slack";
 import {
   defaultTemplates,
@@ -33,6 +34,7 @@ export const channelTypeLabel: Record<ChannelType, string> = {
   slack_webhook: "Slack",
   webhook: "Webhook",
   telegram: "Telegram",
+  telegram_bot: "Telegram group",
 };
 
 /** Mirror the server rules for a Telegram channel. */
@@ -122,7 +124,9 @@ export function validateChannelForm(
   if (!name) errors.name = "Enter a name.";
   else if ([...name].length > CHANNEL_NAME_MAX)
     errors.name = `Use ${CHANNEL_NAME_MAX} characters or fewer.`;
-  if (v.type === "telegram") {
+  if (v.type === "telegram_bot") {
+    // A linked group has no secret and no chat to type.
+  } else if (v.type === "telegram") {
     const token = v.botToken.trim();
     if (requireSecret && !token) errors.botToken = "Enter the bot token.";
     else if (token && !BOT_TOKEN_PATTERN.test(token))
@@ -188,13 +192,14 @@ export function toChannelCreate(v: ChannelFormValues): ChannelCreate {
   return { ...common, webhookUrl, mention: [...new Set(parseMention(v.mention))] };
 }
 
-/** The PATCH body; the webhook URL or bot token is sent only when a new one was typed. */
-export function toChannelUpdate(v: ChannelFormValues): ChannelUpdate {
-  // The type cannot change after creation.
-  const body = toChannelCreate(v);
-  delete body.type;
-  if (!body.webhookUrl) delete body.webhookUrl;
-  if (!body.botToken) delete body.botToken;
+/**
+ * The PATCH body: only what differs from `opened`, the values the form opened with, so a save does
+ * not undo what a colleague changed since. The URL and the token open empty: they are sent only
+ * when a new one was typed.
+ */
+export function toChannelUpdate(opened: ChannelFormValues, v: ChannelFormValues): ChannelUpdate {
+  const body = changedOf(toChannelCreate(opened), toChannelCreate(v));
+  delete body.type; // never differs, but the types do not know it
   return body;
 }
 

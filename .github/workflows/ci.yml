@@ -165,6 +165,7 @@ jobs:
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
       images: ${{ github.event_name != 'pull_request' || steps.filter.outputs.images == 'true' }}
+      compose: ${{ github.event_name != 'pull_request' || steps.filter.outputs.compose == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,6 +203,19 @@ jobs:
               - '.dockerignore'
               - 'backend/**'
               - 'web/**'
+              - '.github/workflows/ci.yml'
+            compose:
+              - 'deploy/compose/**'
+              - 'scripts/compose-smoke.sh'
+              - 'Dockerfile'
+              - 'web/Dockerfile'
+              - '.dockerignore'
+              - 'web/nginx.conf'
+              - 'web/security-headers.conf'
+              - 'backend/migrations/**'
+              - 'backend/cmd/**'
+              - 'backend/internal/platform/config/**'
+              - 'backend/internal/dbbootstrap/**'
               - '.github/workflows/ci.yml'
 
   # PostgreSQL 16 is the supported version and the one the guides use; the suite runs on it.
@@ -363,6 +377,26 @@ jobs:
           # Reads the cache the release builds write (shared with the default branch); writes none.
           cache-from: type=gha,scope=${{ matrix.name }}
 
+  # Starts the Docker Compose setup with images built from this commit and calls every route.
+  compose:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the images
+        run: |
+          set -euo pipefail
+          docker build -t ghcr.io/proreta-io/proreta-backend:ci .
+          docker build -t ghcr.io/proreta-io/proreta-web:ci web
+      - name: Smoke test
+        run: scripts/compose-smoke.sh ci
+
   api-contract:
     needs: changes
     if: needs.changes.outputs.api == 'true'
@@ -517,7 +551,7 @@ jobs:
   # it always runs and fails when any job it needs failed or was cancelled.
   ci-ok:
     if: always()
-    needs: [repo-hygiene, secrets-scan, actionlint, changes, backend, backend-checks, backend-lint, images, api-contract, web, helm]
+    needs: [repo-hygiene, secrets-scan, actionlint, changes, backend, backend-checks, backend-lint, images, compose, api-contract, web, helm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

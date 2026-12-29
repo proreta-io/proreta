@@ -123,6 +123,28 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
   }, [query.data, query.isError]);
 }
 
+/** Said next to a select whose list firstMatches did not read to the end. */
+export const INCOMPLETE_LIST = "Older entries may be missing from this list.";
+
+/**
+ * The newest records that fit a select, read page by page until there are 100 of them or 10 pages
+ * were read. `more` says that older ones may exist.
+ */
+export async function firstMatches<T>(
+  page: (cursor?: string) => Promise<{ items: T[]; nextCursor: string | null }>,
+  match: (item: T) => boolean,
+): Promise<{ items: T[]; more: boolean }> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  for (let n = 0; n < 10 && items.length < 100; n++) {
+    const next = await page(cursor);
+    items.push(...next.items.filter(match));
+    if (!next.nextCursor) return { items, more: false };
+    cursor = next.nextCursor;
+  }
+  return { items, more: true };
+}
+
 /** Badges for an incident that waits for an approval or whose postmortem waits for review (lists and the header). */
 export function ApprovalBadge({ incident }: { incident: ManagedIncident }) {
   return (

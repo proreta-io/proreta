@@ -33,7 +33,7 @@ secrets:
     existingSecret: proreta-turnstile
 ```
 
-With External Secrets, leave `existingSecret` empty and put a JSON secret with the property `secret_key` at `secrets.turnstile.remoteKey`. Without the chart, set `PRORETA_TURNSTILE_SITE_KEY` and `PRORETA_TURNSTILE_SECRET_KEY` for the api. The api does not start with only one of them.
+With External Secrets, leave `existingSecret` empty and put a JSON secret with the property `secret_key` at `secrets.turnstile.remoteKey`. Without the chart, set `PRORETA_TURNSTILE_SITE_KEY` and `PRORETA_TURNSTILE_SECRET_KEY` for the api. The api does not start with only one of them. The [Docker Compose setup](../install-docker.md) does not support Turnstile.
 
 The api must reach `challenges.cloudflare.com` on port 443. It uses no HTTP proxy.
 

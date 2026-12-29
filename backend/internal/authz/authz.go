@@ -316,6 +316,9 @@ var permissions = []Definition{
 	{"incident.delete", LevelOrganization, "Delete resolved incidents for good, with their timeline and follow-ups"},
 	{"incident.settings", LevelOrganization, "Set the postmortem template of the organization"},
 	{"specula.manage", LevelOrganization, "Register, rename, share and revoke Specula executors"},
+	{"oncall.read", LevelProject, "See who is on call for a project now"},
+	{"organization.oncall.read", LevelOrganization, "Read the on-call schedules"},
+	{"organization.oncall.manage", LevelOrganization, "Create, change and delete on-call schedules and overrides"},
 }
 
 // grants is the one role table: each role is the set of permissions it holds, listed in full.
@@ -329,6 +332,7 @@ var grants = map[Role][]Permission{
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
 		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings", "incident.delete",
 		"specula.read", "specula.manage",
+		"oncall.read", "organization.oncall.read", "organization.oncall.manage",
 	},
 	Maintainer: {
 		"account.use",
@@ -339,6 +343,7 @@ var grants = map[Role][]Permission{
 		"channel.read", "channel.manage", "statuspage.read", "statuspage.manage",
 		"organization.statuspages.read", "organization.statuspages.manage", "incident.settings", "incident.delete",
 		"specula.read", "specula.manage",
+		"oncall.read", "organization.oncall.read", "organization.oncall.manage",
 	},
 	Member: {
 		"account.use",
@@ -347,6 +352,7 @@ var grants = map[Role][]Permission{
 		"monitor.read", "monitor.create", "monitor.update", "monitor.delete", "heartbeat.manage",
 		"incident.read", "incident.create", "incident.update", "postmortem.read", "postmortem.write",
 		"channel.read", "statuspage.read", "organization.statuspages.read", "specula.read",
+		"oncall.read", "organization.oncall.read",
 	},
 	Viewer: {
 		"account.use",
@@ -354,6 +360,7 @@ var grants = map[Role][]Permission{
 		"project.read", "project.members.read",
 		"monitor.read", "incident.read", "postmortem.read",
 		"channel.read", "statuspage.read", "organization.statuspages.read", "specula.read",
+		"oncall.read", "organization.oncall.read",
 	},
 }
 
@@ -399,6 +406,10 @@ var operations = map[string]Permission{
 	"listapitokens":           "account.use",
 	"createapitoken":          "account.use",
 	"revokeapitoken":          "account.use",
+	// The Telegram account belongs to the user.
+	"gettelegramaccount":        "account.use",
+	"unlinktelegramaccount":     "account.use",
+	"createtelegramaccountcode": "account.use",
 
 	// Reading the organization's data.
 	"listmonitors":         "monitor.read",
@@ -433,11 +444,25 @@ var operations = map[string]Permission{
 	"updatespecula": "specula.manage",
 	"revokespecula": "specula.manage",
 
+	// On-call schedules belong to the organization. The service also asks for
+	// organization.oncall.read before it lets a project select one.
+	"listoncallschedules":  "organization.oncall.read",
+	"listoncallcontacts":   "organization.oncall.read",
+	"getoncallschedule":    "organization.oncall.read",
+	"createoncallschedule": "organization.oncall.manage",
+	"updateoncallschedule": "organization.oncall.manage",
+	"deleteoncallschedule": "organization.oncall.manage",
+	"createoncalloverride": "organization.oncall.manage",
+	"deleteoncalloverride": "organization.oncall.manage",
+	"getprojectoncall":     "oncall.read",
+	"setprojectoncall":     "project.update",
+
 	// Notification channels, members and invitations.
-	"createchannel": "channel.manage",
-	"updatechannel": "channel.manage",
-	"deletechannel": "channel.manage",
-	"testchannel":   "channel.manage",
+	"createchannel":           "channel.manage",
+	"updatechannel":           "channel.manage",
+	"deletechannel":           "channel.manage",
+	"testchannel":             "channel.manage",
+	"createtelegramgroupcode": "channel.manage",
 	// Renders a template with sample data; it touches no channel, so the permission alone decides.
 	"previewchanneltemplate": "channel.manage",
 	// Organization-wide usage counts: members and viewers learn about a reached limit
@@ -572,6 +597,10 @@ var operations = map[string]Permission{
 	"admindeleteuser":                      PlatformAdmin,
 	"adminrevokeusersessions":              PlatformAdmin,
 	"adminsetplatformadmin":                PlatformAdmin,
+	"admingettelegrambot":                  PlatformAdmin,
+	"adminsettelegrambot":                  PlatformAdmin,
+	"admindeletetelegrambot":               PlatformAdmin,
+	"admintesttelegrambot":                 PlatformAdmin,
 	"admingetemailsettings":                PlatformAdmin,
 	"adminupdateemailsettings":             PlatformAdmin,
 	"admindeleteemailsettings":             PlatformAdmin,

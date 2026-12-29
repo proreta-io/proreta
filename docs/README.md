@@ -5,6 +5,7 @@ Operator and contributor documentation for Proreta.
 ## Getting started
 - [Project overview](../README.md)
 - [Installation guide](install.md): prerequisites, install, upgrade, uninstall, troubleshooting
+- [Installing on one server with Docker](install-docker.md): Docker Compose with PostgreSQL and TLS included, backup, restore, upgrade
 - [Helm chart](../deploy/helm/proreta/README.md) and its [example values](../deploy/helm/proreta/values.example.yaml)
 - [Running locally](development.md): throwaway database in Docker, all processes with `go run`, no Kubernetes
 - [Contributing](../CONTRIBUTING.md): development setup, conventions, tests, migrations
@@ -13,6 +14,7 @@ Operator and contributor documentation for Proreta.
 ## Using Proreta
 - [Monitor requests](monitor-requests.md): method, headers and body of an HTTP check, the content check and the response time limit, what is stored and what is never shown
 - [TCP monitors](tcp-monitors.md): checking that a host accepts connections on a port, from Proreta's cloud or inside your network
+- [On-call schedule](on-call.md): day and night shifts, turns, overrides, who is on call now
 - [MCP for AI agents](mcp.md): turning on `/mcp`, creating an API token, connecting an agent, the tools and their limits
 
 ## Runbooks
@@ -25,6 +27,7 @@ Operator and contributor documentation for Proreta.
 | [Sign-in with Google and GitHub](runbooks/oauth.md) | OAuth clients, redirect URIs, Workspace domains, OAuth-only mode |
 | [Open registration](runbooks/registration.md) | The registration limit per client address, Cloudflare Turnstile: keys, Content-Security-Policy, what is sent, troubleshooting |
 | [Outgoing email](runbooks/email.md) | Optional SMTP, set up in Admin → Email: settings, what is sent, delivery and troubleshooting |
+| [Telegram bot](runbooks/telegram-bot.md) | The one bot of the installation: setting it, linked accounts and groups, the Acknowledge button, commands, security, troubleshooting |
 | [Telegram alert channels](runbooks/alerts-telegram.md) | Creating the bot, finding the chat ID, what is sent, retries, troubleshooting |
 | [Webhook alert channels](runbooks/alerts-webhook.md) | What a webhook channel sends, message templates and placeholders, JSON escaping, SSRF limits, retries |
 | [Specula executors](runbooks/specula.md) | Checking services inside your own network: registering, running the executor, sharing with projects, revoking |

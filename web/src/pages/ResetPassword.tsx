@@ -96,7 +96,8 @@ export default function ResetPassword() {
       <AuthScreen>
         <AuthHeading>Password changed</AuthHeading>
         <Alert tone="neutral" title="Your password is changed.">
-          You were signed out everywhere. Sign in with the new password.
+          You were signed out everywhere. Sign in with the new password. If you use Telegram,
+          connect it again in your profile.
         </Alert>
         {toLogin}
       </AuthScreen>

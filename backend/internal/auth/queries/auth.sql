@@ -143,3 +143,6 @@ VALUES (@tenant_id, @user_id, nullif(@role::text, ''));
 UPDATE memberships
 SET last_used_at = @used_at
 WHERE tenant_id = @tenant_id AND user_id = @user_id;
+
+-- name: UserUsable :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = @id AND status = 'active' AND NOT password_must_change)::boolean;

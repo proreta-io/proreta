@@ -53,6 +53,7 @@ import {
 } from "../../lib/incidents";
 import { canManageStatusPageOf, usePermissions } from "../../lib/permissions";
 import type { IncidentContext } from "./IncidentDetails";
+import { firstMatches, INCOMPLETE_LIST } from "./shared";
 
 function Panel({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -747,9 +748,12 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
   });
   const candidates = useQuery({
     queryKey: [...incidentKeys.incidentFindings(i.id), "picker"],
-    queryFn: () => listSecurityFindings(i.projectId ?? undefined, undefined),
+    queryFn: () =>
+      firstMatches(
+        (cursor) => listSecurityFindings(i.projectId ?? undefined, undefined, cursor),
+        (f) => f.incidentId === null && canManageFinding(can, f),
+      ),
     enabled: canLink,
-    select: (d) => d.items.filter((f) => f.incidentId === null && canManageFinding(can, f)),
   });
   const save = useMutation({
     mutationFn: ({ f, link }: { f: SecurityFinding; link: boolean }) =>
@@ -771,7 +775,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
   if (findings.isError || (findings.data && items.length === 0 && !can.anywhere("security.read"))) {
     return null;
   }
-  const toLink = candidates.data?.find((f) => f.id === choice);
+  const toLink = candidates.data?.items.find((f) => f.id === choice);
   return (
     <Panel id="findings-heading" title="Linked findings">
       {findings.isPending ? (
@@ -804,7 +808,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
           ))}
         </ul>
       )}
-      {canLink && (candidates.data?.length ?? 0) > 0 && (
+      {canLink && (candidates.data?.items.length ?? 0) > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <Select
             aria-label="Link a finding"
@@ -813,7 +817,7 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
             className="min-w-0 flex-1"
           >
             <option value="">Link a finding…</option>
-            {candidates.data?.map((f) => (
+            {candidates.data?.items.map((f) => (
               <option key={f.id} value={f.id}>
                 FND-{f.number} {f.title}
               </option>
@@ -828,6 +832,9 @@ export function FindingsPanel({ ctx }: { ctx: IncidentContext }) {
             Link
           </Button>
         </div>
+      )}
+      {canLink && candidates.data?.more && (
+        <p className="text-caption text-muted-foreground">{INCOMPLETE_LIST}</p>
       )}
       {can.anywhere("security.read") && (
         <Link to="/security-findings" className="self-start underline">

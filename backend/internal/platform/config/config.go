@@ -297,7 +297,8 @@ type Bootstrap struct {
 	SecretFile string
 }
 
-// shutdownTimeout leaves 5 s of the chart's 30 s termination grace period for the process to exit.
+// shutdownTimeout and the chart's 5 s pause before the stop leave 5 s of its 35 s termination grace
+// period for the process to exit.
 const shutdownTimeout = 25 * time.Second
 
 // The lowest argon2id cost accepted in the admin hash (OWASP minimum: 19 MiB, 2 passes).

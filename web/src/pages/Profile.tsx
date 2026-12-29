@@ -11,6 +11,7 @@ import {
 } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
 import ApiTokens from "./ApiTokens";
+import TelegramAccountSection from "./TelegramAccountSection";
 import ChangePasswordForm from "../components/ChangePasswordForm";
 import { useToast } from "../components/Toasts";
 import {
@@ -102,7 +103,8 @@ export default function Profile() {
             Change password
           </h2>
           <p className="max-w-[60ch] text-muted-foreground">
-            Your other devices are signed out when the password changes.
+            When the password changes, your other devices are signed out, your API tokens stop
+            working, and Telegram is disconnected.
             {auth.session?.currentPasswordRequired === false
               ? " You have just signed in with a provider, so you do not need the current password for the first 10 minutes."
               : matchingProvider &&
@@ -111,6 +113,7 @@ export default function Profile() {
           <ChangePasswordForm />
         </section>
       )}
+      <TelegramAccountSection />
       <section aria-labelledby="api-tokens-heading" className="flex flex-col gap-3">
         <h2 id="api-tokens-heading" className="text-lead font-semibold">
           API tokens

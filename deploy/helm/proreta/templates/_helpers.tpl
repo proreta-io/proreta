@@ -448,6 +448,20 @@ installation hosts, abuse URL, ask endpoint). Args: dict ctx, process
 {{- end }}
 
 {{/*
+A pause before a pod that serves requests stops. The sleep action needs Kubernetes 1.30; the backend
+image has no shell for an exec action. Arg: root context.
+*/}}
+{{- define "proreta.preStop" -}}
+{{- if semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version }}
+# The pod keeps its port open until the Service and the gateway no longer send requests to it.
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 5
+{{- end }}
+{{- end }}
+
+{{/*
 Backend Deployment (api / worker / jobs / statuspage). Args: dict
   ctx, component, cfg (component values), env (pre-rendered env list yaml), httpPort (0 = none),
   askPort (optional, the TLS ask listener of the statuspage; 0 or absent = none)
@@ -536,6 +550,9 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 3
+          {{- if .httpPort }}
+          {{- include "proreta.preStop" $ctx | nindent 10 }}
+          {{- end }}
           resources:
             {{- toYaml .cfg.resources | nindent 12 }}
           securityContext:

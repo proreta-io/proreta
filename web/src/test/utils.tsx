@@ -41,6 +41,20 @@ export function mockApi(routes: Record<string, Handler>) {
         : [];
       return json(permissionsBody(who.role, projects));
     }
+    // Most installations have no on-call schedule; the dashboard asks on every load.
+    if (!handler && request.method === "GET" && url.pathname === "/api/v1/on-call/schedules")
+      return json({ items: [] });
+    if (
+      !handler &&
+      request.method === "GET" &&
+      /^\/api\/v1\/projects\/[^/]+\/on-call$/.test(url.pathname)
+    )
+      return json({ schedule: null, now: null });
+    // Nor a Telegram bot; the schedules, the profile and the channels ask for it.
+    if (!handler && request.method === "GET" && url.pathname === "/api/v1/on-call/contacts")
+      return json({ telegramBot: false, telegramUserIds: [] });
+    if (!handler && request.method === "GET" && url.pathname === "/api/v1/telegram/account")
+      return json({ botUsername: null, linked: false, active: false, name: null, linkedAt: null });
     if (!handler) return problem(501, "Not implemented yet");
     return handler(request);
   });

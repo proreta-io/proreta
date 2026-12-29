@@ -68,7 +68,7 @@ func (m *Manager) monitorLink(ctx context.Context, a Actor, id, monitorID uuid.U
 }
 
 // LinkProject lists a project as affected by an organization incident: the project shows the
-// incident and its channels are notified.
+// incident and, while it is open, its channels are notified.
 func (m *Manager) LinkProject(ctx context.Context, a Actor, id, project uuid.UUID) (Incident, error) {
 	return m.projectLink(ctx, a, id, project, true)
 }
@@ -126,7 +126,7 @@ func (m *Manager) projectLink(ctx context.Context, a Actor, id, project uuid.UUI
 		if out, err = m.get(ctx, q, a, id); err != nil {
 			return err
 		}
-		if link {
+		if link && out.ResolvedAt == nil {
 			// The teams linked later get the same opening message the first channels got.
 			return m.notifyChannels(ctx, q, a, out, notify.EventIncidentOpened, "", "", &project)
 		}

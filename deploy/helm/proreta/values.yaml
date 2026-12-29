@@ -256,7 +256,7 @@ strategy:
     maxUnavailable: 0
 
 revisionHistoryLimit: 3
-terminationGracePeriodSeconds: 30
+terminationGracePeriodSeconds: 35
 
 serviceAccount:
   annotations: {}

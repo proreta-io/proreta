@@ -395,7 +395,9 @@ export interface paths {
      *     and ends every session of the user, in
      *     every organization, including the current one; the answer carries a new session in the
      *     same organization (a new cookie and a new CSRF token), so the caller stays signed in
-     *     and its other devices are signed out. Any role, and also the platform admin, whose
+     *     and its other devices are signed out. The API tokens of the user stop working, and a linked
+     *     Telegram account is disconnected: a page reaches the user only after they connect it again.
+     *     Any role, and also the platform admin, whose
      *     password then stays as chosen: the hash in the deployment's Secret is applied only while
      *     the password was never changed here. This is one of the three operations a session with
      *     `mustChangePassword` may call; the current password is still required, and the answer's
@@ -1311,6 +1313,176 @@ export interface paths {
      */
     get: operations["getSpeculaSlotLosses"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/on-call/contacts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Who can be reached
+     * @description Which members of the organization connected Telegram, so that the bot can page them. Every
+     *     organization role reads it, like the schedules. It never gives a Telegram ID or name.
+     */
+    get: operations["listOnCallContacts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the on-call schedules
+     * @description Every schedule of the organization by name, with its settings and who is on call now. Every
+     *     organization role reads them. A person without an organization role gets 403, and reads
+     *     `getProjectOnCall` instead.
+     */
+    get: operations["listOnCallSchedules"];
+    put?: never;
+    /**
+     * Create an on-call schedule
+     * @description Organization owners and maintainers. The settings are in force at once; the first day of a
+     *     shift says when that shift starts. `gaps` of the answer shows the times without a shift.
+     *     Business-rule failures (shifts that overlap, an unknown time zone, a person who is not an
+     *     active member of the organization, a name in use) are 422 with `fieldErrors`. An organization
+     *     can have 50 schedules. Audited as `on_call.schedule_created`.
+     */
+    post: operations["createOnCallSchedule"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules/{scheduleId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * One on-call schedule
+     * @description Every organization role.
+     */
+    get: operations["getOnCallSchedule"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an on-call schedule
+     * @description Deletes the schedule and its overrides. A schedule that a project selects is not deleted: 409
+     *     `urn:proreta:problem:on-call-schedule-in-use`. Audited as `on_call.schedule_deleted`.
+     */
+    delete: operations["deleteOnCallSchedule"];
+    options?: never;
+    head?: never;
+    /**
+     * Rename a schedule or change its settings
+     * @description Changes the given fields. `rotation` never edits the settings in force: it plans new settings
+     *     that start at `startsAt`, exactly then, also in the middle of a shift. Without `startsAt` they
+     *     start when the running shift ends (at once when no shift runs), so the person on call does not
+     *     change before that. A schedule has one planned change (`planned`); a new one replaces it. To
+     *     cancel a planned change, send the current settings again with `startsAt` set to now. Every
+     *     person in `rotation` must be an active member of the organization. Audited as `on_call.schedule_updated`.
+     */
+    patch: operations["updateOnCallSchedule"];
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules/{scheduleId}/overrides": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Put one person on call for a time
+     * @description From `startsAt` (included) to `endsAt` (excluded) the person is on call whatever the shifts
+     *     say, for example for a vacation or a swap. It may cover a part of a shift, several shifts or a
+     *     time without a shift. Overrides of one schedule cannot overlap, and end within a year; a
+     *     schedule can have 100 that have not ended. Audited as `on_call.override_created`.
+     */
+    post: operations["createOnCallOverride"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/on-call/schedules/{scheduleId}/overrides/{overrideId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+        /** @description Override id; a value that is not a UUID is answered with 400 */
+        overrideId: components["parameters"]["OnCallOverrideId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete an override
+     * @description The shifts decide again at once. Audited as `on_call.override_deleted`.
+     */
+    delete: operations["deleteOnCallOverride"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/projects/{projectId}/on-call": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Who is on call for a project now
+     * @description Every role in the project. The answer names the person on call now, also when the reader has
+     *     only a project role and does not see the other people of the organization. `schedule` is null
+     *     when the project selects no schedule, and `now` is then null too.
+     */
+    get: operations["getProjectOnCall"];
+    /**
+     * Select the on-call schedule of a project
+     * @description Owners and maintainers of the project who also have a role in the organization, because the
+     *     choice is between the schedules of the organization. `scheduleId` null selects none. Audited as
+     *     `project.on_call_schedule_changed`.
+     */
+    put: operations["setProjectOnCall"];
     post?: never;
     delete?: never;
     options?: never;
@@ -3064,6 +3236,140 @@ export interface paths {
      *     `admin.email_test.sent` (the recipient's domain only). Platform admins only.
      */
     post: operations["adminSendTestEmail"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/telegram-bot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The Telegram bot of the installation
+     * @description The bot that organizations link their groups and people their accounts to, and the state of its
+     *     connection. Without a bot Proreta makes no request to Telegram for it. The token is
+     *     write-only: it is never returned. Platform admins only.
+     */
+    get: operations["adminGetTelegramBot"];
+    /**
+     * Set the Telegram bot
+     * @description Asks Telegram which bot the token belongs to and stores the token encrypted. A new token of
+     *     the same bot keeps every link. Another bot makes the linked groups fail and the linked accounts
+     *     inactive until they are linked again; they work again when the earlier bot comes back.
+     *     422 on `token` when it is not a bot token or Telegram does not know it, 502 when Telegram cannot
+     *     be reached. Audited as `admin.telegram_bot.updated`. Platform admins only.
+     */
+    put: operations["adminSetTelegramBot"];
+    post?: never;
+    /**
+     * Remove the Telegram bot
+     * @description Erases the token. The linked groups fail and the linked accounts are inactive until the same bot is
+     *     set again. Audited as `admin.telegram_bot.removed`. Platform admins only.
+     */
+    delete: operations["adminDeleteTelegramBot"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/telegram-bot/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test the Telegram bot
+     * @description Asks Telegram for the bot and, when the admin has linked a Telegram account, sends a test message
+     *     to it. 409 `urn:proreta:problem:telegram-bot-missing` when no bot is set, 502 when Telegram
+     *     refuses or cannot be reached. Limited like the test email (429 with Retry-After). Platform
+     *     admins only.
+     */
+    post: operations["adminTestTelegramBot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/telegram/account": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The Telegram account of the current user
+     * @description Whether the installation has a Telegram bot and which Telegram account the user has linked with it. The link
+     *     belongs to the user, not to the organization. Any role.
+     */
+    get: operations["getTelegramAccount"];
+    put?: never;
+    post?: never;
+    /**
+     * Unlink the Telegram account
+     * @description Removes the link and an open code; no error when there is none. Audited as
+     *     `account.telegram_unlinked`. Any role.
+     */
+    delete: operations["unlinkTelegramAccount"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/telegram/account/codes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a code that links a Telegram account
+     * @description Returns a link that opens a private chat with the bot. The Telegram account that starts the
+     *     bot with it is linked to the user. The code works once, for 10 minutes, and replaces an
+     *     earlier one. The bot refuses a Telegram account that is linked to another active user.
+     *     409 `urn:proreta:problem:telegram-bot-missing` when no bot is set. An API token
+     *     cannot make a code. Any role.
+     */
+    post: operations["createTelegramAccountCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/telegram/group-codes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a code that links a Telegram group
+     * @description Returns a link that adds the bot to a group, and a command to send in a group the bot is in
+     *     already. The group becomes a channel of type `telegram_bot`: of `projectId`, of the whole
+     *     organization (`organizationWide`), or of the Default project; with `channelId` an existing
+     *     channel of that type moves to the group. Only the person who made the code can use it, with a linked
+     *     Telegram account, once, for 10 minutes. 409 `urn:proreta:problem:telegram-bot-missing` when no bot is
+     *     set. An API token cannot make a code. Needs `channel.manage` in the project (through the
+     *     organization role for an organization-wide channel).
+     */
+    post: operations["createTelegramGroupCode"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5007,10 +5313,10 @@ export interface components {
       items: components["schemas"]["Incident"][];
     };
     /**
-     * @description `slack_webhook`: a Slack Incoming Webhook; `webhook`: any https endpoint, which receives the channel's message template as a POST; `telegram`: a Telegram chat that a bot writes to
+     * @description `slack_webhook`: a Slack Incoming Webhook; `webhook`: any https endpoint, which receives the channel's message template as a POST; `telegram`: a Telegram chat that a bot of your own writes to; `telegram_bot`: a Telegram group linked to the bot of the installation (`createTelegramGroupCode`, never `createChannel`)
      * @enum {string}
      */
-    ChannelType: "slack_webhook" | "webhook" | "telegram";
+    ChannelType: "slack_webhook" | "webhook" | "telegram" | "telegram_bot";
     /**
      * @description `down`: a monitor went down (and reminders while it stays down); `recovered`: it is back up; `tls_expiring`: its TLS certificate expires within 14 days; `agent_offline`: a Specula has been silent for 3 minutes; `agent_online`: it is heard again; `incident_opened`, `incident_updated` (a public update or a status change) and `incident_resolved`: a manual or security incident of the channel's project (organization-wide channels do not get them)
      * @enum {string}
@@ -5109,7 +5415,7 @@ export interface components {
       /** @description The message template of a `webhook` channel (not a secret); absent for the other types and when `configHidden` is true */
       bodyTemplate?: string;
       /**
-       * @description The chat of a `telegram` channel (not a secret); absent for the other types and when `configHidden` is true
+       * @description The chat of a `telegram` or `telegram_bot` channel (not a secret); absent for the other types and when `configHidden` is true
        * @example -1001234567890
        */
       chatId?: string;
@@ -5300,6 +5606,184 @@ export interface components {
       type: components["schemas"]["MonitorLocationType"];
       /** Format: uuid */
       speculaId?: string;
+    };
+    /**
+     * @description A shift in the local time of the schedule. An `end` that is not after `start` is on the next
+     *     day, and equal times are a shift of 24 hours. A shift that passes midnight belongs to the day
+     *     on which it starts. A local time that the clock skips means the moment of the clock change,
+     *     and one that occurs twice means the first.
+     */
+    OnCallShift: {
+      /** @example Night */
+      name: string;
+      /** @example 21:00 */
+      start: string;
+      /** @example 09:00 */
+      end: string;
+      /** @description The days of the week on which the shift starts, 1 (Monday) to 7 (Sunday) */
+      days: number[];
+      /** @description The people in the order of their turns; the first one starts on `firstDay`. A person may be in the list more than once */
+      userIds: string[];
+      /** @description How many calendar days one person keeps the shift, 7 for a week. Days on which the shift does not start count too */
+      turnDays: number;
+      /**
+       * Format: date
+       * @description The date from which the shift exists
+       */
+      firstDay: string;
+    };
+    /** @description The settings of a schedule. Shifts must not overlap */
+    OnCallRotationInput: {
+      /**
+       * @description IANA time zone
+       * @example Europe/Kyiv
+       */
+      timeZone: string;
+      shifts: components["schemas"]["OnCallShift"][];
+    };
+    /** @description New settings of a schedule and when they start */
+    OnCallRotationChange: {
+      /**
+       * @description IANA time zone
+       * @example Europe/Kyiv
+       */
+      timeZone: string;
+      shifts: components["schemas"]["OnCallShift"][];
+      /**
+       * Format: date-time
+       * @description When the new settings start, not in the past and within a year. Default is the end of the running shift
+       */
+      startsAt?: string;
+    };
+    OnCallInterval: {
+      /** Format: date-time */
+      from: string;
+      /**
+       * Format: date-time
+       * @description Excluded
+       */
+      to: string;
+    };
+    OnCallRotation: {
+      /** @description IANA time zone */
+      timeZone: string;
+      shifts: components["schemas"]["OnCallShift"][];
+      /**
+       * Format: date-time
+       * @description When these settings took or take effect
+       */
+      startsAt: string;
+      /**
+       * @description The times without a shift in 14 days: from now for the current settings (up to the start of
+       *     the planned ones), from their start for planned ones. Overrides are not counted.
+       */
+      gaps: components["schemas"]["OnCallInterval"][];
+    };
+    OnCallContacts: {
+      /** @description False while the installation has no bot; then nobody can connect Telegram */
+      telegramBot: boolean;
+      /**
+       * @description The active members who connected Telegram to the bot of the installation. A member who
+       *     is not here cannot get a page. An account that was linked with an earlier bot does not
+       *     count.
+       */
+      telegramUserIds: string[];
+    };
+    OnCallPerson: {
+      /** Format: uuid */
+      userId: string;
+      /** @description Empty when the person has not set one or the account was deleted */
+      displayName: string;
+      /**
+       * @description False when the person left the organization or the account is not active. The person keeps
+       *     the place in the shifts, so the turns of the others do not move; replace the person or
+       *     add an override.
+       */
+      available: boolean;
+    };
+    OnCallOverride: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      userId: string;
+      /** Format: date-time */
+      startsAt: string;
+      /**
+       * Format: date-time
+       * @description Excluded
+       */
+      endsAt: string;
+    };
+    OnCallOverrideCreate: {
+      /**
+       * Format: uuid
+       * @description An active member of the organization
+       */
+      userId: string;
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date-time */
+      endsAt: string;
+    };
+    /** @description Who is on call at the moment of the request */
+    OnCallNow: {
+      /** @description Null when nobody is on call */
+      person: components["schemas"]["OnCallPerson"] | null;
+      /** @description The name of the running shift; null when nobody is on call or an override decides */
+      shift: string | null;
+      /** @description Whether an override decides */
+      override: boolean;
+      /**
+       * Format: date-time
+       * @description When the person on call changes, or when the next person starts if nobody is on call. Null
+       *     when that does not happen within 366 days.
+       */
+      until: string | null;
+    };
+    OnCallSchedule: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      current: components["schemas"]["OnCallRotation"];
+      /** @description The change of the settings that has not started yet */
+      planned: components["schemas"]["OnCallRotation"] | null;
+      /** @description The overrides that have not ended, in the order of their start */
+      overrides: components["schemas"]["OnCallOverride"][];
+      /** @description The projects that select the schedule */
+      projectIds: string[];
+      /** @description Everybody the shifts and the overrides name */
+      people: components["schemas"]["OnCallPerson"][];
+      now: components["schemas"]["OnCallNow"];
+    };
+    OnCallScheduleList: {
+      items: components["schemas"]["OnCallSchedule"][];
+    };
+    OnCallScheduleCreate: {
+      /**
+       * @description Unique in the organization, ignoring case
+       * @example Backend
+       */
+      name: string;
+      rotation: components["schemas"]["OnCallRotationInput"];
+    };
+    OnCallScheduleUpdate: {
+      name?: string;
+      rotation?: components["schemas"]["OnCallRotationChange"];
+    };
+    ProjectOnCall: {
+      schedule: components["schemas"]["OnCallScheduleRef"] | null;
+      now: components["schemas"]["OnCallNow"] | null;
+    };
+    OnCallScheduleRef: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description IANA time zone of the settings in force */
+      timeZone: string;
+    };
+    ProjectOnCallPut: {
+      /** Format: uuid */
+      scheduleId: string | null;
     };
     ChannelList: {
       items: components["schemas"]["Channel"][];
@@ -5626,6 +6110,61 @@ export interface components {
      * @enum {string}
      */
     AdminEmailTls: "starttls" | "tls" | "none";
+    AdminTelegramBot: {
+      /** @description Whether a bot is set */
+      configured: boolean;
+      /** @description The bot's username without `@` */
+      username: string | null;
+      /** @description The numeric id of the bot */
+      botId: string | null;
+      /**
+       * Format: date-time
+       * @description When Proreta last read the messages of the bot
+       */
+      lastReadAt: string | null;
+      /** @description Why the last read failed, null when it did not: `conflict` (another program reads this bot, or it has a webhook), `bad_token` (the token was revoked), `rate_limited`, or a connection failure such as `connect`, `dns`, `tls`, `timeout`, `blocked_address`, `http_status`, `other` */
+      error: string | null;
+      /** Format: date-time */
+      updatedAt: string | null;
+    };
+    AdminTelegramBotUpdate: {
+      /** @description The bot token from @BotFather. It is never returned. */
+      token: string;
+    };
+    AdminTelegramBotTest: {
+      username: string;
+      /** @description Whether a test message went to the linked Telegram account of the admin; false when none is linked */
+      messageSent: boolean;
+    };
+    TelegramAccount: {
+      /** @description The bot of the installation, null while none is set */
+      botUsername: string | null;
+      linked: boolean;
+      /** @description False when the account was linked with an earlier bot; link it again */
+      active: boolean;
+      /** @description The name of the Telegram account when it was linked */
+      name: string | null;
+      /** Format: date-time */
+      linkedAt: string | null;
+    };
+    TelegramCode: {
+      /** @description Opens Telegram and sends the code to the bot */
+      url: string;
+      /** @description What to send in a group instead; null for an account */
+      command: string | null;
+      /** Format: date-time */
+      expiresAt: string;
+    };
+    TelegramGroupCodeCreate: {
+      /** Format: uuid */
+      projectId?: string;
+      organizationWide?: boolean;
+      /**
+       * Format: uuid
+       * @description Link this channel again instead of making one; not with the other two
+       */
+      channelId?: string;
+    };
     AdminEmailTestResult: {
       /** @enum {string} */
       state: "pending" | "succeeded" | "failed";
@@ -6708,7 +7247,7 @@ export interface components {
       /**
        * @description What happened, for example `created`, `status_changed`, `update_posted`, `note_added`,
        *     `evidence_added`, `acknowledged`, `commander_changed`, `monitor_linked`,
-       *     `page_published`, `followup_added`, `deadline_added`, `access_granted`, `redacted` or
+       *     `page_published`, `paged`, `page_ended`, `followup_added`, `deadline_added`, `access_granted`, `redacted` or
        *     `resolved`; new kinds may be added
        */
       kind: string;
@@ -7154,6 +7693,7 @@ export interface components {
      *     | `urn:proreta:problem:email-taken` | 409 | The email is already registered |
      *     | `urn:proreta:problem:invitation-email-mismatch` | 409 | The invitation is bound to another email address than the one used |
      *     | `urn:proreta:problem:email-settings-conflict` | 409 | The email settings do not allow this now: no server configured, no successful test of the current settings, or a test already pending |
+     *     | `urn:proreta:problem:telegram-bot-missing` | 409 | The platform admin has not set a Telegram bot |
      *     | `urn:proreta:problem:plan-limit-reached` | 409 | The plan allows no more of a resource; carries `limit` and `max` |
      *     | `urn:proreta:problem:system-plan` | 409 | The seeded plan (Internal) cannot be deleted |
      *     | `urn:proreta:problem:plan-in-use` | 409 | An organization, a deleted one too, is still on the plan |
@@ -7179,6 +7719,7 @@ export interface components {
      *     | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
      *     | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
      *     | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
+     *     | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule |
      *     | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
      *     | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
      *     | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |
@@ -7333,6 +7874,10 @@ export interface components {
     MonitorId: string;
     /** @description Specula id; a value that is not a UUID is answered with 400 */
     SpeculaId: string;
+    /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+    OnCallScheduleId: string;
+    /** @description Override id; a value that is not a UUID is answered with 400 */
+    OnCallOverrideId: string;
     /** @description Notification channel id; a value that is not a UUID is answered with 400 */
     ChannelId: string;
     /** @description Plan key (a slug) */
@@ -9144,6 +9689,310 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listOnCallContacts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The contacts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallContacts"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  listOnCallSchedules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedules */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallScheduleList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OnCallScheduleCreate"];
+      };
+    };
+    responses: {
+      /** @description The created schedule */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedule */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  updateOnCallSchedule: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OnCallScheduleUpdate"];
+      };
+    };
+    responses: {
+      /** @description The updated schedule */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createOnCallOverride: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OnCallOverrideCreate"];
+      };
+    };
+    responses: {
+      /** @description The schedule with the override */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OnCallSchedule"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteOnCallOverride: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description On-call schedule id; a value that is not a UUID is answered with 400 */
+        scheduleId: components["parameters"]["OnCallScheduleId"];
+        /** @description Override id; a value that is not a UUID is answered with 400 */
+        overrideId: components["parameters"]["OnCallOverrideId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getProjectOnCall: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedule of the project and who is on call */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectOnCall"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      default: components["responses"]["Error"];
+    };
+  };
+  setProjectOnCall: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path: {
+        /** @description Project id; a value that is not a UUID is answered with 400 */
+        projectId: components["parameters"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectOnCallPut"];
+      };
+    };
+    responses: {
+      /** @description The schedule of the project and who is on call */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectOnCall"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };
@@ -11931,6 +12780,220 @@ export interface operations {
       409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminGetTelegramBot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The bot, or `configured` false */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminTelegramBot"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminSetTelegramBot: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminTelegramBotUpdate"];
+      };
+    };
+    responses: {
+      /** @description The bot after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminTelegramBot"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      422: components["responses"]["UnprocessableEntity"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminDeleteTelegramBot: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The bot is removed, or there was none */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  adminTestTelegramBot: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Telegram accepted the token */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminTelegramBotTest"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+      429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getTelegramAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The link of the user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelegramAccount"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      default: components["responses"]["Error"];
+    };
+  };
+  unlinkTelegramAccount: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Telegram account is linked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createTelegramAccountCode: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The code */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelegramCode"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createTelegramGroupCode: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TelegramGroupCodeCreate"];
+      };
+    };
+    responses: {
+      /** @description The code */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelegramCode"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };
