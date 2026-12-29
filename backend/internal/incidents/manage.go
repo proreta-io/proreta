@@ -65,7 +65,7 @@ const (
 	MaxEventBody          = 20000
 	// MaxEvents caps the notes, updates and evidence of an incident; lifecycle entries go on
 	// to MaxTimeline, and acknowledging, resolving, unpublishing and redacting are never
-	// refused. Entries of the monitor do not count.
+	// refused. Entries of the monitor and its automatic pages do not count.
 	MaxEvents        = 1000
 	MaxTimeline      = 2000
 	MaxFollowups     = 100

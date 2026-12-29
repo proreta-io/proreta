@@ -52,7 +52,7 @@ type eventInput struct {
 // appendEvent writes a timeline entry by the actor, within the per-incident caps: notes, updates
 // and evidence stop at MaxEvents entries, other entries at MaxTimeline, and the entries that
 // acknowledge or close an incident or take it off a page always go in, so a full timeline never
-// blocks them. Entries of the monitor do not count: a flapping one writes thousands. The caller holds the incident's row lock, so the count is exact.
+// blocks them. Entries of the monitor and its automatic pages do not count: a flapping one writes thousands. The caller holds the incident's row lock, so the count is exact.
 func (m *Manager) appendEvent(ctx context.Context, q *incidentsdb.Queries, a Actor, incidentID uuid.UUID, in eventInput) (Event, error) {
 	if !closing(in) {
 		n, err := q.CountEvents(ctx, incidentsdb.CountEventsParams{TenantID: a.TenantID, IncidentID: incidentID})
