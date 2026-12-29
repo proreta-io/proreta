@@ -5,6 +5,7 @@ Operator and contributor documentation for Proreta.
 ## Getting started
 - [Project overview](../README.md)
 - [Installation guide](install.md): prerequisites, install, upgrade, uninstall, troubleshooting
+- [Installing on one server with Docker](install-docker.md): Docker Compose with PostgreSQL and TLS included, backup, restore, upgrade
 - [Helm chart](../deploy/helm/proreta/README.md) and its [example values](../deploy/helm/proreta/values.example.yaml)
 - [Running locally](development.md): throwaway database in Docker, all processes with `go run`, no Kubernetes
 - [Contributing](../CONTRIBUTING.md): development setup, conventions, tests, migrations

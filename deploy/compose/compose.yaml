@@ -1,0 +1,176 @@
+# Proreta on one server: PostgreSQL, the backend processes, the web app and Caddy (TLS) in front.
+# ./setup.sh writes .env with the settings and secrets. Guide: docs/install-docker.md
+name: proreta
+
+x-service: &service
+  restart: unless-stopped
+  # Docker keeps container logs without a limit by default, which fills the disk of a small server.
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-backend: &backend
+  <<: *service
+  image: ghcr.io/proreta-io/proreta-backend:${PRORETA_VERSION:?run ./setup.sh first}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # worker and jobs finish running checks and deliveries first (25 s, then 15 s to store the results).
+  stop_grace_period: 45s
+  networks: [db, default]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+
+x-api-url: &api-url
+  PRORETA_DATABASE_URL: postgres://proreta_api:${DB_API_PASSWORD}@postgres:5432/proreta?sslmode=disable
+x-worker-url: &worker-url
+  PRORETA_DATABASE_URL: postgres://proreta_worker:${DB_WORKER_PASSWORD}@postgres:5432/proreta?sslmode=disable
+x-statuspage-url: &statuspage-url
+  PRORETA_DATABASE_URL: postgres://proreta_statuspage:${DB_STATUSPAGE_PASSWORD}@postgres:5432/proreta?sslmode=disable
+x-public-url: &public-url
+  PRORETA_PUBLIC_URL: https://${PRORETA_DOMAIN}
+x-encryption: &encryption
+  PRORETA_ENCRYPTION_KEYS: ${PRORETA_ENCRYPTION_KEYS}
+  PRORETA_ENCRYPTION_ACTIVE_KEY_ID: ${PRORETA_ENCRYPTION_ACTIVE_KEY_ID}
+x-request: &request
+  PRORETA_REQUEST_KEYS: ${PRORETA_REQUEST_KEYS}
+  PRORETA_REQUEST_ACTIVE_KEY_ID: ${PRORETA_REQUEST_ACTIVE_KEY_ID}
+x-guard: &guard
+  PRORETA_BLOCKED_CIDRS: ${PRORETA_BLOCKED_CIDRS:-}
+# Caddy is the one proxy in front. It sets X-Forwarded-For and X-Forwarded-Proto itself.
+x-proxy: &proxy
+  PRORETA_TRUSTED_PROXY_HOPS: "1"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [db]
+    healthcheck:
+      # Over TCP: during the first start the image runs a temporary server on the socket only.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Creates the database and its roles with the passwords of .env. Does nothing once they are ready.
+  bootstrap:
+    <<: *backend
+    command: [/app/proretactl, db, bootstrap]
+    restart: "no"
+    # Compose cannot write an inline config into a read-only container.
+    read_only: false
+    networks: [db]
+    depends_on:
+      postgres: {condition: service_healthy}
+    configs:
+      - source: db-secret
+        target: /run/db.secret
+    environment:
+      PRORETA_BOOTSTRAP_HOST: postgres
+      PRORETA_BOOTSTRAP_ADMIN_USER: postgres
+      PRORETA_BOOTSTRAP_ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
+      PRORETA_BOOTSTRAP_SSLMODE: disable
+      PRORETA_BOOTSTRAP_SECRET_FILE: /run/db.secret
+
+  migrate:
+    <<: *backend
+    command: [/app/migrate]
+    restart: "no"
+    networks: [db]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    environment:
+      PRORETA_MIGRATE_DATABASE_URL: postgres://proreta_owner:${DB_OWNER_PASSWORD}@postgres:5432/proreta?sslmode=disable
+
+  api:
+    <<: *backend
+    command: [/app/api]
+    environment:
+      <<: [*api-url, *public-url, *encryption, *request, *guard, *proxy]
+      PRORETA_ADMIN_LOGIN: ${PRORETA_ADMIN_LOGIN}
+      PRORETA_ADMIN_PASSWORD_HASH: ${PRORETA_ADMIN_PASSWORD_HASH}
+      PRORETA_SESSION_TTL: 24h
+      PRORETA_MCP_ENABLED: ${PRORETA_MCP_ENABLED:-false}
+      PRORETA_PASSWORD_LOGIN_ENABLED: ${PRORETA_PASSWORD_LOGIN_ENABLED:-true}
+      PRORETA_OAUTH_GOOGLE_CLIENT_ID: ${PRORETA_OAUTH_GOOGLE_CLIENT_ID:-}
+      PRORETA_OAUTH_GOOGLE_CLIENT_SECRET: ${PRORETA_OAUTH_GOOGLE_CLIENT_SECRET:-}
+      PRORETA_OAUTH_GITHUB_CLIENT_ID: ${PRORETA_OAUTH_GITHUB_CLIENT_ID:-}
+      PRORETA_OAUTH_GITHUB_CLIENT_SECRET: ${PRORETA_OAUTH_GITHUB_CLIENT_SECRET:-}
+      PRORETA_OAUTH_ALLOWED_DOMAINS: ${PRORETA_OAUTH_ALLOWED_DOMAINS:-}
+
+  # Runs the checks. It never gets the encryption keys or the admin credentials.
+  worker:
+    <<: *backend
+    command: [/app/worker]
+    environment:
+      <<: [*worker-url, *request, *guard]
+
+  jobs:
+    <<: *backend
+    command: [/app/jobs]
+    environment:
+      <<: [*worker-url, *public-url, *encryption, *guard]
+
+  statuspage:
+    <<: *backend
+    command: [/app/statuspage]
+    environment:
+      <<: [*statuspage-url, *public-url, *proxy]
+      PRORETA_STATUSPAGE_COOKIE_KEY: ${PRORETA_STATUSPAGE_COOKIE_KEY}
+
+  # Only with COMPOSE_PROFILES=specula: the endpoint for executors in other networks.
+  speculagw:
+    <<: *backend
+    profiles: [specula]
+    command: [/app/speculagw]
+    environment:
+      <<: [*worker-url, *request, *proxy]
+      # worker (5), jobs (10) and this pool share the 20 connections of the role proreta_worker.
+      PRORETA_DATABASE_MAX_CONNS: "5"
+
+  web:
+    <<: *service
+    image: ghcr.io/proreta-io/proreta-web:${PRORETA_VERSION}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    <<: *service
+    image: caddy:2.11@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      PRORETA_DOMAIN: ${PRORETA_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+configs:
+  # The credentials file of `proretactl db bootstrap`. It is complete, so the command never writes to it.
+  db-secret:
+    content: |
+      owner_password=${DB_OWNER_PASSWORD}
+      api_password=${DB_API_PASSWORD}
+      worker_password=${DB_WORKER_PASSWORD}
+      statuspage_password=${DB_STATUSPAGE_PASSWORD}
+      owner_url=postgres://proreta_owner:${DB_OWNER_PASSWORD}@postgres:5432/proreta?sslmode=disable
+      api_url=postgres://proreta_api:${DB_API_PASSWORD}@postgres:5432/proreta?sslmode=disable
+      worker_url=postgres://proreta_worker:${DB_WORKER_PASSWORD}@postgres:5432/proreta?sslmode=disable
+      statuspage_url=postgres://proreta_statuspage:${DB_STATUSPAGE_PASSWORD}@postgres:5432/proreta?sslmode=disable
+
+networks:
+  # No route to the internet or to Caddy. Only the backend processes join it.
+  db:
+    internal: true
+
+volumes:
+  postgres:
+  caddy-data:
+  caddy-config:
