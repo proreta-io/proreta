@@ -90,7 +90,7 @@ Status changes, severity and detail changes, acknowledgement, commander, linked 
 - **Append-only:** entries are never changed or deleted. The database refuses an update or delete, whoever asks.
 - **Redaction:** a maintainer or owner (`incident.manage`) can redact a status message, update, note or evidence entry that should not have been written (`POST .../events/{eventId}/redact` with a `reason` of 1 to 500 characters). The text and data are replaced for good and the original is kept nowhere; the entry stays in place with an empty body and `redactedAt`, and a new internal `redacted` entry records who did it and why. Status pages are rebuilt. Redacting an entry twice, or an entry without text, is 409 `invalid-transition`.
 - **Erasure of a deleted user:** when a user account is deleted, the name stored with their timeline entries is removed and the link to the account cleared, in every organization. The text of their entries stays: it belongs to the incident record. If an entry contains personal data, redact it.
-- **Caps:** updates, notes and evidence stop when the timeline has 1 000 entries; status changes and the other recorded entries go on to 2 000 (409 `incident-limit`). Resolving, taking the incident off a status page and redacting always work, so a full timeline never keeps an incident open or public.
+- **Caps:** updates, notes and evidence stop when the timeline has 1 000 entries; status changes and the other recorded entries go on to 2 000 (409 `incident-limit`). The entries that the monitor makes (opened, recovered, reopened) do not count. Acknowledging, resolving, taking the incident off a status page and redacting always work, so a full timeline never keeps an incident open or public.
 
 ## Organization incidents
 
@@ -307,7 +307,7 @@ The security access never opens ordinary organization incidents, projects, monit
 | `gdpr_72h` | 72 hours after `awareAt` |
 | `nis2_early_24h` | 24 hours after `awareAt` |
 | `nis2_notification_72h` | 72 hours after `awareAt` |
-| `nis2_final_1m` | one month after `awareAt` |
+| `nis2_final_1m` | one month after `awareAt`; the last day of the next month when that month has no such date (31 January gives 28 or 29 February) |
 | `cra_early_24h` | 24 hours after `awareAt` |
 | `cra_final_14d` | 14 days after `mitigatedAt` (the fix); refused (422) until the incident is `mitigated` |
 | `custom` | the `dueAt` and `label` you give |
@@ -329,7 +329,7 @@ A preset needs `awareAt` (422 otherwise). At most 50 per incident. Marking one d
 |---|---|
 | Title, public title | 200 characters |
 | Summary | 10 000 characters |
-| Timeline | 20 000 characters per entry; updates, notes and evidence up to 1 000 entries, other entries up to 2 000; resolving, unpublishing and redacting are never refused |
+| Timeline | 20 000 characters per entry; updates, notes and evidence up to 1 000 entries, other entries up to 2 000, without the entries of the monitor; acknowledging, resolving, unpublishing and redacting are never refused |
 | Redaction reason | 500 characters |
 | Follow-ups | 100 per incident |
 | Deadlines | 50 per incident |

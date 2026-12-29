@@ -123,9 +123,12 @@ const rollupLookback = 3 * time.Hour
 // WriteSlot records the result of one slot of an autonomous executor in tx, a tenant transaction
 // of tenantID: the row is stored at res.CheckedAt (the slot), a row in an hour the rollup no
 // longer revisits marks that hour dirty, and the incident state machine runs as for any result.
-// There is no lease. late says the slot is a replay (see incidents.ResultInput.Late). The caller has validated the slot against the monitor's epoch. opened
-// and permanent have the meaning they have for Write.
-func (r Recorder) WriteSlot(ctx context.Context, tx pgx.Tx, tenantID, monitorID, locationID uuid.UUID, res checks.Result, late bool) (opened bool, permanent string, err error) {
+// There is no lease. late says the slot is a replay (see incidents.ResultInput.Late).
+// ended says the monitor was edited, paused or moved after the slot: the result belongs to the
+// history, but says nothing about the monitor as it is now, so the state machine does not run.
+// The caller has validated the slot against the monitor's epoch. opened and permanent have the
+// meaning they have for Write.
+func (r Recorder) WriteSlot(ctx context.Context, tx pgx.Tx, tenantID, monitorID, locationID uuid.UUID, res checks.Result, late, ended bool) (opened bool, permanent string, err error) {
 	if err := limitResponseTime(ctx, tx, tenantID, monitorID, &res); err != nil {
 		return false, "", err
 	}
@@ -144,6 +147,9 @@ func (r Recorder) WriteSlot(ctx context.Context, tx pgx.Tx, tenantID, monitorID,
 		if _, err := tx.Exec(ctx, `SELECT rollup_mark_dirty($1)`, res.CheckedAt); err != nil {
 			return false, "", err
 		}
+	}
+	if ended {
+		return false, "", nil
 	}
 	return r.apply(ctx, tx, tenantID, monitorID, locationID, now, late, res)
 }

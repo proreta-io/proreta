@@ -1105,6 +1105,7 @@ CREATE INDEX notification_deliveries_incident_channel_idx ON public.notification
 CREATE INDEX notification_deliveries_lease_idx ON public.notification_deliveries USING btree (lease_until) WHERE (status = 'in_progress'::text)
 CREATE INDEX notification_deliveries_monitor_open_idx ON public.notification_deliveries USING btree (monitor_id, created_at, id) WHERE (status = ANY (ARRAY['pending'::text, 'in_progress'::text]))
 CREATE UNIQUE INDEX notification_deliveries_pkey ON public.notification_deliveries USING btree (id)
+CREATE INDEX notification_deliveries_rate_limited_idx ON public.notification_deliveries USING btree (channel_id, next_attempt_at) WHERE (last_error = 'rate_limited'::text)
 CREATE INDEX notification_deliveries_ready_idx ON public.notification_deliveries USING btree (next_attempt_at) WHERE (status = 'pending'::text)
 CREATE INDEX notification_deliveries_specula_open_idx ON public.notification_deliveries USING btree (specula_id, created_at, id) WHERE ((specula_id IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'in_progress'::text])))
 CREATE INDEX notification_deliveries_tenant_created_idx ON public.notification_deliveries USING btree (tenant_id, created_at DESC)
@@ -1382,6 +1383,7 @@ status_page_domain_takeover(text,uuid,text[]) owner=proreta_owner definer=true a
 status_page_domains_due(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_domains_export(boolean) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 status_page_incident_impacts(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+status_page_incident_recoveries(uuid[]) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incident_updates(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_incidents(uuid,timestamp with time zone) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 status_page_member_access(text,bytea) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_statuspage=X/proreta_owner
@@ -2800,10 +2802,17 @@ AS $function$
         FOR UPDATE OF e SKIP LOCKED
     );
 
-    WITH eligible AS (
+    WITH heads AS (
+        -- The oldest open delivery of each subject and channel: a newer one waits for it.
+        SELECT DISTINCT ON (o.monitor_id, o.specula_id, o.channel_id)
+               o.id, o.tenant_id, o.channel_id, o.status, o.next_attempt_at, o.created_at
+        FROM notification_deliveries AS o
+        WHERE o.status IN ('pending', 'in_progress')
+        ORDER BY o.monitor_id, o.specula_id, o.channel_id, o.created_at, o.id
+    ), eligible AS (
         SELECT d.id, d.created_at,
                row_number() OVER (PARTITION BY d.channel_id ORDER BY d.created_at, d.id) AS rn
-        FROM notification_deliveries AS d
+        FROM heads AS d
         WHERE d.status = 'pending'
           AND d.next_attempt_at <= now()
           AND EXISTS (
@@ -2811,17 +2820,13 @@ AS $function$
               WHERE t.id = d.tenant_id AND t.status = 'active' AND t.deleted_at IS NULL
           )
           AND NOT EXISTS (
-              SELECT 1
-              FROM notification_deliveries AS o
-              WHERE o.monitor_id IS NOT DISTINCT FROM d.monitor_id
-                AND o.specula_id IS NOT DISTINCT FROM d.specula_id
-                AND o.channel_id = d.channel_id
-                AND o.status IN ('pending', 'in_progress')
-                AND (o.created_at, o.id) < (d.created_at, d.id)
-          )
-          AND NOT EXISTS (
               SELECT 1 FROM notification_deliveries AS p
               WHERE p.channel_id = d.channel_id AND p.status = 'in_progress'
+          )
+          -- A 429 is about the channel, not about one message: the others wait too.
+          AND NOT EXISTS (
+              SELECT 1 FROM notification_deliveries AS r
+              WHERE r.channel_id = d.channel_id AND r.last_error = 'rate_limited' AND r.next_attempt_at > now()
           )
     ), picked AS (
         SELECT e.id FROM eligible AS e
@@ -3189,6 +3194,9 @@ AS $function$
           AND (SELECT max(d.created_at) FROM notification_deliveries AS d
                WHERE d.incident_id = i.id AND d.channel_id = c.id AND d.kind IN ('opened', 'reminder'))
               <= now() - make_interval(mins => c.reminder_minutes)
+          -- A message still waits: more reminders would only pile up behind it.
+          AND NOT EXISTS (SELECT 1 FROM notification_deliveries AS d
+                          WHERE d.incident_id = i.id AND d.channel_id = c.id AND d.status IN ('pending', 'in_progress'))
         ORDER BY i.started_at, i.id, c.id
         LIMIT least(greatest(p_limit, 0), 1000)
     ),
@@ -3269,6 +3277,8 @@ CREATE OR REPLACE FUNCTION public.finish_delivery(p_id uuid, p_token uuid, p_sta
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+DECLARE
+    v_expired boolean;
 BEGIN
     IF p_status IS NULL OR p_status NOT IN ('sent', 'failed', 'pending', 'throttled') THEN
         RAISE EXCEPTION 'finish_delivery: invalid status' USING ERRCODE = '22023';
@@ -3276,16 +3286,15 @@ BEGIN
     IF p_status IN ('pending', 'throttled') AND p_retry_at IS NULL THEN
         RAISE EXCEPTION 'finish_delivery: retry_at is required for pending' USING ERRCODE = '22023';
     END IF;
+    -- The next reminder follows a failed one. Any other message is the only one of its kind.
+    SELECT d.created_at < now() - CASE WHEN d.kind = 'reminder' THEN interval '1 hour' ELSE interval '24 hours' END
+    INTO v_expired FROM notification_deliveries AS d WHERE d.id = p_id;
     UPDATE notification_deliveries AS d
     SET status = CASE
-            WHEN p_status = 'throttled' THEN
-                CASE WHEN d.created_at < now() - interval '1 hour' THEN 'failed' ELSE 'pending' END
+            WHEN p_status = 'throttled' THEN CASE WHEN v_expired THEN 'failed' ELSE 'pending' END
             ELSE p_status
         END,
-        attempts = d.attempts + CASE
-            WHEN p_status = 'throttled' AND d.created_at >= now() - interval '1 hour' THEN 0
-            ELSE 1
-        END,
+        attempts = d.attempts + CASE WHEN p_status = 'throttled' AND NOT v_expired THEN 0 ELSE 1 END,
         lease_until = NULL,
         claim_token = NULL,
         last_error = CASE WHEN p_status = 'sent' THEN NULL ELSE left(p_error, 500) END,
@@ -4586,6 +4595,30 @@ BEGIN
     JOIN incidents AS i ON i.tenant_id = sp.tenant_id AND i.id = sp.incident_id
     WHERE sp.tenant_id = v_tenant AND sp.status_page_id = p_page_id
       AND i.source = ANY (ARRAY['manual', 'security']) AND i.public_title IS NOT NULL AND i.visibility = 'tenant';
+END
+$function$
+CREATE OR REPLACE FUNCTION public.status_page_incident_recoveries(p_incident_ids uuid[])
+ RETURNS TABLE(incident_id uuid, up_from timestamp with time zone, up_until timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+BEGIN
+    IF v_tenant IS NULL THEN
+        RAISE EXCEPTION 'status_page_incident_recoveries: app.tenant_id is not set' USING ERRCODE = 'PRI02';
+    END IF;
+    RETURN QUERY
+    SELECT p.incident_id, p.previous, p.at
+    FROM (
+        SELECT e.incident_id, e.kind, e.at, e.id,
+               lag(e.at) OVER (PARTITION BY e.incident_id ORDER BY e.id) AS previous
+        FROM incident_events AS e
+        WHERE e.tenant_id = v_tenant AND e.incident_id = ANY (p_incident_ids) AND e.kind IN ('resolved', 'reopened')
+    ) AS p
+    WHERE p.kind = 'reopened' AND p.previous < p.at
+    ORDER BY p.incident_id, p.at, p.id;
 END
 $function$
 CREATE OR REPLACE FUNCTION public.status_page_incident_updates(p_page_id uuid, p_since timestamp with time zone)

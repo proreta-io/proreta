@@ -98,7 +98,7 @@ func TestIntegrationTimelineCapsKeepLifecycle(t *testing.T) {
 	}
 	fill := func(kind string, upTo int) {
 		t.Helper()
-		have := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1`, in.ID)
+		have := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind NOT IN ('created', 'reopened')`, in.ID)
 		f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind, body)
 			SELECT gen_random_uuid(), $1, $2, $3, 'n' FROM generate_series(1, $4)`, tenantA, in.ID, kind, upTo-have)
 	}
@@ -114,11 +114,20 @@ func TestIntegrationTimelineCapsKeepLifecycle(t *testing.T) {
 		t.Fatalf("commander on a full note timeline: %v", err)
 	}
 
+	// Entries of the monitor do not use up the limit of the people.
+	f.exec(`INSERT INTO incident_events (id, tenant_id, incident_id, kind) SELECT gen_random_uuid(), $1, $2, 'reopened' FROM generate_series(1, $3)`, tenantA, in.ID, incidents.MaxTimeline)
+	if _, err := f.m.SetCommander(f.ctx, f.actor(f.member), in.ID, nil); err != nil {
+		t.Fatalf("commander on a timeline full of monitor entries: %v", err)
+	}
+
 	fill("commander_changed", incidents.MaxTimeline)
 	_, err = f.m.SetCommander(f.ctx, f.actor(f.member), in.ID, &f.member)
 	mustErr(t, err, incidents.ErrLimit)
 	_, _, err = f.m.SetStatus(f.ctx, f.actor(f.member), in.ID, incidents.StatusInput{Status: incidents.StatusMitigated})
 	mustErr(t, err, incidents.ErrLimit)
+	if got, err := f.m.Acknowledge(f.ctx, f.actor(f.member), in.ID); err != nil || got.AcknowledgedAt == nil {
+		t.Fatalf("acknowledge at the ceiling: %v", err)
+	}
 	if _, err := f.m.UnpublishFromPage(f.ctx, f.actor(f.maintainer), in.ID, f.page); err != nil {
 		t.Fatalf("unpublish at the ceiling: %v", err)
 	}

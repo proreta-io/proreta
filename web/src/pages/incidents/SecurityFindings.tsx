@@ -53,7 +53,13 @@ import { usePermissions } from "../../lib/permissions";
 import { useProjectScope } from "../../lib/useProjectScope";
 import { formatAgo } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
-import { FeatureUnavailable, useIncidentFeature, usePeople } from "./shared";
+import {
+  FeatureUnavailable,
+  firstMatches,
+  INCOMPLETE_LIST,
+  useIncidentFeature,
+  usePeople,
+} from "./shared";
 
 export default function SecurityFindings() {
   return useIncidentFeature() ? <Register /> : <FeatureUnavailable />;
@@ -122,6 +128,7 @@ function Register() {
       </div>
       {editing !== null && (
         <FindingForm
+          key={editing === "new" ? "new" : editing.id}
           finding={editing === "new" ? undefined : editing}
           projectId={projectId}
           onDone={() => setEditing(null)}
@@ -231,11 +238,7 @@ function Register() {
                   </Td>
                   <Td className="text-caption max-md:hidden">
                     {f.assigneeUserId ? (
-                      people.people.length > 0 ? (
-                        people.nameOf(f.assigneeUserId)
-                      ) : (
-                        "Assigned"
-                      )
+                      (people.people.find((p) => p.userId === f.assigneeUserId)?.name ?? "Assigned")
                     ) : (
                       <span className="text-subtle-foreground">—</span>
                     )}
@@ -412,14 +415,18 @@ export function FindingForm({
   );
   const incidents = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
-    queryKey: [...incidentKeys.list(values.project, {}), "picker"],
+    queryKey: [...incidentKeys.list(values.project, {}), "finding picker"],
     queryFn: () =>
-      listManagedIncidents(
-        values.project || undefined,
-        values.project ? {} : { organization: true },
+      firstMatches(
+        (cursor) =>
+          listManagedIncidents(
+            values.project || undefined,
+            values.project ? {} : { organization: true },
+            cursor,
+          ),
+        (i) => i.number !== null,
       ),
     enabled: !!values.project || orgChoice,
-    select: (d) => d.items.filter((i) => i.number !== null),
   });
 
   const save = useMutation({
@@ -632,7 +639,11 @@ export function FindingForm({
               </Select>
             )}
           </Field>
-          <Field label="Linked incident (optional)" error={errors.incidentId}>
+          <Field
+            label="Linked incident (optional)"
+            hint={incidents.data?.more ? INCOMPLETE_LIST : undefined}
+            error={errors.incidentId}
+          >
             {(c) => (
               <Select
                 {...c}
@@ -640,10 +651,11 @@ export function FindingForm({
                 onChange={(e) => set("incidentId", e.target.value)}
               >
                 <option value="">None</option>
-                {values.incidentId && !incidents.data?.some((i) => i.id === values.incidentId) && (
-                  <option value={values.incidentId}>The linked incident</option>
-                )}
-                {incidents.data?.map((i) => (
+                {values.incidentId &&
+                  !incidents.data?.items.some((i) => i.id === values.incidentId) && (
+                    <option value={values.incidentId}>The linked incident</option>
+                  )}
+                {incidents.data?.items.map((i) => (
                   <option key={i.id} value={i.id}>
                     {incidentRef(i)} {incidentTitle(i)}
                   </option>

@@ -206,7 +206,9 @@ INSERT INTO incident_events (id, tenant_id, incident_id, at, kind, audience, act
 VALUES (@id, @tenant_id, @incident_id, @at, @kind, @audience, @actor_user_id, @actor_label, @body, @data);
 
 -- name: CountEvents :one
-SELECT count(*)::int FROM incident_events WHERE tenant_id = @tenant_id AND incident_id = @incident_id;
+-- The entries people made: created, resolved and reopened come from the monitor.
+SELECT count(*)::int FROM incident_events
+WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND kind NOT IN ('created', 'resolved', 'reopened');
 
 -- name: ListEvents :many
 SELECT id, at, kind, audience, actor_user_id, actor_label, body, data, redacted_at, redacted_by

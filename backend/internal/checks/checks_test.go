@@ -90,6 +90,7 @@ func TestProbeStatusAndTLS(t *testing.T) {
 	mux.HandleFunc("/ok", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	mux.HandleFunc("/nocontent", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("/fail", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })
+	mux.HandleFunc("/denied", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(999) })
 	s := newTLSServer(t, "site.test", notAfter, mux)
 	p := NewHTTPSProber(routingClient(t, map[string]*tlsServer{"site.test": s}))
 
@@ -106,6 +107,8 @@ func TestProbeStatusAndTLS(t *testing.T) {
 		{"/ok", "204", false, 200, KindUnexpectedStatus},
 		{"/fail", "2xx", false, 503, KindUnexpectedStatus},
 		{"/fail", "503", true, 503, ""},
+		// The database stores 100 to 599 only: a refused row would hide the outage.
+		{"/denied", "2xx", false, 0, KindUnexpectedStatus},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path+"_"+tc.expected, func(t *testing.T) {

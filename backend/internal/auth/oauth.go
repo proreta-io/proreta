@@ -592,6 +592,12 @@ func (s *Service) LinkIdentity(ctx context.Context, p Principal, id OAuthIdentit
 		if err != nil || u.Status != userStatusActive {
 			return ErrUnauthenticated
 		}
+		// A password reset or change may have ended the session while this request waited for the lock.
+		if _, err := q.LockLiveSession(ctx, authdb.LockLiveSessionParams{ID: p.SessionID, Now: now}); errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnauthenticated
+		} else if err != nil {
+			return fmt.Errorf("lock session: %w", err)
+		}
 		cur, err := q.GetIdentity(ctx, authdb.GetIdentityParams{Provider: id.Provider, Subject: id.Subject})
 		switch {
 		case err == nil && cur.UserID == p.UserID:

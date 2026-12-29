@@ -366,8 +366,6 @@ func (g *Handler) validResult(x wire.Result, now time.Time) bool {
 		return false
 	case x.ErrorKind != "" && !knownKinds[x.ErrorKind]:
 		return false
-	case x.StatusCode != 0 && (x.StatusCode < 100 || x.StatusCode > 599):
-		return false
 	case x.LatencyMs < 0 || x.LatencyMs > maxLatencyMs:
 		return false
 	}
@@ -468,7 +466,7 @@ func (g *Handler) record(ctx context.Context, tx pgx.Tx, id specula.Identity, x 
 	}
 	lease := scheduler.Lease{TenantID: id.TenantID, MonitorID: x.MonitorID, LocationID: id.LocationID, Token: x.LeaseToken}
 	res := checks.Result{
-		OK: x.OK, StatusCode: x.StatusCode, LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
+		OK: x.OK, StatusCode: checks.KnownStatus(x.StatusCode), LatencyMs: x.LatencyMs, ErrorKind: x.ErrorKind,
 		TLSNotAfter: x.TLSNotAfter, CheckedAt: x.CheckedAt.UTC(),
 	}
 	ok, opened, permanent, err := g.d.Recorder.Write(ctx, tx, lease, time.Duration(interval)*time.Second, res)
