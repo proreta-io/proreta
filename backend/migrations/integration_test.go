@@ -151,6 +151,8 @@ var definerAllowList = map[string][]string{
 	"admin_email_settings_update":       {"proreta_api"},
 	"admin_email_settings_clear":        {"proreta_api"},
 	"admin_email_settings_set_features": {"proreta_api"},
+	"admin_email_settings_set_switches": {"proreta_api"},
+	"email_settings_require_verified":   {"proreta_api"},
 	"admin_email_test_request":          {"proreta_api"},
 	// Self-service registration: the api reads the admin's choice, the platform admin changes it.
 	"platform_registration_override": {"proreta_api"},

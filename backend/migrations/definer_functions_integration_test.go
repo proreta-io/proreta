@@ -60,6 +60,8 @@ var definerCalls = map[string]string{
 	"admin_email_settings_update":       `SELECT * FROM admin_email_settings_update(gen_random_uuid(), 'h', 25, 'none', 'a@b.c', '', NULL, '', gen_random_uuid(), NULL)`,
 	"admin_email_settings_clear":        `SELECT admin_email_settings_clear(gen_random_uuid(), gen_random_uuid(), NULL)`,
 	"admin_email_settings_set_features": `SELECT admin_email_settings_set_features(gen_random_uuid(), false, false, false, gen_random_uuid(), NULL)`,
+	"admin_email_settings_set_switches": `SELECT admin_email_settings_set_switches(gen_random_uuid(), false, false, false, false, gen_random_uuid(), NULL)`,
+	"email_settings_require_verified":   `SELECT email_settings_require_verified()`,
 	"admin_email_test_request":          `SELECT admin_email_test_request(gen_random_uuid(), 'example.com', gen_random_uuid(), NULL)`,
 	"platform_registration_override":    `SELECT platform_registration_override()`,
 	"admin_registration_get":            `SELECT * FROM admin_registration_get(gen_random_uuid())`,
