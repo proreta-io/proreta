@@ -13,6 +13,7 @@ import type { components } from "../src/api/generated/schema";
 import { RANK } from "../src/lib/roles";
 import { permissionsBody } from "../src/test/permissions";
 import { incidentRoutes } from "./incidents";
+import { onCallRoutes } from "./onCall";
 
 type S = components["schemas"];
 type Role = S["MembershipRole"];
@@ -1438,6 +1439,20 @@ routes.push(
         .filter((p) => myRoleIn(p))
         .map((p) => p.id),
     monitorProject: (mid) => monitors.find((m) => m.id === mid)?.projectId,
+  }),
+);
+
+routes.push(
+  ...onCallRoutes({
+    person: (uid) => ({
+      displayName:
+        uid === "u-gone" ? "Olena Left" : (users.find((u) => u.id === uid)?.displayName ?? ""),
+      member: membersOf(session.orgId).some((m) => m.userId === uid),
+    }),
+    projectIds: () =>
+      projectsOf(session.orgId)
+        .filter((p) => myRoleIn(p))
+        .map((p) => p.id),
   }),
 );
 

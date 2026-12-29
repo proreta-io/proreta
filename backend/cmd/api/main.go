@@ -17,6 +17,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/monitors"
 	"github.com/proreta-io/proreta/backend/internal/notify"
 	"github.com/proreta-io/proreta/backend/internal/oauth"
+	"github.com/proreta-io/proreta/backend/internal/oncall"
 	"github.com/proreta-io/proreta/backend/internal/plans"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/config"
@@ -158,6 +159,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Auth:      authSvc,
 		Monitors:  monitorSvc,
 		Specula:   speculaSvc,
+		OnCall:    oncall.NewService(pool, nil),
 		Incidents: incidents.NewManager(pool).WithMetrics(incidents.NewMetrics(reg)),
 		Queries:   queries.New(pool, nil),
 		Channels:  channelsSvc,

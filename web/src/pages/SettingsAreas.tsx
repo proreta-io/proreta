@@ -54,6 +54,13 @@ export default function SettingsAreas() {
       label: "Notification channels",
       description: "Channels of every project and the channels shared by all projects.",
     },
+    can.org("organization.oncall.read") && {
+      to: "/on-call",
+      label: "On-call schedules",
+      description: can.org("organization.oncall.manage")
+        ? "Shifts, turns and overrides: who is on call and when."
+        : "Who is on call and when.",
+    },
     can.org("organization.statuspages.manage") && {
       to: "/status-page",
       label: "Status pages",

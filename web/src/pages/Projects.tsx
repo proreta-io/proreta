@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import ProjectInvitations from "../components/ProjectInvitations";
+import ProjectOnCall from "../components/ProjectOnCall";
 import ProjectsPanel from "../components/ProjectsPanel";
 import { useOrganizationPeople } from "../lib/people";
 import { usePermissions } from "../lib/permissions";
@@ -42,9 +43,13 @@ export default function Projects() {
         initialOpen={params.get("project")}
         heading="h2"
         extra={(p) =>
-          "role" in p &&
-          can.inProject(p.id, "project.members.manage") && (
-            <ProjectInvitations key={`invitations-${p.id}`} project={p} />
+          "role" in p && (
+            <>
+              {can.inProject(p.id, "project.members.manage") && (
+                <ProjectInvitations key={`invitations-${p.id}`} project={p} />
+              )}
+              <ProjectOnCall key={`on-call-${p.id}`} project={p} />
+            </>
           )
         }
       />

@@ -30,7 +30,7 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "api_tokens,audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_approvals,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_org_counters,incident_projects,incident_settings,incident_status_page_exclusions,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
-		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,org_auth_domains,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
+		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,on_call_overrides,on_call_projects,on_call_rotations,on_call_schedules,org_auth_domains,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
 		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,tenants,users"
 	if got := strings.Join(tables, ","); got != want {
 		t.Fatalf("tables = %s, want %s", got, want)
