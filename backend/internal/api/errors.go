@@ -215,7 +215,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 			p.Detail = "The user is the only active owner of " + only.Organizations + ". Make another member an owner first."
 		}
 		if errors.As(err, &deletionErr) {
-			p.Detail = "You are the only active owner of " + deletionErr.Organizations + ". Make another member an owner or delete the organization first."
+			p.Detail = "You are the only active owner of " + deletionErr.Organizations + ". Make another member an owner, or remove the other people first. The default organization always needs another owner."
 		}
 	case errors.Is(err, auth.ErrOrganizationsChanged) && errors.As(err, &deletionErr):
 		p.Type, p.Title, p.Status = problemOrgsChanged, "Your organizations changed", http.StatusConflict

@@ -154,6 +154,32 @@ func TestIntegrationDeleteAccount(t *testing.T) {
 	}
 }
 
+// A person who owns two organizations alone closes both in one call.
+func TestIntegrationDeleteAccountClosesTwoOrganizations(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("deleteaccounttwo"))
+	ctx := context.Background()
+	admin := env.AdminConn(t)
+	seedVictim(t, admin)
+	pgtest.MustExec(t, admin, `DELETE FROM memberships WHERE user_id = '`+userOwnerB+`'`,
+		`UPDATE memberships SET role = 'owner' WHERE user_id = '`+userVictim+`'`)
+	del := func(confirmed ...string) error {
+		return pgx.BeginFunc(ctx, env.Conn(t, env.APIURL), func(tx pgx.Tx) error {
+			return deleteAccount(ctx, tx, tenantA, userVictim, sessionVictim, confirmed...)
+		})
+	}
+	if err := del(tenantA); sqlState(err) != "PRU05" || pgDetail(err) != "Beta Ltd" {
+		t.Fatalf("one of two confirmed: %v (detail %q), want PRU05 naming Beta Ltd", err, pgDetail(err))
+	}
+	if err := del(tenantA, tenantB); err != nil {
+		t.Fatal(err)
+	}
+	var orgs, audits int
+	if err := admin.QueryRow(ctx, `SELECT count(*), (SELECT count(*) FROM audit_log WHERE action = 'organization.deleted' AND actor_user_id = $1)
+		FROM tenants WHERE deleted_at IS NOT NULL AND id IN ($2, $3)`, userVictim, tenantA, tenantB).Scan(&orgs, &audits); err != nil || orgs != 2 || audits != 2 {
+		t.Fatalf("deleted organizations = %d, audit rows = %d (%v), want 2 and 2", orgs, audits, err)
+	}
+}
+
 // A change of the members that is in flight when the person confirms finishes first and is seen.
 func TestIntegrationDeleteAccountWaitsForMembers(t *testing.T) {
 	for _, tc := range []struct {

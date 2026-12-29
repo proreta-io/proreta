@@ -90,7 +90,8 @@ export default function DeleteAccount() {
       <div className="flex max-w-[60ch] flex-col gap-2 text-muted-foreground">
         <p>
           You cannot delete your account yet. You are the only active owner of these organizations.
-          Make another member an owner or delete the organization first.
+          Make another member an owner, or remove the other people first. The default organization
+          always needs another owner.
         </p>
         <Names label="Organizations that need another owner" items={blocking} />
       </div>

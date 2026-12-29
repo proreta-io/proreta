@@ -95,7 +95,7 @@ func (s *Service) DeleteAccount(ctx context.Context, p Principal, in DeleteAccou
 		}
 	}
 
-	err = db.WithTenantTx(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
+	erase := func(tx pgx.Tx) error {
 		u, err := authdb.New(tx).LockUserForPasswordChange(ctx, p.UserID)
 		if err != nil {
 			return fmt.Errorf("lock user: %w", err)
@@ -112,14 +112,20 @@ func (s *Service) DeleteAccount(ctx context.Context, p Principal, in DeleteAccou
 		}
 		_, err = tx.Exec(ctx, `SELECT auth_delete_account($1, $2, $3, $4)`, p.UserID, p.SessionID, in.Confirmed, ip)
 		return err
-	})
+	}
+	var pgErr *pgconn.PgError
+	err = db.WithTenantTx(ctx, s.pool, p.TenantID, erase)
+	// A member or quota change of the same person locks the organization first and then the user, for
+	// the audit row. It finishes once the deadlock (40P01) has rolled this transaction back.
+	if errors.As(err, &pgErr) && pgErr.Code == "40P01" {
+		err = db.WithTenantTx(ctx, s.pool, p.TenantID, erase)
+	}
 	switch {
 	case errors.Is(err, ErrUnauthenticated):
 		return ErrUnauthenticated
 	case errors.Is(err, errCredentialChanged):
 		return wrongOwnPassword()
 	}
-	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "PRU01":

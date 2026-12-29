@@ -77,7 +77,7 @@ func TestIntegrationDeleteAccount(t *testing.T) {
 	}
 	r = post(ok, h)
 	want("last owner", r, http.StatusConflict, "last-owner")
-	if r.body["detail"] != "You are the only active owner of "+orgName+". Make another member an owner or delete the organization first." {
+	if r.body["detail"] != "You are the only active owner of "+orgName+". Make another member an owner, or remove the other people first. The default organization always needs another owner." {
 		t.Fatalf("last owner detail: %s", r.raw)
 	}
 	if r := post(deleteAccountBody(ownerPassword), other); r.code != http.StatusNoContent {
@@ -85,6 +85,13 @@ func TestIntegrationDeleteAccount(t *testing.T) {
 	}
 	if n := countRows(t, env, `SELECT count(*) FROM audit_log WHERE action = 'user.deleted' AND tenant_id = $1`, orgID); n != 1 {
 		t.Fatalf("user.deleted rows = %d, want 1", n)
+	}
+	// The advice of the refusal works: with the other people removed the account can go.
+	token, _ = invite(t, c, h, "viewer")
+	removed, _ := joinByRegister(t, c, token, "removed@example.com")
+	want("last owner again", post(ok, h), http.StatusConflict, "last-owner")
+	if r := c.do(http.MethodDelete, "/api/v1/members/"+userIDOf(t, c, removed), "", h); r.code != http.StatusNoContent {
+		t.Fatalf("remove the member: %d %s", r.code, r.raw)
 	}
 	if raw := preview(); !strings.Contains(raw, `"needsOwner":false`) {
 		t.Fatalf("preview alone: %s", raw)
@@ -111,6 +118,19 @@ func TestIntegrationDeleteAccount(t *testing.T) {
 	}
 	// The address is free again.
 	c.register(email)
+
+	// Wrong passwords are limited per account, like those of a password change.
+	cookie, csrf, reg = c.register("guesser@example.com")
+	h = withCSRF(cookie, csrf)
+	orgID = reg.body["organization"].(map[string]any)["id"].(string)
+	for range 10 {
+		want("guess", post(deleteAccountBody("a guess", orgID), h), http.StatusUnprocessableEntity, "validation")
+	}
+	r = post(deleteAccountBody(ownerPassword, orgID), h)
+	want("after too many guesses", r, http.StatusTooManyRequests, "rate-limited")
+	if r.header.Get("Retry-After") == "" {
+		t.Fatal("429 without Retry-After")
+	}
 }
 
 // Without a password only a provider sign-in of the last minutes proves the identity.

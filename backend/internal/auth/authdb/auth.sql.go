@@ -446,7 +446,7 @@ type LockUserForJoinRow struct {
 	EmailVerifiedAt    *time.Time
 }
 
-// Accepting an invitation and switching the organization hold the user row until the membership and
+// Accepting an invitation, switching the organization and adding a member hold the user row until the membership and
 // the new session are committed: a deletion, a deactivation or a password reset in flight finishes
 // first and is seen, or waits and sees them.
 func (q *Queries) LockUserForJoin(ctx context.Context, id uuid.UUID) (LockUserForJoinRow, error) {
