@@ -37,3 +37,13 @@ updates:
     groups:
       docker-minor-patch:
         update-types: ["minor", "patch"]
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-minor-patch:
+        update-types: ["minor", "patch"]
