@@ -539,7 +539,7 @@ export function toMonitorRequest(v: MonitorFormValues): MonitorUpdate {
 }
 
 /** The entries of `after` that differ from `before`. */
-function changedOf<T extends object>(before: T, after: T): Partial<T> {
+export function changedOf<T extends object>(before: T, after: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(after).filter(
       ([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof T]),

@@ -565,3 +565,14 @@ func (q *Queries) UpsertMembership(ctx context.Context, arg UpsertMembershipPara
 	_, err := q.db.Exec(ctx, upsertMembership, arg.TenantID, arg.UserID, arg.Role)
 	return err
 }
+
+const userUsable = `-- name: UserUsable :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND NOT password_must_change)::boolean
+`
+
+func (q *Queries) UserUsable(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, userUsable, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}

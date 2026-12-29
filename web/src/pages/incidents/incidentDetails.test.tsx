@@ -96,6 +96,38 @@ describe("incident details", () => {
     expect(await sent(mock, "POST", "/api/v1/incidents/i1/merge")).toHaveLength(1);
   });
 
+  it("finds an incident to merge into behind a full page of others", async () => {
+    mockApi({
+      ...detail(),
+      "GET /api/v1/projects/p1/incidents": (req) =>
+        new URL(req.url).searchParams.get("cursor") === "next"
+          ? json({
+              items: [incident({ id: "i2", number: 13, title: "Search is down" })],
+              nextCursor: null,
+            })
+          : json({ items: [incident({ id: "i3", status: "resolved" })], nextCursor: "next" }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Merge into…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByRole("option", { name: /Search is down/ }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Older entries may be missing/)).not.toBeInTheDocument();
+  });
+
+  it("says that the list of incidents to merge into is not complete", async () => {
+    const mock = mockApi({
+      ...detail(),
+      "GET /api/v1/projects/p1/incidents": () =>
+        json({ items: [incident({ id: "i3", status: "resolved" })], nextCursor: "next" }),
+    });
+    renderApp("/incidents/i1");
+    await userEvent.click(await screen.findByRole("button", { name: "Merge into…" }));
+    expect(await screen.findByText(/Older entries may be missing/)).toBeInTheDocument();
+    expect(await sent(mock, "GET", "/api/v1/projects/p1/incidents")).toHaveLength(10);
+  });
+
   it("opens the merge dialog after the list, which caches pages of the same incidents", async () => {
     const page = {
       items: [incident(), incident({ id: "i2", number: 13, title: "Search is down" })],
@@ -592,7 +624,6 @@ describe("incident follow-ups, tags, status pages and access", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save follow-up" }));
     expect(await screen.findByText("Follow-up saved")).toBeInTheDocument();
     expect((await sent(mock, "PATCH", "/api/v1/incidents/i1/followups/f1"))[0]!.body).toEqual({
-      title: "Alert on the p95",
       externalUrl: "",
       clear: ["ownerUserId", "dueOn"],
     });

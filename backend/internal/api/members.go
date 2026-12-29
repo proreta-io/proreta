@@ -28,7 +28,7 @@ var errPasswordChangeRequired = errors.New("password change required")
 
 // verifiedEmailOperations are refused to a person with an unverified address while the platform admin
 // requires a verified one. The platform admin's own operations are not among them.
-var verifiedEmailOperations = map[string]bool{"CreateMonitor": true, "CreateChannel": true, "CreateInvitation": true}
+var verifiedEmailOperations = map[string]bool{"CreateMonitor": true, "CreateChannel": true, "CreateTelegramGroupCode": true, "CreateInvitation": true}
 
 // authorize is the strict-handler middleware that applies the operation table of internal/authz
 // to every operation by its operation id: unknown operations are refused, public ones pass, and

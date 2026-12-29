@@ -155,6 +155,15 @@ func TestIntegrationReports(t *testing.T) {
 		}
 	})
 
+	t.Run("a status code outside 100 to 599 is stored without the code", func(t *testing.T) {
+		odd := report(counted, 1, slot(counted, 0), false)
+		odd.StatusCode, odd.ErrorKind = 999, "unexpected_status"
+		want("999", send(odd), "recorded")
+		if n := count(`SELECT count(*) FROM check_results WHERE monitor_id = $1 AND NOT ok AND status_code IS NULL AND error_kind = 'unexpected_status'`, counted.ID); n != 1 {
+			t.Fatalf("stored %d rows", n)
+		}
+	})
+
 	t.Run("recorded at the slot, applied, replay changes nothing", func(t *testing.T) {
 		var batch []wire.Report
 		for k := int64(5); k >= 0; k-- {
@@ -310,6 +319,26 @@ func TestIntegrationReports(t *testing.T) {
 			report(m, 1, after, true),
 			report(m, 2, before, true), // epoch 2 did not exist then
 		), "recorded", "superseded", "superseded")
+	})
+
+	t.Run("a failure from before an edit is kept, but opens no incident", func(t *testing.T) {
+		edited, err := mon.Create(ctx, macts(tenantA), monitors.CreateInput{Name: "Edited", SpeculaID: &s.ID, HTTP: &monitors.HTTPSettings{URL: &url, FailureThreshold: &one}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pgtest.MustExec(t, admin, `UPDATE monitor_schedule_epochs SET active_from = now() - interval '2 hours', anchor = floor(extract(epoch FROM now() - interval '2 hours'))::bigint + 7 WHERE monitor_id = '`+edited.ID.String()+`'`)
+		old := slot(edited, 5)
+		right := "https://right.internal.example.com/"
+		if _, err := mon.Update(ctx, macts(tenantA), edited.ID, monitors.UpdateInput{HTTP: &monitors.HTTPSettings{URL: &right}}); err != nil {
+			t.Fatal(err)
+		}
+		want("old address", send(report(edited, 1, old, false)), "recorded")
+		if n := count(`SELECT count(*) FROM check_results WHERE monitor_id = $1 AND NOT ok`, edited.ID); n != 1 {
+			t.Fatalf("stored %d results, want 1", n)
+		}
+		if n := count(`SELECT count(*) FROM incidents WHERE monitor_id = $1`, edited.ID); n != 0 {
+			t.Fatalf("%d incidents from a check of the old address", n)
+		}
 	})
 
 	t.Run("metrics", func(t *testing.T) {

@@ -40,6 +40,9 @@ export type AdminEmailFeaturesUpdate = Schemas["AdminEmailFeaturesUpdate"];
 export type AdminEmailTestResult = Schemas["AdminEmailTestResult"];
 export type AdminRegistrationSettings = Schemas["AdminRegistrationSettings"];
 export type AdminRetentionSettings = Schemas["AdminRetentionSettings"];
+export type AdminTelegramBot = Schemas["AdminTelegramBot"];
+export type TelegramAccount = Schemas["TelegramAccount"];
+export type TelegramCode = Schemas["TelegramCode"];
 export type AdminPlan = Schemas["AdminPlan"];
 /** One number per resource: a plan's limits, or the use of them. */
 export type ResourceCounts = Schemas["ResourceCounts"];
@@ -116,10 +119,12 @@ export const queryKeys = {
   publicConfig: ["public-config"] as const,
   authProviders: ["auth-providers"] as const,
   identities: ["identities"] as const,
+  telegramAccount: ["telegram", "account"] as const,
   apiTokens: ["api-tokens"] as const,
   authDomains: ["auth-domains"] as const,
   adminStats: ["admin", "stats"] as const,
   adminEmail: ["admin", "email"] as const,
+  adminTelegramBot: ["admin", "telegram-bot"] as const,
   adminRegistration: ["admin", "registration"] as const,
   adminRetention: ["admin", "retention"] as const,
   adminPlans: ["admin", "plans"] as const,
@@ -145,6 +150,10 @@ export const queryKeys = {
   adminSpecula: (id: string) => ["admin", "organization", id, "specula"] as const,
   organizations: ["organizations"] as const,
   members: ["members"] as const,
+  onCall: ["on-call"] as const,
+  onCallSchedule: (id: string) => ["on-call", "schedule", id] as const,
+  onCallContacts: ["on-call", "contacts"] as const,
+  onCallProject: (projectId: string) => ["on-call", "project", projectId] as const,
   invitations: ["invitations"] as const,
   invitationPreview: (token: string) => ["invitation-preview", token] as const,
 };
@@ -348,6 +357,15 @@ export const previewChannelTemplate = (body: ChannelTemplatePreviewRequest) =>
 
 export const testChannel = (channelId: string) =>
   unwrap(client.POST("/api/v1/channels/{channelId}/test", channelPath(channelId)));
+
+/** The Telegram account the user linked to the bot of the installation. */
+export const getTelegramAccount = () => unwrap(client.GET("/api/v1/telegram/account"));
+export const unlinkTelegramAccount = () => unwrap(client.DELETE("/api/v1/telegram/account"));
+export const createTelegramAccountCode = () =>
+  unwrap(client.POST("/api/v1/telegram/account/codes"));
+/** A one-time code that links a Telegram group as a channel, or links an existing channel again. */
+export const createTelegramGroupCode = (body: Schemas["TelegramGroupCodeCreate"]) =>
+  unwrap(client.POST("/api/v1/telegram/group-codes", { body }));
 
 export const getUsage = () => unwrap(client.GET("/api/v1/usage"));
 
@@ -555,6 +573,12 @@ export const deleteAdminEmailSettings = () => unwrap(client.DELETE("/api/v1/admi
 export const updateAdminEmailFeatures = (body: AdminEmailFeaturesUpdate) =>
   unwrap(client.PUT("/api/v1/admin/email/features", { body }));
 
+export const getAdminTelegramBot = () => unwrap(client.GET("/api/v1/admin/telegram-bot"));
+export const setAdminTelegramBot = (token: string) =>
+  unwrap(client.PUT("/api/v1/admin/telegram-bot", { body: { token } }));
+export const deleteAdminTelegramBot = () => unwrap(client.DELETE("/api/v1/admin/telegram-bot"));
+export const testAdminTelegramBot = () => unwrap(client.POST("/api/v1/admin/telegram-bot/test"));
+
 export const getAdminRegistration = () => unwrap(client.GET("/api/v1/admin/registration"));
 
 /** `true` or `false` is the platform admin's choice; `null` follows the installation setting again. */
@@ -698,11 +722,8 @@ export async function acceptInvitation(token: string): Promise<SessionInfo> {
 }
 
 export async function leaveOrganization(): Promise<void> {
-  try {
-    await unwrap(client.POST("/api/v1/organization/leave"));
-  } finally {
-    setCsrfToken(null);
-  }
+  await unwrap(client.POST("/api/v1/organization/leave"));
+  setCsrfToken(null);
 }
 
 export const deleteOrganization = () => unwrap(client.DELETE("/api/v1/organization"));
@@ -1490,5 +1511,65 @@ export const updateSecurityFinding = (findingId: string, body: SecurityFindingUp
     client.PATCH("/api/v1/security-findings/{findingId}", {
       params: { path: { findingId } },
       body,
+    }),
+  );
+
+// The on-call schedules of the organization (experimental operations).
+
+export type OnCallSchedule = Schemas["OnCallSchedule"];
+export type OnCallScheduleCreate = Schemas["OnCallScheduleCreate"];
+export type OnCallScheduleUpdate = Schemas["OnCallScheduleUpdate"];
+export type OnCallRotation = Schemas["OnCallRotation"];
+export type OnCallRotationInput = Schemas["OnCallRotationInput"];
+export type OnCallShift = Schemas["OnCallShift"];
+export type OnCallPerson = Schemas["OnCallPerson"];
+export type OnCallOverrideCreate = Schemas["OnCallOverrideCreate"];
+export type OnCallNow = Schemas["OnCallNow"];
+
+/** Which members the Telegram bot can write to. */
+export const listOnCallContacts = () => unwrap(client.GET("/api/v1/on-call/contacts"));
+
+export const listOnCallSchedules = () => unwrap(client.GET("/api/v1/on-call/schedules"));
+
+const onCallPath = (scheduleId: string) => ({ params: { path: { scheduleId } } });
+
+export const getOnCallSchedule = (scheduleId: string) =>
+  unwrap(client.GET("/api/v1/on-call/schedules/{scheduleId}", onCallPath(scheduleId)));
+
+export const createOnCallSchedule = (body: OnCallScheduleCreate) =>
+  unwrap(client.POST("/api/v1/on-call/schedules", { body }));
+
+export const updateOnCallSchedule = (scheduleId: string, body: OnCallScheduleUpdate) =>
+  unwrap(
+    client.PATCH("/api/v1/on-call/schedules/{scheduleId}", { ...onCallPath(scheduleId), body }),
+  );
+
+export const deleteOnCallSchedule = (scheduleId: string) =>
+  unwrap(client.DELETE("/api/v1/on-call/schedules/{scheduleId}", onCallPath(scheduleId)));
+
+export const createOnCallOverride = (scheduleId: string, body: OnCallOverrideCreate) =>
+  unwrap(
+    client.POST("/api/v1/on-call/schedules/{scheduleId}/overrides", {
+      ...onCallPath(scheduleId),
+      body,
+    }),
+  );
+
+export const deleteOnCallOverride = (scheduleId: string, overrideId: string) =>
+  unwrap(
+    client.DELETE("/api/v1/on-call/schedules/{scheduleId}/overrides/{overrideId}", {
+      params: { path: { scheduleId, overrideId } },
+    }),
+  );
+
+/** Who is on call for a project now; everybody who sees the project may ask. */
+export const getProjectOnCall = (projectId: string) =>
+  unwrap(client.GET("/api/v1/projects/{projectId}/on-call", { params: { path: { projectId } } }));
+
+export const setProjectOnCall = (projectId: string, scheduleId: string | null) =>
+  unwrap(
+    client.PUT("/api/v1/projects/{projectId}/on-call", {
+      params: { path: { projectId } },
+      body: { scheduleId },
     }),
   );

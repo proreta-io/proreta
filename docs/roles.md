@@ -47,6 +47,9 @@ Permissions of the `organization` level are held only through an organization ro
 | `incident.delete` | organization | Delete resolved incidents for good, with their timeline and follow-ups | yes | yes | | |
 | `incident.settings` | organization | Set the postmortem template of the organization | yes | yes | | |
 | `specula.manage` | organization | Register, rename, share and revoke Specula executors | yes | yes | | |
+| `oncall.read` | project | See who is on call for a project now | yes | yes | yes | yes |
+| `organization.oncall.read` | organization | Read the on-call schedules | yes | yes | yes | yes |
+| `organization.oncall.manage` | organization | Create, change and delete on-call schedules and overrides | yes | yes | | |
 
 ## Operations
 
@@ -103,6 +106,10 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `AdminListStatusPageDomains` | `GET /api/v1/admin/status-page-domains` | `platform admin` |
 | `AdminDisableStatusPageDomain` | `POST /api/v1/admin/status-page-domains/{domainId}/disable` | `platform admin` |
 | `AdminEnableStatusPageDomain` | `POST /api/v1/admin/status-page-domains/{domainId}/enable` | `platform admin` |
+| `AdminDeleteTelegramBot` | `DELETE /api/v1/admin/telegram-bot` | `platform admin` |
+| `AdminGetTelegramBot` | `GET /api/v1/admin/telegram-bot` | `platform admin` |
+| `AdminSetTelegramBot` | `PUT /api/v1/admin/telegram-bot` | `platform admin` |
+| `AdminTestTelegramBot` | `POST /api/v1/admin/telegram-bot/test` | `platform admin` |
 | `AdminListAllUsers` | `GET /api/v1/admin/users` | `platform admin` |
 | `AdminDeleteUser` | `DELETE /api/v1/admin/users/{userId}` | `platform admin` |
 | `AdminGetUser` | `GET /api/v1/admin/users/{userId}` | `platform admin` |
@@ -209,6 +216,14 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `PauseMonitor` | `POST /api/v1/monitors/{monitorId}/pause` | `monitor.update` |
 | `ResumeMonitor` | `POST /api/v1/monitors/{monitorId}/resume` | `monitor.update` |
 | `GetMonitorStats` | `GET /api/v1/monitors/{monitorId}/stats` | `monitor.read` |
+| `ListOnCallContacts` | `GET /api/v1/on-call/contacts` | `organization.oncall.read` |
+| `ListOnCallSchedules` | `GET /api/v1/on-call/schedules` | `organization.oncall.read` |
+| `CreateOnCallSchedule` | `POST /api/v1/on-call/schedules` | `organization.oncall.manage` |
+| `DeleteOnCallSchedule` | `DELETE /api/v1/on-call/schedules/{scheduleId}` | `organization.oncall.manage` |
+| `GetOnCallSchedule` | `GET /api/v1/on-call/schedules/{scheduleId}` | `organization.oncall.read` |
+| `UpdateOnCallSchedule` | `PATCH /api/v1/on-call/schedules/{scheduleId}` | `organization.oncall.manage` |
+| `CreateOnCallOverride` | `POST /api/v1/on-call/schedules/{scheduleId}/overrides` | `organization.oncall.manage` |
+| `DeleteOnCallOverride` | `DELETE /api/v1/on-call/schedules/{scheduleId}/overrides/{overrideId}` | `organization.oncall.manage` |
 | `DeleteOrganization` | `DELETE /api/v1/organization` | `organization.delete` |
 | `ListAuthDomains` | `GET /api/v1/organization/auth-domains` | `organization.domains.manage` |
 | `CreateAuthDomain` | `POST /api/v1/organization/auth-domains` | `organization.domains.manage` |
@@ -228,6 +243,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ListProjectMembers` | `GET /api/v1/projects/{projectId}/members` | `project.members.read` |
 | `RemoveProjectMember` | `DELETE /api/v1/projects/{projectId}/members/{userId}` | `project.members.manage` |
 | `PutProjectMember` | `PUT /api/v1/projects/{projectId}/members/{userId}` | `project.members.manage` |
+| `GetProjectOnCall` | `GET /api/v1/projects/{projectId}/on-call` | `oncall.read` |
+| `SetProjectOnCall` | `PUT /api/v1/projects/{projectId}/on-call` | `project.update` |
 | `GetPublicConfig` | `GET /api/v1/public/config` | `public` |
 | `GetSecurityFindingStats` | `GET /api/v1/security-finding-stats` | `incident.read` |
 | `ListSecurityFindings` | `GET /api/v1/security-findings` | `incident.read` |
@@ -260,4 +277,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `ClearStatusPagePassword` | `DELETE /api/v1/status-pages/{statusPageId}/password` | `statuspage.manage` |
 | `SetStatusPagePassword` | `PUT /api/v1/status-pages/{statusPageId}/password` | `statuspage.manage` |
 | `PreviewStatusPage` | `GET /api/v1/status-pages/{statusPageId}/preview` | `statuspage.manage` |
+| `UnlinkTelegramAccount` | `DELETE /api/v1/telegram/account` | `account.use` |
+| `GetTelegramAccount` | `GET /api/v1/telegram/account` | `account.use` |
+| `CreateTelegramAccountCode` | `POST /api/v1/telegram/account/codes` | `account.use` |
+| `CreateTelegramGroupCode` | `POST /api/v1/telegram/group-codes` | `channel.manage` |
 | `GetUsage` | `GET /api/v1/usage` | `usage.read` |

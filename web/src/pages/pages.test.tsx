@@ -1801,13 +1801,7 @@ describe("settings", () => {
     await userEvent.type(screen.getByLabelText("Name"), "#ops2");
     await userEvent.click(screen.getByRole("button", { name: "Save channel" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Changes saved"));
-    expect(sent).toEqual({
-      name: "#ops2",
-      events: ["down", "recovered", "tls_expiring"],
-      mention: [],
-      reminderMinutes: 0,
-      allowRestricted: false,
-    });
+    expect(sent).toEqual({ name: "#ops2" });
   });
 
   it("adds a Telegram channel, edits its chat and keeps the token hidden", async () => {
@@ -1868,8 +1862,29 @@ describe("settings", () => {
     await userEvent.type(chat, "@ops_alerts");
     await userEvent.click(screen.getByRole("button", { name: "Save channel" }));
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]).toMatchObject({ chatId: "@ops_alerts" });
-    expect(sent[1]).not.toHaveProperty("botToken");
+    expect(sent[1]).toEqual({ chatId: "@ops_alerts" });
+  });
+
+  it("sends the chat of a failed Telegram channel, which turns it on again", async () => {
+    let sent: unknown;
+    const failed = channel({
+      name: "Ops",
+      type: "telegram",
+      chatId: "-1001234567890",
+      status: "failed",
+    });
+    mockApi({
+      ...signedIn,
+      "GET /api/v1/channels": () => json({ items: [failed] }),
+      "PATCH /api/v1/channels/c1": async (req) => {
+        sent = await req.json();
+        return json({ ...failed, status: "active" });
+      },
+    });
+    renderApp("/channels");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Ops" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save channel" }));
+    await waitFor(() => expect(sent).toEqual({ chatId: "-1001234567890" }));
   });
 
   it("replaces the webhook of a channel", async () => {

@@ -64,7 +64,8 @@ const (
 	MaxFindingDescription = 100000
 	MaxEventBody          = 20000
 	// MaxEvents caps the notes, updates and evidence of an incident; lifecycle entries go on
-	// to MaxTimeline, and resolving, unpublishing and redacting are never refused.
+	// to MaxTimeline, and acknowledging, resolving, unpublishing and redacting are never
+	// refused. Entries of the monitor do not count.
 	MaxEvents        = 1000
 	MaxTimeline      = 2000
 	MaxFollowups     = 100
@@ -366,6 +367,8 @@ type CreateInput struct {
 	// ProjectIDs are the affected projects of an organization incident.
 	ProjectIDs []uuid.UUID
 	Tags       []string
+	// Then runs in the transaction of the new incident; its error leaves no incident.
+	Then func(ctx context.Context, tx pgx.Tx, in Incident) error
 }
 
 // Create opens a manual or security incident with the next number of its project.
@@ -415,8 +418,10 @@ func (m *Manager) Create(ctx context.Context, a Actor, in CreateInput) (Incident
 	var out Incident
 	err = m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
 		var err error
-		out, err = m.createIn(ctx, q, tx, a, in, tags, started, now)
-		return err
+		if out, err = m.createIn(ctx, q, tx, a, in, tags, started, now); err != nil || in.Then == nil {
+			return err
+		}
+		return in.Then(ctx, tx, out)
 	})
 	if err == nil {
 		m.metrics.createdBy(a, in.Source)
@@ -635,6 +640,8 @@ type ListFilter struct {
 	Status    string
 	Severity  string
 	Source    string
+	// Open keeps the incidents that are not resolved.
+	Open bool
 	// Mine keeps the incidents the actor created or commands.
 	Mine bool
 	// Archived lists the archive instead of the live incidents.
@@ -651,7 +658,7 @@ func (m *Manager) List(ctx context.Context, a Actor, f ListFilter) ([]Incident, 
 	size := pageSize(f.Page)
 	p := incidentsdb.ListIncidentsParams{
 		TenantID: a.TenantID, AllProjects: sc.All, ProjectIds: orEmpty(sc.IDs), OrgOwner: a.Access.Role == authz.Owner, UserID: a.UserID,
-		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(),
+		ProjectID: f.ProjectID, Status: nonEmpty(f.Status), Severity: nonEmpty(f.Severity), Source: nonEmpty(f.Source), Mine: f.Mine, OpenOnly: f.Open, ArchivedOnly: f.Archived, OrgOnly: f.Organization, OrgIncidents: a.orgIncidents(), OrgSecurity: a.orgSecurity(),
 		MaxRows: int32(size), //nolint:gosec // pageSize caps it at MaxPage+1
 	}
 	if f.Page.After != nil {

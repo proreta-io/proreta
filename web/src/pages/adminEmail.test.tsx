@@ -99,6 +99,28 @@ describe("admin email page", () => {
     });
   });
 
+  it("keeps an unsaved connection when a switch is turned", async () => {
+    const tested = { tested: true, testedAt: "2026-11-16T09:01:02Z", lastTest: succeeded };
+    mockApi({
+      ...asAdmin,
+      "GET /api/v1/admin/email": () => json(configured(tested)),
+      "PUT /api/v1/admin/email/features": () =>
+        json(configured({ ...tested, sendInvitations: true, updatedAt: "2026-11-16T09:05:00Z" })),
+    });
+    renderApp("/admin/email");
+    const sender = await screen.findByLabelText("Sender");
+    await userEvent.clear(sender);
+    await userEvent.type(sender, "noreply@example.com");
+    const box = screen.getByRole("checkbox", { name: "Send invitation links by email" });
+    await userEvent.click(box);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Send invitation links by email" }),
+      ).toBeChecked(),
+    );
+    expect(screen.getByLabelText("Sender")).toHaveValue("noreply@example.com");
+  });
+
   it("sends a new password only when one is typed, and never shows the stored one", async () => {
     const mock = mockApi({
       ...asAdmin,

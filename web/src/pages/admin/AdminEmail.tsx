@@ -79,12 +79,15 @@ export default function AdminEmail() {
           onRetry={() => void settings.refetch()}
         />
       )}
-      {settings.data && <EmailSettings key={settings.data.updatedAt} settings={settings.data} />}
+      {settings.data && <EmailSettings settings={settings.data} />}
     </section>
   );
 }
 
 function EmailSettings({ settings }: { settings: AdminEmailSettings }) {
+  // The form starts again when the stored connection changed, not when a switch or a test did.
+  const { host, port, tls, from, username, passwordSet } = settings;
+  const connection = JSON.stringify([host, port, tls, from, username, passwordSet]);
   return (
     <div className="flex max-w-[640px] flex-col gap-10">
       <p className="text-muted-foreground">
@@ -93,7 +96,7 @@ function EmailSettings({ settings }: { settings: AdminEmailSettings }) {
         succeeds and you turn a switch on. The password is stored encrypted and is never shown
         again.
       </p>
-      <ConnectionForm settings={settings} />
+      <ConnectionForm key={connection} settings={settings} />
       <TestSection settings={settings} />
       <Switches settings={settings} />
     </div>

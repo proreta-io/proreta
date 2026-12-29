@@ -63,6 +63,9 @@ export default function AdminLayout() {
             <NavLink to="/admin/email" className={navClass}>
               Email
             </NavLink>
+            <NavLink to="/admin/telegram" className={navClass}>
+              Telegram bot
+            </NavLink>
             <NavLink to="/admin/registration" className={navClass}>
               Registration
             </NavLink>

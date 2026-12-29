@@ -39,6 +39,7 @@ type Fields struct {
 	requestID string
 	tenantID  string
 	tokenID   string
+	via       string
 }
 
 type fieldsKey struct{}
@@ -90,6 +91,27 @@ func APITokenID(ctx context.Context) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.tokenID
+}
+
+// SetVia records the program that a person used instead of the web app (such as telegram), for the
+// audit trail.
+func SetVia(ctx context.Context, via string) {
+	if f := fieldsFrom(ctx); f != nil {
+		f.mu.Lock()
+		f.via = via
+		f.mu.Unlock()
+	}
+}
+
+// Via returns what SetVia recorded in ctx, or "".
+func Via(ctx context.Context) string {
+	f := fieldsFrom(ctx)
+	if f == nil {
+		return ""
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.via
 }
 
 // RequestID returns the request id recorded in ctx, or "".

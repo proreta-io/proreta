@@ -97,6 +97,10 @@ func TestIntegrationRequireVerifiedEmail(t *testing.T) {
 				t.Errorf("%s: %d %s, want 201", op.name, r.code, r.raw)
 			}
 		}
+		// The code links a group as a channel. This server has no bot, so an allowed request gets another refusal.
+		if r := c.do(http.MethodPost, "/api/v1/telegram/group-codes", `{}`, own); (r.body["type"] == emailNotVerified) != blocked || r.code >= http.StatusInternalServerError {
+			t.Errorf("Telegram group: %d %s, want blocked=%t", r.code, r.raw, blocked)
+		}
 		text, isError := callText(t, mcpSession(t, c.srv.URL, token), "createMonitor", map[string]any{"body": map[string]any{
 			"type": "http", "name": "mcp", "http": map[string]any{"url": "https://example.com/"}}})
 		if isError != blocked || strings.Contains(text, emailNotVerified) != blocked {
