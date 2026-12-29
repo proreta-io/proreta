@@ -11,6 +11,7 @@ import {
 } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
 import ApiTokens from "./ApiTokens";
+import DeleteAccount from "./DeleteAccount";
 import TelegramAccountSection from "./TelegramAccountSection";
 import ChangePasswordForm from "../components/ChangePasswordForm";
 import { useToast } from "../components/Toasts";
@@ -119,6 +120,12 @@ export default function Profile() {
           API tokens
         </h2>
         <ApiTokens />
+      </section>
+      <section aria-labelledby="delete-account-heading" className="flex flex-col gap-3">
+        <h2 id="delete-account-heading" className="text-lead font-semibold">
+          Delete account
+        </h2>
+        <DeleteAccount />
       </section>
     </section>
   );

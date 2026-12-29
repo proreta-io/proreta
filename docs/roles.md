@@ -118,6 +118,8 @@ Operations marked `public` need no session. Operations marked `platform admin` a
 | `AdminSetPlatformAdmin` | `PUT /api/v1/admin/users/{userId}/platform-admin` | `platform admin` |
 | `AdminResetUserPassword` | `POST /api/v1/admin/users/{userId}/reset-password` | `platform admin` |
 | `AdminRevokeUserSessions` | `POST /api/v1/admin/users/{userId}/sessions/revoke` | `platform admin` |
+| `GetAccountDeletion` | `GET /api/v1/auth/account-deletion` | `account.use` |
+| `DeleteAccount` | `POST /api/v1/auth/account-deletion` | `account.use` |
 | `ListAPITokens` | `GET /api/v1/auth/api-tokens` | `account.use` |
 | `CreateAPIToken` | `POST /api/v1/auth/api-tokens` | `account.use` |
 | `RevokeAPIToken` | `DELETE /api/v1/auth/api-tokens/{tokenId}` | `account.use` |

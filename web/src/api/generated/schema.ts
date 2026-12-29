@@ -416,6 +416,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/account-deletion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What deleting the own account does to organizations
+     * @description The organizations that `deleteAccount` affects beyond ending the membership: those where the
+     *     current user is the only active owner. `needsOwner` is false when nobody else belongs to the
+     *     organization: it is deleted with the account. `needsOwner` is true when other people belong to
+     *     it, with an organization role or only through projects, or when it is the default
+     *     organization: it stops the deletion. Any role.
+     */
+    get: operations["getAccountDeletion"];
+    put?: never;
+    /**
+     * Delete the own account
+     * @description Deletes the account of the current user and clears the session cookie. The result is the same
+     *     as when a platform admin deletes the account (`DELETE /api/v1/admin/users/{userId}`): the
+     *     sessions, API tokens, memberships and sign-in identities are deleted, the open invitations of
+     *     the user are revoked, and the row stays without a name or an address, so audit rows keep
+     *     pointing at it. The user cannot undo it. The address can register again as a new account.
+     *
+     *     The user proves the identity as for a password change (`POST /api/v1/auth/password`):
+     *     `currentPassword`, or a session with `currentPasswordRequired` false. A missing or wrong
+     *     password is 422 with a `fieldErrors` entry for `currentPassword`. A user without a password
+     *     gets 409 `urn:proreta:problem:no-password`, and 403
+     *     `urn:proreta:problem:password-login-disabled` when password sign-in is turned off: sign in
+     *     with the provider again and repeat the request within 10 minutes. Attempts with a password
+     *     are rate limited like password changes.
+     *
+     *     An organization where the user is the owner and nobody else belongs is deleted in the same
+     *     transaction, as with `DELETE /api/v1/organization`. `organizationIds` names the ones the user
+     *     confirmed (`getAccountDeletion`). If another one would be deleted, nothing changes and the
+     *     answer is 409 `urn:proreta:problem:organizations-changed`, whose `detail` names it.
+     *
+     *     Refused with 409: the only active owner of an organization with other people
+     *     (`urn:proreta:problem:last-owner`, whose `detail` names the organizations), the system admin
+     *     (`urn:proreta:problem:system-admin`) and a platform admin
+     *     (`urn:proreta:problem:platform-admin`). Audited as `user.deleted` in each organization the
+     *     user leaves and as `organization.deleted` in each deleted one. Any role.
+     */
+    post: operations["deleteAccount"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/providers": {
     parameters: {
       query?: never;
@@ -4596,6 +4647,25 @@ export interface components {
        */
       newPassword: string;
     };
+    AccountDeletion: {
+      organizations: components["schemas"]["AccountDeletionOrganization"][];
+    };
+    AccountDeletionOrganization: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description True when the organization stops the deletion, false when it is deleted with the account */
+      needsOwner: boolean;
+    };
+    DeleteAccountRequest: {
+      /**
+       * Format: password
+       * @description Required unless `currentPasswordRequired` of the session is false
+       */
+      currentPassword?: string;
+      /** @description The organizations that the user agreed to delete with the account */
+      organizationIds: string[];
+    };
     RegisterRequest: {
       /**
        * @description Email address; the policy (see the operation) is checked by the server (422)
@@ -7766,6 +7836,7 @@ export interface components {
      *     | `urn:proreta:problem:invitation-accepted` | 409 | The invitation was already used |
      *     | `urn:proreta:problem:already-member` | 409 | The user is already a member of the organization |
      *     | `urn:proreta:problem:last-owner` | 409 | The organization would be left without an owner |
+     *     | `urn:proreta:problem:organizations-changed` | 409 | Deleting the account would delete an organization that the user did not confirm |
      *     | `urn:proreta:problem:slug-taken` | 409 | The slug of a project or status page is in use |
      *     | `urn:proreta:problem:project-not-empty` | 409 | The project still has monitors or channels |
      *     | `urn:proreta:problem:default-project` | 409 | The Default project cannot be deleted |
@@ -8482,6 +8553,63 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      422: components["responses"]["UnprocessableEntity"];
+      429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getAccountDeletion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The affected organizations, sorted by name */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountDeletion"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteAccount: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeleteAccountRequest"];
+      };
+    };
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          /** @description Expires the session cookie */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
       default: components["responses"]["Error"];

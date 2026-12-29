@@ -1530,10 +1530,13 @@ admin_telegram_bot_clear(uuid,uuid,inet) owner=proreta_owner definer=true acl=pr
 admin_telegram_bot_get(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_telegram_bot_set(uuid,bytea,bigint,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_user_audit_tenant(uuid) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
+auth_account_deletion(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_count_other_memberships(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_create_tenant(uuid,text,text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_delete_account(uuid,uuid,uuid[],inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_delete_session(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_domain_lookup(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_erase_user(uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
 auth_invitation_lookup(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_login_tenant(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_lookup_api_token(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -1751,15 +1754,12 @@ CREATE OR REPLACE FUNCTION public.admin_delete_user(p_actor uuid, p_user_id uuid
 AS $function$
 #variable_conflict use_column
 DECLARE
-    caller   text := current_setting('app.tenant_id', true);
     v_status text;
     v_admin  boolean;
     v_system boolean;
     v_tenant uuid;
-    t        uuid;
-    n        integer;
     v_sessions   integer;
-    v_members    integer := 0;
+    v_members    integer;
     v_identities integer;
     v_orgs       text;
 BEGIN
@@ -1793,31 +1793,7 @@ BEGIN
     END IF;
     -- the audit tenant is read while the memberships still exist
     v_tenant := admin_user_audit_tenant(p_user_id);
-    SELECT count(*)::integer INTO v_sessions FROM sessions AS s WHERE s.user_id = p_user_id AND s.expires_at > now();
-    PERFORM auth_revoke_user_sessions(p_user_id);
-    -- tenant tables are row-level secured: one tenant at a time, deleted organizations included
-    FOR t IN SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id
-             UNION SELECT i.tenant_id FROM invitations AS i WHERE i.accepted_by = p_user_id OR i.created_by = p_user_id LOOP
-        PERFORM set_config('app.tenant_id', t::text, true);
-        DELETE FROM project_members AS pm WHERE pm.tenant_id = t AND pm.user_id = p_user_id;
-        -- the label and the address hash of an accepted invitation name a person
-        UPDATE invitations AS i SET label = '', email_hash = NULL WHERE i.tenant_id = t AND i.accepted_by = p_user_id AND (i.label <> '' OR i.email_hash IS NOT NULL);
-        -- links the person handed out must not outlive the person
-        UPDATE invitations AS i SET revoked_at = now() WHERE i.tenant_id = t AND i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
-        DELETE FROM memberships AS m WHERE m.tenant_id = t AND m.user_id = p_user_id;
-        GET DIAGNOSTICS n = ROW_COUNT;
-        v_members := v_members + n;
-    END LOOP;
-    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
-    DELETE FROM auth_identities AS ai WHERE ai.user_id = p_user_id;
-    GET DIAGNOSTICS v_identities = ROW_COUNT;
-    DELETE FROM email_verifications AS ev WHERE ev.user_id = p_user_id;
-    DELETE FROM password_resets AS pr WHERE pr.user_id = p_user_id;
-    UPDATE users
-    SET email = 'deleted-' || p_user_id::text || '@deleted.invalid', display_name = '', password_hash = NULL,
-        configured_password_hash = NULL, email_verified_at = NULL, password_changed_at = NULL, password_must_change = false,
-        status = 'deleted', deleted_at = now(), updated_at = now()
-    WHERE id = p_user_id;
+    SELECT e.sessions_revoked, e.memberships_removed, e.identities_removed INTO v_sessions, v_members, v_identities FROM auth_erase_user(p_user_id) AS e;
     PERFORM admin_audit(v_tenant, p_actor, p_audit_id, 'admin.user.deleted', 'user', p_user_id::text,
                         jsonb_build_object('sessionsRevoked', v_sessions, 'membershipsRemoved', v_members, 'identitiesRemoved', v_identities), p_ip);
     RETURN QUERY SELECT true, v_sessions, v_members, v_identities;
@@ -2872,6 +2848,21 @@ CREATE OR REPLACE FUNCTION public.admin_user_audit_tenant(p_user_id uuid)
 AS $function$
     SELECT COALESCE(auth_login_tenant(p_user_id), (SELECT t.id FROM tenants AS t WHERE t.slug = 'default'))
 $function$
+CREATE OR REPLACE FUNCTION public.auth_account_deletion(p_user_id uuid)
+ RETURNS TABLE(tenant_id uuid, name text, needs_owner boolean)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT t.id, t.name,
+           t.slug = 'default' OR EXISTS (SELECT 1 FROM memberships AS o WHERE o.tenant_id = t.id AND o.user_id <> p_user_id)
+    FROM memberships AS m
+    JOIN tenants AS t ON t.id = m.tenant_id
+    WHERE m.user_id = p_user_id AND m.role = 'owner' AND t.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM memberships AS o JOIN users AS ou ON ou.id = o.user_id
+                      WHERE o.tenant_id = t.id AND o.role = 'owner' AND o.user_id <> p_user_id AND ou.status = 'active')
+    ORDER BY lower(t.name), t.id
+$function$
 CREATE OR REPLACE FUNCTION public.auth_count_other_memberships(p_user_id uuid, p_tenant_id uuid)
  RETURNS integer
  LANGUAGE sql
@@ -2892,6 +2883,59 @@ AS $function$
     VALUES (p_id, p_slug, p_name, 'internal')
     ON CONFLICT (slug) DO NOTHING
     RETURNING id
+$function$
+CREATE OR REPLACE FUNCTION public.auth_delete_account(p_user_id uuid, p_session_id uuid, p_confirmed uuid[], p_ip inet)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    caller   text := current_setting('app.tenant_id', true);
+    v_status text;
+    v_admin  boolean;
+    v_system boolean;
+    v_orgs   text;
+    v_org    record;
+BEGIN
+    SELECT u.status, u.is_platform_admin, u.is_system_admin INTO v_status, v_admin, v_system
+    FROM users AS u WHERE u.id = p_user_id FOR UPDATE;
+    -- a join or a removal in any of the organizations finishes first and is seen, or waits
+    PERFORM 1 FROM tenants AS tn WHERE tn.id IN (SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id) ORDER BY tn.id FOR UPDATE;
+    IF v_status IS DISTINCT FROM 'active' OR NOT EXISTS (
+        SELECT 1 FROM sessions AS s
+        WHERE s.id = p_session_id AND s.user_id = p_user_id AND s.tenant_id = NULLIF(caller, '')::uuid AND s.expires_at > now()
+    ) THEN
+        RAISE EXCEPTION 'auth_delete_account: no live session of an active user' USING ERRCODE = 'PRU01';
+    END IF;
+    IF v_system THEN
+        RAISE EXCEPTION 'auth_delete_account: the system admin cannot be deleted' USING ERRCODE = 'PRU02';
+    END IF;
+    IF v_admin THEN
+        RAISE EXCEPTION 'auth_delete_account: a platform admin cannot be deleted' USING ERRCODE = 'PRU03';
+    END IF;
+    SELECT string_agg(d.name, ', ') INTO v_orgs FROM auth_account_deletion(p_user_id) AS d WHERE d.needs_owner;
+    IF v_orgs IS NOT NULL THEN
+        RAISE EXCEPTION 'auth_delete_account: the user is the only active owner of %', v_orgs USING ERRCODE = 'PRU04', DETAIL = v_orgs;
+    END IF;
+    SELECT string_agg(d.name, ', ') INTO v_orgs FROM auth_account_deletion(p_user_id) AS d
+    WHERE d.tenant_id <> ALL (COALESCE(p_confirmed, '{}'));
+    IF v_orgs IS NOT NULL THEN
+        RAISE EXCEPTION 'auth_delete_account: not confirmed: %', v_orgs USING ERRCODE = 'PRU05', DETAIL = v_orgs;
+    END IF;
+    FOR v_org IN SELECT m.tenant_id AS id, m.tenant_id IN (SELECT d.tenant_id FROM auth_account_deletion(p_user_id) AS d) AS goes
+                 FROM memberships AS m JOIN tenants AS tn ON tn.id = m.tenant_id
+                 WHERE m.user_id = p_user_id AND tn.deleted_at IS NULL LOOP
+        IF v_org.goes THEN
+            PERFORM set_config('app.tenant_id', v_org.id::text, true);
+            PERFORM org_delete_tenant(p_user_id, uuidv7_now(), p_ip);
+        ELSE
+            PERFORM admin_audit(v_org.id, p_user_id, uuidv7_now(), 'user.deleted', 'user', p_user_id::text, '{}'::jsonb, p_ip);
+        END IF;
+    END LOOP;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    PERFORM auth_erase_user(p_user_id);
+END
 $function$
 CREATE OR REPLACE FUNCTION public.auth_delete_session(p_session_id uuid, p_user_id uuid)
  RETURNS integer
@@ -2928,6 +2972,49 @@ AS $function$
       AND d.enabled
       AND t.status = 'active'
       AND t.deleted_at IS NULL
+$function$
+CREATE OR REPLACE FUNCTION public.auth_erase_user(p_user_id uuid)
+ RETURNS TABLE(sessions_revoked integer, memberships_removed integer, identities_removed integer)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+DECLARE
+    caller       text := current_setting('app.tenant_id', true);
+    t            uuid;
+    n            integer;
+    v_sessions   integer;
+    v_members    integer := 0;
+    v_identities integer;
+BEGIN
+    SELECT count(*)::integer INTO v_sessions FROM sessions AS s WHERE s.user_id = p_user_id AND s.expires_at > now();
+    PERFORM auth_revoke_user_sessions(p_user_id);
+    -- tenant tables are row-level secured: one tenant at a time, deleted organizations included
+    FOR t IN SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id
+             UNION SELECT i.tenant_id FROM invitations AS i WHERE i.accepted_by = p_user_id OR i.created_by = p_user_id LOOP
+        PERFORM set_config('app.tenant_id', t::text, true);
+        DELETE FROM project_members AS pm WHERE pm.tenant_id = t AND pm.user_id = p_user_id;
+        -- the label and the address hash of an accepted invitation name a person
+        UPDATE invitations AS i SET label = '', email_hash = NULL WHERE i.tenant_id = t AND i.accepted_by = p_user_id AND (i.label <> '' OR i.email_hash IS NOT NULL);
+        -- links the person handed out must not outlive the person
+        UPDATE invitations AS i SET revoked_at = now() WHERE i.tenant_id = t AND i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
+        DELETE FROM memberships AS m WHERE m.tenant_id = t AND m.user_id = p_user_id;
+        GET DIAGNOSTICS n = ROW_COUNT;
+        v_members := v_members + n;
+    END LOOP;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    DELETE FROM auth_identities AS ai WHERE ai.user_id = p_user_id;
+    GET DIAGNOSTICS v_identities = ROW_COUNT;
+    DELETE FROM email_verifications AS ev WHERE ev.user_id = p_user_id;
+    DELETE FROM password_resets AS pr WHERE pr.user_id = p_user_id;
+    UPDATE users
+    SET email = 'deleted-' || p_user_id::text || '@deleted.invalid', display_name = '', password_hash = NULL,
+        configured_password_hash = NULL, email_verified_at = NULL, password_changed_at = NULL, password_must_change = false,
+        status = 'deleted', deleted_at = now(), updated_at = now()
+    WHERE id = p_user_id;
+    RETURN QUERY SELECT v_sessions, v_members, v_identities;
+END
 $function$
 CREATE OR REPLACE FUNCTION public.auth_invitation_lookup(p_token_hash bytea)
  RETURNS TABLE(invitation_id uuid, tenant_id uuid, tenant_name text, role text, expires_at timestamp with time zone, project_id uuid, project_name text, email_bound boolean)

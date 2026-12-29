@@ -243,7 +243,7 @@ func TestIntegrationMCP(t *testing.T) {
 		"createAuthDomain", "updateAuthDomain", "deleteAuthDomain", "listAuthDomains",
 		"setStatusPagePassword", "clearStatusPagePassword", "addStatusPageDomain", "verifyStatusPageDomain", "listStatusPageDomains",
 		"createSpecula", "revokeSpecula", "regenerateHeartbeatToken", "pingHeartbeat",
-		"createAPIToken", "revokeAPIToken", "changePassword", "adminGetStats",
+		"createAPIToken", "revokeAPIToken", "changePassword", "getAccountDeletion", "deleteAccount", "adminGetStats",
 		"setIncidentTemplate", "setPostmortemTemplate", "setFindingTemplate", "setIncidentReopenWindow",
 	} {
 		if slices.Contains(wn, name) {

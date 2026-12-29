@@ -146,12 +146,13 @@ func setMemberTx(ctx context.Context, tx pgx.Tx, a Actor, userID uuid.UUID, role
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return m, action, fmt.Errorf("get membership: %w", err)
 	}
-	u, err := q.GetUserByID(ctx, userID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	// Locked: a deletion racing this must not end with a membership of the tombstone.
+	u, err := q.LockUserForJoin(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && u.Status == "deleted" {
 		return m, action, ErrUserNotFound
 	}
 	if err != nil {
-		return m, action, fmt.Errorf("get user: %w", err)
+		return m, action, fmt.Errorf("lock user: %w", err)
 	}
 	if u.IsSystemAdmin {
 		// BootstrapAdmin refuses to start when the admin belongs to another tenant.

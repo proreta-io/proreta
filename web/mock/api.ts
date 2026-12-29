@@ -781,6 +781,7 @@ const routes: Route[] = [
     },
   ],
   ["GET", "/api/v1/auth/identities", () => ok({ items: [] })],
+  ["GET", "/api/v1/auth/account-deletion", () => ok({ organizations: [] })],
   ["GET", "/api/v1/auth/api-tokens", () => ok({ items: [] })],
   ["GET", "/api/v1/telegram/account", () => ok(telegramAccount())],
   [
