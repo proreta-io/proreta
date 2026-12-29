@@ -112,6 +112,19 @@ UPDATE invitations
 SET revoked_at = @now
 WHERE tenant_id = @tenant_id AND created_by = @user_id AND accepted_at IS NULL AND revoked_at IS NULL;
 
+-- name: ListOpenInvitationsCreatedBy :many
+-- None for a platform admin, who may create every link whatever the role in the organization.
+SELECT id, role, project_id
+FROM invitations
+WHERE tenant_id = @tenant_id AND created_by = @user_id AND accepted_at IS NULL AND revoked_at IS NULL
+  AND (sqlc.narg(project_id)::uuid IS NULL OR project_id = sqlc.narg(project_id))
+  AND NOT EXISTS (SELECT 1 FROM users AS u WHERE u.id = @user_id AND u.is_platform_admin);
+
+-- name: RevokeInvitations :exec
+UPDATE invitations
+SET revoked_at = now()
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]) AND accepted_at IS NULL AND revoked_at IS NULL;
+
 -- name: RevokeInvitation :execrows
 UPDATE invitations
 SET revoked_at = @now

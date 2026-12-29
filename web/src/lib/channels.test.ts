@@ -1,6 +1,7 @@
 import {
   emptyChannelForm,
   eventsLabel,
+  ORGANIZATION_WIDE,
   reminderLabel,
   toChannelCreate,
   toChannelUpdate,
@@ -28,7 +29,18 @@ describe("channel form", () => {
       allowRestricted: false,
     });
     // Editing without a new URL keeps the stored webhook.
-    expect(toChannelUpdate({ ...valid, webhookUrl: "" })).not.toHaveProperty("webhookUrl");
+    const opened = { ...valid, webhookUrl: "", project: "p1" };
+    expect(toChannelUpdate(opened, opened)).toEqual({});
+    expect(toChannelUpdate(opened, { ...opened, reminderMinutes: "15" })).toEqual({
+      reminderMinutes: 15,
+    });
+    // A move names only the new place.
+    expect(toChannelUpdate(opened, { ...opened, project: ORGANIZATION_WIDE })).toEqual({
+      organizationWide: true,
+    });
+    expect(toChannelUpdate({ ...opened, project: ORGANIZATION_WIDE }, opened)).toEqual({
+      projectId: "p1",
+    });
     expect(validateChannelForm({ ...valid, webhookUrl: "" }, false)).toEqual({});
     expect(validateChannelForm({ ...valid, webhookUrl: "" }, true)).toHaveProperty("webhookUrl");
   });
@@ -97,9 +109,10 @@ describe("channel form", () => {
     // Editing without a new token keeps the stored one.
     const edited = { ...telegram, botToken: "" };
     expect(validateChannelForm(edited, false)).toEqual({});
-    expect(toChannelUpdate(edited)).not.toHaveProperty("botToken");
-    expect(toChannelUpdate(edited)).toMatchObject({ chatId: "-1001234567890" });
-    expect(toChannelUpdate(telegram)).toMatchObject({ botToken: "123456:TESTsecretTESTsecret" });
+    expect(toChannelUpdate(edited, { ...edited, chatId: "@ops_alerts" })).toEqual({
+      chatId: "@ops_alerts",
+    });
+    expect(toChannelUpdate(edited, telegram)).toEqual({ botToken: "123456:TESTsecretTESTsecret" });
   });
 
   it("labels events and reminders", () => {

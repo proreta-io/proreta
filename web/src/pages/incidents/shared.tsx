@@ -8,6 +8,7 @@ import {
   type IncidentSeverity,
   type IncidentStatus,
   type ManagedIncident,
+  type ProjectMember,
   type ProjectPermissions,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthProvider";
@@ -85,6 +86,15 @@ export interface Person {
   role?: string;
 }
 
+type IncidentPerson = Awaited<ReturnType<typeof listIncidentPeople>>["items"][number];
+
+const toPeople = (answer: { items: (ProjectMember | IncidentPerson)[] }): Person[] =>
+  answer.items.map((m) =>
+    "effectiveRole" in m
+      ? { userId: m.userId, name: m.displayName || m.login || "Unnamed", role: m.effectiveRole }
+      : { userId: m.userId, name: m.name },
+  );
+
 /**
  * The people who may be named on an incident (commander, follow-up owner, access list): the
  * project's members, or the organization's for a Specula incident, which has no project.
@@ -94,14 +104,10 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
     queryKey: projectId
       ? queryKeys.projectMembers(projectId)
       : [...queryKeys.members, "incident", kind],
-    queryFn: async (): Promise<Person[]> =>
-      projectId
-        ? (await listProjectMembers(projectId)).items.map((m) => ({
-            userId: m.userId,
-            name: m.displayName || m.login || "Unnamed",
-            role: m.effectiveRole,
-          }))
-        : (await listIncidentPeople(kind)).items.map((p) => ({ userId: p.userId, name: p.name })),
+    // The answer is cached as it came: the member pages keep it under the same key.
+    queryFn: (): Promise<{ items: (ProjectMember | IncidentPerson)[] }> =>
+      projectId ? listProjectMembers(projectId) : listIncidentPeople(kind),
+    select: toPeople,
     staleTime: 60_000,
   });
   return useMemo(() => {
@@ -115,6 +121,28 @@ export function usePeople(projectId: string | null, kind: "manual" | "security" 
         userId ? (byId.get(userId) ?? "a former member") : "nobody",
     };
   }, [query.data, query.isError]);
+}
+
+/** Said next to a select whose list firstMatches did not read to the end. */
+export const INCOMPLETE_LIST = "Older entries may be missing from this list.";
+
+/**
+ * The newest records that fit a select, read page by page until there are 100 of them or 10 pages
+ * were read. `more` says that older ones may exist.
+ */
+export async function firstMatches<T>(
+  page: (cursor?: string) => Promise<{ items: T[]; nextCursor: string | null }>,
+  match: (item: T) => boolean,
+): Promise<{ items: T[]; more: boolean }> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  for (let n = 0; n < 10 && items.length < 100; n++) {
+    const next = await page(cursor);
+    items.push(...next.items.filter(match));
+    if (!next.nextCursor) return { items, more: false };
+    cursor = next.nextCursor;
+  }
+  return { items, more: true };
 }
 
 /** Badges for an incident that waits for an approval or whose postmortem waits for review (lists and the header). */

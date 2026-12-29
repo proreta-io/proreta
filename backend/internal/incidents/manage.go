@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"strings"
 	"time"
@@ -63,7 +64,8 @@ const (
 	MaxFindingDescription = 100000
 	MaxEventBody          = 20000
 	// MaxEvents caps the notes, updates and evidence of an incident; lifecycle entries go on
-	// to MaxTimeline, and resolving, unpublishing and redacting are never refused.
+	// to MaxTimeline, and acknowledging, resolving, unpublishing and redacting are never
+	// refused. Entries of the monitor do not count.
 	MaxEvents        = 1000
 	MaxTimeline      = 2000
 	MaxFollowups     = 100
@@ -135,7 +137,7 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 		return a.Access.HoldsOrgSecurity(p)
 	case p == "incident.read" || p == "postmortem.read":
 		// A project role reads only the organization incidents that list its project.
-		return a.Access.HoldsOrgWide(p) || in.listed
+		return a.Access.HoldsIncident(p) || in.listed
 	case p == "incident.manage" || p == "postmortem.publish":
 		return a.Access.Holds(p)
 	}
@@ -143,7 +145,7 @@ func (a Actor) can(in Incident, p authz.Permission) bool {
 }
 
 // orgIncidents reports whether the actor may read organization incidents.
-func (a Actor) orgIncidents() bool { return a.Access.HoldsOrgWide("incident.read") }
+func (a Actor) orgIncidents() bool { return a.Access.HoldsIncident("incident.read") }
 
 // orgSecurity reports whether the actor may read organization security findings and incidents,
 // all of them whatever their visibility: an owner or maintainer, or a person with security access.
@@ -305,7 +307,7 @@ func (m *Manager) load(ctx context.Context, q *incidentsdb.Queries, a Actor, id 
 		return Incident{}, fmt.Errorf("incidents: get: %w", err)
 	}
 	in := fromRow(r)
-	if in.Organization() && !in.OrgSecurity() && !a.Access.HoldsOrgWide("incident.read") {
+	if in.Organization() && !in.OrgSecurity() && !a.Access.HoldsIncident("incident.read") {
 		if ids := a.Access.ScopeFor("incident.read").IDs; len(ids) > 0 {
 			if in.listed, err = q.IncidentListsProjects(ctx, incidentsdb.IncidentListsProjectsParams{TenantID: a.TenantID, IncidentID: id, ProjectIds: ids}); err != nil {
 				return Incident{}, fmt.Errorf("incidents: listed: %w", err)
@@ -711,7 +713,8 @@ type UpdateInput struct {
 }
 
 // Update changes title, public title, severity, summary, detection and awareness times and
-// visibility. An automatic incident keeps an empty title unless one is given.
+// visibility. An automatic incident keeps an empty title unless one is given. A person who makes an
+// incident restricted keeps sight of it through the access list.
 func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateInput) (Incident, error) {
 	var out Incident
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
@@ -842,14 +845,23 @@ func (m *Manager) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 				return err
 			}
 		}
-		if len(changed) > 0 {
-			sortStrings(changed)
-			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "details_changed", Audience: AudienceInternal,
-				Data: map[string]any{"fields": changed}}); err != nil {
+		data := map[string]any{"fields": changed}
+		if d.Visibility != cur.Visibility {
+			dest := cur
+			dest.Visibility = d.Visibility
+			if err := keepSight(ctx, q, a, dest, data); err != nil {
 				return err
 			}
 		}
-		if err := m.audit(ctx, tx, a, "incident.updated", "incident", id, map[string]any{"fields": changed, "severity": d.Severity}); err != nil {
+		if len(changed) > 0 {
+			sortStrings(changed)
+			if _, err := m.appendEvent(ctx, q, a, id, eventInput{Kind: "details_changed", Audience: AudienceInternal, Data: data}); err != nil {
+				return err
+			}
+		}
+		meta := maps.Clone(data)
+		meta["severity"] = d.Severity
+		if err := m.audit(ctx, tx, a, "incident.updated", "incident", id, meta); err != nil {
 			return err
 		}
 		if err := m.refreshPages(ctx, q, tx, a, id); err != nil {

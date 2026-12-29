@@ -415,6 +415,46 @@ func TestIntegrationUpdateLocation(t *testing.T) {
 	}
 }
 
+// The stored header values and body do not follow the monitor to another location or from https to
+// http, also when the update changes only the location.
+func TestIntegrationUpdateLocationRequestSecrets(t *testing.T) {
+	w := newWorld(t, "mon_update_loc_secrets")
+	const both = "http.headers,http.body"
+	headers := &[]monitors.HeaderInput{{Name: "X-Token", Value: ptr("s1")}}
+	m := w.must(w.svc.Create(w.ctx, w.owner, monitors.CreateInput{Name: "post", HTTP: &monitors.HTTPSettings{
+		URL: ptr(publicURL), Method: ptr("POST"), Body: ptr("b1"), Headers: headers,
+	}}))
+	second := w.must(w.svc.Create(w.ctx, w.owner, monitors.CreateInput{Name: "plain", HTTP: &monitors.HTTPSettings{URL: ptr(publicURL)}}))
+	cloud, all := &monitors.Location{}, &monitors.Location{SpeculaID: &w.specAll}
+	pgtest.MustExec(t, w.admin, `UPDATE specula_agents SET all_projects = true WHERE id = '`+w.specOther.String()+`'`)
+	other := &monitors.Location{SpeculaID: &w.specOther}
+	move := func(from, to *monitors.Location) {
+		t.Helper()
+		before := w.locationCode(m.ID)
+		for _, in := range []monitors.UpdateInput{{Location: to}, {Location: to, HTTP: &monitors.HTTPSettings{FailureThreshold: ptr(3)}}} {
+			if _, err := w.svc.Update(w.ctx, w.owner, m.ID, in); fieldsOf(err) != both {
+				t.Fatalf("move without the values: %v", err)
+			}
+		}
+		if w.locationCode(m.ID) != before {
+			t.Fatal("a refused move changed the location")
+		}
+		// The current location sent again is no move.
+		w.must(w.svc.Update(w.ctx, w.owner, m.ID, monitors.UpdateInput{Location: from}))
+		w.must(w.svc.Update(w.ctx, w.owner, m.ID, monitors.UpdateInput{Location: to, HTTP: &monitors.HTTPSettings{Body: ptr("b1"), Headers: headers}}))
+	}
+	move(cloud, all)
+	move(all, other)
+	// http is allowed at a Specula only.
+	plainURL := strings.Replace(publicURL, "https://", "http://", 1)
+	if _, err := w.svc.Update(w.ctx, w.owner, m.ID, monitors.UpdateInput{HTTP: &monitors.HTTPSettings{URL: &plainURL}}); fieldsOf(err) != both {
+		t.Fatalf("https to http: %v", err)
+	}
+	move(other, cloud)
+	// Nothing stored, nothing asked.
+	w.must(w.svc.Update(w.ctx, w.owner, second.ID, monitors.UpdateInput{Location: all}))
+}
+
 // The rule is stored for the reader and sealed with the request for the executor. A change of the
 // rule asks a new question, so the monitor starts again; a change of the time limit does not.
 func TestIntegrationUpdateContent(t *testing.T) {

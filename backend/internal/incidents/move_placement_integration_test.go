@@ -290,3 +290,62 @@ func TestIntegrationMoveRestrictedToOrganizationNamesLostAccess(t *testing.T) {
 		t.Fatalf("organization security reads it: %v", err)
 	}
 }
+
+// A person who takes a restricted incident out of their own sight, as the commander who hands over or
+// the maintainer who restricts it, is added to the access list. Nobody else is.
+func TestIntegrationChangeKeepsSightOfRestricted(t *testing.T) {
+	f := newMgr(t, "inckeepsight")
+	granted := func(id, user uuid.UUID, kind, action string) {
+		t.Helper()
+		if n := f.count(`SELECT count(*) FROM incident_access WHERE incident_id = $1`, id); n != 1 {
+			t.Fatalf("access list has %d people, want 1", n)
+		}
+		if n := f.count(`SELECT count(*) FROM incident_access WHERE incident_id = $1 AND user_id = $2 AND granted_by = $2`, id, user); n != 1 {
+			t.Fatal("the person who made the change must be on the access list")
+		}
+		if n := f.count(`SELECT count(*) FROM incident_events WHERE incident_id = $1 AND kind = $2 AND data->>'accessGrantedUserId' = $3`, id, kind, user.String()); n != 1 {
+			t.Fatalf("the timeline entry must name the person: %d", n)
+		}
+		if n := f.count(`SELECT count(*) FROM audit_log WHERE entity_id = $1 AND action = $2 AND metadata->>'accessGrantedUserId' = $3`, id.String(), action, user.String()); n != 1 {
+			t.Fatalf("the audit row must name the person: %d", n)
+		}
+		if _, err := f.m.Get(f.ctx, f.actor(user), id); err != nil {
+			t.Fatalf("the person must still read it: %v", err)
+		}
+	}
+
+	for name, to := range map[string]*uuid.UUID{"hand over": &f.owner, "clear": nil} {
+		sec := f.create(f.owner, incidents.CreateInput{Source: incidents.SourceSecurity, CommanderUserID: &f.member})
+		got, err := f.m.SetCommander(f.ctx, f.actor(f.member), sec.ID, to)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if (to == nil) != (got.CommanderUserID == nil) || (to != nil && *got.CommanderUserID != *to) {
+			t.Fatalf("%s: commander %v", name, got.CommanderUserID)
+		}
+		granted(sec.ID, f.member, "commander_changed", "incident.commander_changed")
+	}
+
+	restricted := incidents.VisibilityRestricted
+	in := f.create(f.owner, incidents.CreateInput{})
+	got, err := f.m.Update(f.ctx, f.actor(f.maintainer), in.ID, incidents.UpdateInput{Version: in.Version, Visibility: &restricted})
+	if err != nil || got.Visibility != restricted {
+		t.Fatalf("restrict: %v %s", err, got.Visibility)
+	}
+	granted(in.ID, f.maintainer, "details_changed", "incident.updated")
+	if _, err := f.m.Get(f.ctx, f.actor(f.member), in.ID); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("a member reads the restricted incident: %v", err)
+	}
+
+	// The creator still reads it, so is not added. The old commander gets no access from a change by another person.
+	own := f.create(f.maintainer, incidents.CreateInput{CommanderUserID: &f.member})
+	if _, err := f.m.Update(f.ctx, f.actor(f.maintainer), own.ID, incidents.UpdateInput{Version: own.Version, Visibility: &restricted}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.SetCommander(f.ctx, f.actor(f.maintainer), own.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT count(*) FROM incident_access WHERE incident_id = $1`, own.ID); n != 0 {
+		t.Fatalf("access list has %d people, want none", n)
+	}
+}

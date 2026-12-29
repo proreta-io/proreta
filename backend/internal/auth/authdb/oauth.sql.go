@@ -73,6 +73,23 @@ func (q *Queries) DeleteIdentity(ctx context.Context, arg DeleteIdentityParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteUnprovenIdentities = `-- name: DeleteUnprovenIdentities :execrows
+DELETE FROM auth_identities AS i
+USING users AS u
+WHERE i.user_id = $1 AND u.id = i.user_id
+  AND (u.email_verified_at IS NULL OR i.created_at < u.email_verified_at)
+`
+
+// The provider accounts that were linked before anybody proved the address of the user. One that proved
+// it has the time of the verification and stays.
+func (q *Queries) DeleteUnprovenIdentities(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnprovenIdentities, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getIdentity = `-- name: GetIdentity :one
 
 SELECT i.user_id, u.status, u.is_platform_admin

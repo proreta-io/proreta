@@ -25,6 +25,8 @@ const (
 	MaxClaim    = 50
 	MaxResults  = 100
 	MaxSchedule = 5000 // monitors in one schedule; more answers 413
+	// MaxScheduleBytes is the largest answer of GET /schedule an executor reads; more answers 413.
+	MaxScheduleBytes = 32 << 20
 )
 
 // Capabilities an executor announces in HelloRequest.Capabilities.
@@ -117,16 +119,6 @@ func (c SlotCounters) Values() map[string]int64 {
 		"bufferSize": c.Dropped.BufferSize, "bufferAge": c.Dropped.BufferAge, "rejected": c.Dropped.Rejected,
 		"superseded": c.Dropped.Superseded, "tooOld": c.Dropped.TooOld, "unreadable": c.Dropped.Unreadable,
 	}
-}
-
-// Valid reports whether every counter is within 0..MaxSlotCounter.
-func (c SlotCounters) Valid() bool {
-	for _, v := range c.Values() {
-		if v < 0 || v > MaxSlotCounter {
-			return false
-		}
-	}
-	return true
 }
 
 // MaxClockOffsetMs bounds ClockOffsetMs (about 31 years); a hello beyond it is a 400.

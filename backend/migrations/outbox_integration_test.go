@@ -223,6 +223,50 @@ func TestIntegrationOutbox(t *testing.T) {
 		}
 	})
 
+	t.Run("a 429 holds the channel, also after the row expired", func(t *testing.T) {
+		settle()
+		reminder := deliver(tenantA, m1, channelA, "reminder", &incident)
+		waiting := deliver(tenantA, seedMonitor(t, admin, tenantA, "now()", false, false), channelA, "tls_expiring", nil)
+		other := deliver(tenantB, m2, channelB, "tls_expiring", nil)
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET created_at = now() - interval '61 minutes' WHERE id = '`+reminder+`'`)
+		if got := ids(claimOn(worker, 1)); !slices.Equal(got, []string{reminder}) {
+			t.Fatalf("claimed %v, want the reminder", got)
+		}
+		if !finish(reminder, "throttled", "rate_limited", "now() + interval '1 minute'") {
+			t.Fatal("finish throttled returned false")
+		}
+		if status, attempts, _ := row(reminder); status != "failed" || attempts != 1 {
+			t.Fatalf("a reminder older than an hour: %s attempts=%d, want failed", status, attempts)
+		}
+		if got := ids(claimOn(worker, 10)); !slices.Equal(got, []string{other}) {
+			t.Fatalf("claimed %v, want only the row of the other channel", got)
+		}
+		pgtest.MustExec(t, admin, `UPDATE notification_deliveries SET next_attempt_at = now() WHERE id = '`+reminder+`'`)
+		if got := ids(claimOn(worker, 10)); !slices.Equal(got, []string{waiting}) {
+			t.Fatalf("claimed %v after the wait, want %s", got, waiting)
+		}
+	})
+
+	t.Run("a large backlog is claimed quickly", func(t *testing.T) {
+		settle()
+		pgtest.MustExec(t, admin, `INSERT INTO monitors (id, tenant_id, name, type, config, project_id)
+			SELECT gen_random_uuid(), tenant_id, 'bulk', type, config, project_id FROM monitors, generate_series(1, 5000) WHERE id = '`+m1+`'`,
+			`INSERT INTO notification_deliveries (id, tenant_id, kind, monitor_id, channel_id, payload)
+			SELECT gen_random_uuid(), tenant_id, 'tls_expiring', id, '`+channelA+`', '{}' FROM monitors, generate_series(1, 2) WHERE name = 'bulk'`)
+		tx, err := worker.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		// About 10 ms. The quadratic form needed several seconds.
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '1s'`); err != nil {
+			t.Fatal(err)
+		}
+		if got := claimOn(tx, 10); len(got) != 2 {
+			t.Fatalf("claimed %d, want 2", len(got))
+		}
+	})
+
 	t.Run("grants and arguments", func(t *testing.T) {
 		for _, stmt := range []string{`SELECT * FROM claim_deliveries(1)`, `SELECT finish_delivery(gen_random_uuid(), gen_random_uuid(), 'sent', '', NULL)`} {
 			if _, err := api.Exec(ctx, stmt); err == nil || !strings.Contains(err.Error(), "permission denied") {

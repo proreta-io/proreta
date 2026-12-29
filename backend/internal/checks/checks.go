@@ -191,7 +191,7 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 	defer func() { _ = resp.Body.Close() }()
 
 	res.LatencyMs = int(latency.Milliseconds())
-	res.StatusCode = resp.StatusCode
+	res.StatusCode = KnownStatus(resp.StatusCode)
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
 		na := resp.TLS.PeerCertificates[0].NotAfter.UTC()
 		res.TLSNotAfter = &na
@@ -218,6 +218,15 @@ func (p *HTTPSProber) Probe(parent context.Context, req Request) Result {
 	}
 	res.OK = res.ErrorKind == ""
 	return res
+}
+
+// KnownStatus returns code, or 0 when it is outside 100 to 599: some servers answer 999 or 6xx, and
+// the database stores HTTP status codes only.
+func KnownStatus(code int) int {
+	if code < 100 || code > 599 {
+		return 0
+	}
+	return code
 }
 
 func statusMatches(expected string, code int) bool {

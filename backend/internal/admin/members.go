@@ -86,7 +86,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, orgID, userID u
 	if err != nil {
 		return err
 	}
-	if err := s.auth.AdminRemoveMember(ctx, a, userID); err != nil {
+	if err := s.auth.RemoveMember(ctx, a, userID); err != nil {
 		return mapMemberError(err)
 	}
 	s.recorded(ctx, auth.ActionAdminMemberRemoved, "tenant_id", orgID, "target_user_id", userID)
@@ -107,7 +107,7 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, orgID uuid.
 	if err != nil {
 		return auth.Invitation{}, "", false, err
 	}
-	inv, token, emailed, err := s.auth.AdminCreateInvitation(ctx, a, in)
+	inv, token, emailed, err := s.auth.CreateInvitationFor(ctx, a, in)
 	if err != nil {
 		return auth.Invitation{}, "", false, mapMemberError(err)
 	}

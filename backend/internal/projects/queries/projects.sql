@@ -21,7 +21,7 @@ FROM projects AS p
 WHERE p.tenant_id = @tenant_id AND p.id = @id AND p.deleted_at IS NULL;
 
 -- name: LockProject :one
--- Serialises changes of one project (rename, delete, members) and deletes against new monitors
+-- Serialises changes of one project (rename, delete) and deletes against new monitors
 -- and channels, which take FOR KEY SHARE (LockProjectForUse).
 SELECT id, name, slug, is_default
 FROM projects
@@ -29,7 +29,8 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL
 FOR UPDATE;
 
 -- name: LockProjectForUse :one
--- A monitor or channel is created in or moved to the project: the project must stay live until
+-- A monitor or channel is created in or moved to the project, or its members
+-- change: the project must stay live until
 -- this transaction commits.
 SELECT id
 FROM projects
@@ -88,6 +89,17 @@ LEFT JOIN project_members AS pm
 WHERE m.tenant_id = @tenant_id
   AND (m.role IS NOT NULL OR pm.user_id IS NOT NULL)
 ORDER BY m.created_at, m.user_id;
+
+-- name: CountProjectMembers :many
+-- The number of people ListProjectMembers returns, for every live project that has any.
+SELECT p.id, count(*)::bigint AS members
+FROM projects AS p
+JOIN memberships AS m ON m.tenant_id = p.tenant_id
+LEFT JOIN project_members AS pm
+       ON pm.tenant_id = p.tenant_id AND pm.project_id = p.id AND pm.user_id = m.user_id
+WHERE p.tenant_id = @tenant_id AND p.deleted_at IS NULL
+  AND (m.role IS NOT NULL OR pm.user_id IS NOT NULL)
+GROUP BY p.id;
 
 -- name: GetMemberRoles :one
 -- The organization role (empty for none) and the direct role in one project (NULL for none) of

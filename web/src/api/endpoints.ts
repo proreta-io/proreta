@@ -701,11 +701,8 @@ export async function acceptInvitation(token: string): Promise<SessionInfo> {
 }
 
 export async function leaveOrganization(): Promise<void> {
-  try {
-    await unwrap(client.POST("/api/v1/organization/leave"));
-  } finally {
-    setCsrfToken(null);
-  }
+  await unwrap(client.POST("/api/v1/organization/leave"));
+  setCsrfToken(null);
 }
 
 export const deleteOrganization = () => unwrap(client.DELETE("/api/v1/organization"));

@@ -40,6 +40,10 @@ const (
 // TLSWarnWindow is how close to expiry a certificate must be to be warned about.
 const TLSWarnWindow = 14 * 24 * time.Hour
 
+// TLSWarnInterval is the least time between two expiry warnings of one monitor: servers behind one
+// address may show different certificates in turn.
+const TLSWarnInterval = 24 * time.Hour
+
 // LocationState is the state of one (monitor, location).
 type LocationState struct {
 	Status              Status
@@ -57,7 +61,9 @@ type MonitorState struct {
 	TLSExpiresAt    *time.Time
 	// TLSWarnedNotAfter is the notAfter of the certificate already warned about.
 	TLSWarnedNotAfter *time.Time
-	IncidentOpen      bool
+	// TLSWarnedAt is when the last warning was queued; nil when none was in the last TLSWarnInterval.
+	TLSWarnedAt  *time.Time
+	IncidentOpen bool
 }
 
 // Result is one check outcome.
@@ -155,7 +161,8 @@ func Apply(in Input) Output {
 	if na := r.TLSNotAfter; na != nil {
 		v := *na
 		m.TLSExpiresAt = &v
-		if v.Sub(in.Now) <= TLSWarnWindow && (m.TLSWarnedNotAfter == nil || !m.TLSWarnedNotAfter.Equal(v)) {
+		if v.Sub(in.Now) <= TLSWarnWindow && (m.TLSWarnedNotAfter == nil || !m.TLSWarnedNotAfter.Equal(v)) &&
+			(m.TLSWarnedAt == nil || in.Now.Sub(*m.TLSWarnedAt) >= TLSWarnInterval) {
 			m.TLSWarnedNotAfter = &v
 			out.TLSWarning = true
 			out.emit(in.Config, KindTLSExpiring)

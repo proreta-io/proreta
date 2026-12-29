@@ -109,6 +109,64 @@ func TestIntegrationPasswordResetFlow(t *testing.T) {
 	}
 }
 
+// Whoever registered the address may have linked their own provider account. The first proof of the
+// mailbox removes it; an account whose address was proven before keeps its identities.
+func TestIntegrationPasswordResetRemovesUnprovenIdentities(t *testing.T) {
+	e := newVerifyEnv(t, "auth_reset_identities", true)
+	squatter := e.principal(e.register("victim@example.com"))
+	if err := e.svc.LinkIdentity(e.ctx, squatter, github("66", "squatter@example.net"), testIP); err != nil {
+		t.Fatal(err)
+	}
+	// The owner confirms the address before the reset: the account was linked earlier, so it goes too.
+	e.clk.now = e.clk.now.Add(time.Second)
+	mails, _ := e.queued()
+	if err := e.svc.VerifyEmail(e.ctx, mails[len(mails)-1], testIP); err != nil {
+		t.Fatal(err)
+	}
+	signIn := func() error {
+		_, err := e.svc.OAuthLogin(e.ctx, auth.OAuthLoginInput{Identity: github("66", "squatter@example.net"), IP: testIP})
+		return err
+	}
+	if err := signIn(); err != nil {
+		t.Fatalf("before the reset: %v", err)
+	}
+	reset := func() {
+		t.Helper()
+		if err := e.svc.RequestPasswordReset(e.ctx, "victim@example.com", testIP); err != nil {
+			t.Fatal(err)
+		}
+		tokens, _ := e.resetTokens()
+		if err := e.svc.ResetPassword(e.ctx, tokens[len(tokens)-1], newPassword, testIP); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reset()
+	if err := signIn(); !errors.Is(err, auth.ErrOAuthNotInvited) {
+		t.Fatalf("the linked provider account still signs in: %v", err)
+	}
+	// A link request that was in flight during the reset has a session that is gone.
+	if err := e.svc.LinkIdentity(e.ctx, squatter, github("66", "squatter@example.net"), testIP); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("link with an ended session: %v", err)
+	}
+	var removed int
+	if err := e.admin.QueryRow(e.ctx, `SELECT (metadata->>'identitiesRemoved')::int FROM audit_log WHERE action = 'auth.password_reset_completed'`).Scan(&removed); err != nil || removed != 1 {
+		t.Fatalf("audited %d removed identities: %v", removed, err)
+	}
+
+	owner, err := e.svc.Login(e.ctx, auth.LoginInput{Login: "victim@example.com", Password: newPassword, IP: testIP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.LinkIdentity(e.ctx, e.principal(owner), github("66", "squatter@example.net"), testIP); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.now = e.clk.now.Add(time.Second)
+	reset()
+	if err := signIn(); err != nil {
+		t.Fatalf("a reset of a verified account removed its identity: %v", err)
+	}
+}
+
 func TestIntegrationPasswordResetAnswersTheSameForEveryone(t *testing.T) {
 	e := newVerifyEnv(t, "auth_reset_same", true)
 	e.register("ada@example.com")
