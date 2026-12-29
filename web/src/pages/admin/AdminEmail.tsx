@@ -9,6 +9,7 @@ import {
   updateAdminEmailFeatures,
   updateAdminEmailSettings,
   type AdminEmailConnectionUpdate,
+  type AdminEmailFeaturesUpdate,
   type AdminEmailSettings,
   type AdminEmailTestResult,
 } from "../../api/endpoints";
@@ -438,7 +439,9 @@ function Switches({ settings }: { settings: AdminEmailSettings }) {
     allowPasswordReset: settings.allowPasswordReset,
   };
   const locked = !settings.tested;
-  const change = (key: keyof typeof current) => (e: { target: { checked: boolean } }) =>
+  // Requiring a verified email is sent only when it changes: omitted, the server keeps it, and drops it
+  // together with the verification.
+  const change = (key: keyof AdminEmailFeaturesUpdate) => (e: { target: { checked: boolean } }) =>
     set.mutate({ ...current, [key]: e.target.checked });
   return (
     <section aria-labelledby="switches-heading" className="flex flex-col gap-4">
@@ -459,10 +462,17 @@ function Switches({ settings }: { settings: AdminEmailSettings }) {
       />
       <Checkbox
         label="Send email verification at registration"
-        description="New accounts get a link to confirm their address. Nothing requires it."
+        description="New accounts get a link to confirm their address. Nothing requires it unless you turn on the next switch."
         checked={settings.sendEmailVerification}
         disabled={locked || set.isPending}
         onChange={change("sendEmailVerification")}
+      />
+      <Checkbox
+        label="Require a verified email"
+        description="A person with an unverified address cannot create a monitor, a notification channel or an invitation. This also affects people who already have an account. Their monitors keep running. Needs email verification: it goes off together with that switch."
+        checked={settings.requireVerifiedEmail}
+        disabled={locked || !settings.sendEmailVerification || set.isPending}
+        onChange={change("requireVerifiedEmail")}
       />
       <Checkbox
         label="Allow password reset by email"

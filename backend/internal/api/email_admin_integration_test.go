@@ -210,6 +210,39 @@ func TestIntegrationEmailSettingsEndToEnd(t *testing.T) {
 		t.Fatalf("recipients = %v", recipients)
 	}
 
+	// A verified email can be required only together with the verification; ada is not verified.
+	required := func() string {
+		return fmt.Sprint(c.do(http.MethodGet, "/api/v1/admin/email", "", ah).body["requireVerifiedEmail"], c.do(http.MethodGet, "/api/v1/auth/me", "", uh).body["emailVerificationRequired"])
+	}
+	setSwitches := func(verification bool, more string) response {
+		return c.do(http.MethodPut, "/api/v1/admin/email/features", fmt.Sprintf(`{"sendInvitations":true,"sendEmailVerification":%t,"allowPasswordReset":true%s}`, verification, more), ah)
+	}
+	if r := setSwitches(false, `,"requireVerifiedEmail":true`); r.code != http.StatusUnprocessableEntity {
+		t.Fatalf("required without verification: %d %s", r.code, r.raw)
+	}
+	if r := setSwitches(true, `,"requireVerifiedEmail":true`); r.code != http.StatusOK || r.body["requireVerifiedEmail"] != true || required() != "true true" {
+		t.Fatalf("required: %d %s", r.code, r.raw)
+	}
+	if r := setSwitches(true, ""); r.code != http.StatusOK || required() != "true true" {
+		t.Fatalf("a request without the property must keep the value: %d %s", r.code, r.raw)
+	}
+	if r := c.do(http.MethodPost, "/api/v1/invitations", `{"role":"viewer"}`, uh); r.code != http.StatusForbidden || r.body["type"] != emailNotVerified {
+		t.Fatalf("invitation of an unverified person: %d %s", r.code, r.raw)
+	}
+	org, _ := me.body["organization"].(map[string]any)
+	if r := c.do(http.MethodPost, fmt.Sprintf("/api/v1/admin/organizations/%s/invitations", org["id"]), `{"role":"viewer"}`, ah); r.code != http.StatusCreated {
+		t.Fatalf("invitation from the admin panel: %d %s", r.code, r.raw)
+	}
+	if r := setSwitches(false, ""); r.code != http.StatusOK || required() != "false false" {
+		t.Fatalf("verification off: %d %s", r.code, r.raw)
+	}
+	if n := countRows(t, env, `SELECT count(*) FROM audit_log WHERE action = 'admin.email_settings.updated' AND metadata->>'requireVerifiedEmail' = 'true'`); n != 1 {
+		t.Fatalf("audit rows with the requirement on = %d, want 1", n)
+	}
+	if r := setSwitches(true, `,"requireVerifiedEmail":true`); r.code != http.StatusOK {
+		t.Fatalf("required again: %d %s", r.code, r.raw)
+	}
+
 	// 5. Changing the connection forgets the test and turns everything off.
 	if r := c.do(http.MethodPut, "/api/v1/admin/email", connection("smtp.invalid", 587, ""), ah); r.code != http.StatusUnprocessableEntity {
 		t.Fatalf("new host without the password: %d %s", r.code, r.raw)
@@ -220,6 +253,9 @@ func TestIntegrationEmailSettingsEndToEnd(t *testing.T) {
 	}
 	if got := flags(); got != "false false false" {
 		t.Fatalf("after a change: %s", got)
+	}
+	if got := required(); got != "false false" {
+		t.Fatalf("requirement after a change: %s", got)
 	}
 	if r := c.do(http.MethodPost, "/api/v1/auth/forgot-password", `{"email":"ada@example.com"}`, map[string]string{"X-Forwarded-For": "198.51.100.78"}); r.code != http.StatusNotFound {
 		t.Fatalf("forgot-password after a change: %d %s", r.code, r.raw)

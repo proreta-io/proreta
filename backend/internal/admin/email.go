@@ -58,6 +58,7 @@ type EmailSettings struct {
 	SendInvitations       bool
 	SendEmailVerification bool
 	AllowPasswordReset    bool
+	RequireVerifiedEmail  bool
 	Tested                bool
 	TestedAt              *time.Time
 	LastTest              *EmailTest
@@ -74,11 +75,13 @@ type EmailConnectionInput struct {
 	Password *string
 }
 
-// EmailFeatures are the three switches.
+// EmailFeatures are the switches. RequireVerifiedEmail is nil to keep the stored value; it goes off
+// with SendEmailVerification.
 type EmailFeatures struct {
 	SendInvitations       bool
 	SendEmailVerification bool
 	AllowPasswordReset    bool
+	RequireVerifiedEmail  *bool
 }
 
 // EmailSettings returns the current settings.
@@ -102,10 +105,11 @@ func readEmailSettings(ctx context.Context, tx pgx.Tx, actor Actor) (EmailSettin
 	var errKind *string
 	var errCode *int32
 	err := tx.QueryRow(ctx, `SELECT host, port, tls, from_header, username, password_set, send_invitations, send_email_verification,
-			allow_password_reset, tested, tested_at, test_state, test_requested_at, test_finished_at, test_error, test_error_code, updated_at
+			allow_password_reset, tested, tested_at, test_state, test_requested_at, test_finished_at, test_error, test_error_code, updated_at,
+			email_settings_require_verified()
 		FROM admin_email_settings_get($1)`, actor.UserID).Scan(&o.Host, &o.Port, &o.TLS, &o.From, &o.Username, &o.PasswordSet,
 		&o.SendInvitations, &o.SendEmailVerification, &o.AllowPasswordReset, &o.Tested, &o.TestedAt, &state, &requested, &finished,
-		&errKind, &errCode, &o.UpdatedAt)
+		&errKind, &errCode, &o.UpdatedAt, &o.RequireVerifiedEmail)
 	if err != nil {
 		return EmailSettings{}, err
 	}
@@ -192,13 +196,16 @@ func (s *Service) DeleteEmailSettings(ctx context.Context, actor Actor) error {
 }
 
 // UpdateEmailFeatures sets the switches; turning one on needs a successful test of the current
-// settings.
+// settings, and requiring a verified email needs the verification switch.
 func (s *Service) UpdateEmailFeatures(ctx context.Context, actor Actor, f EmailFeatures) (EmailSettings, error) {
+	if f.RequireVerifiedEmail != nil && *f.RequireVerifiedEmail && !f.SendEmailVerification {
+		return EmailSettings{}, &validation.Error{Fields: []validation.FieldError{{Field: "requireVerifiedEmail", Message: "needs sendEmailVerification"}}}
+	}
 	var out EmailSettings
 	var changed bool
 	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT admin_email_settings_set_features($1, $2, $3, $4, $5, $6)`,
-			actor.UserID, f.SendInvitations, f.SendEmailVerification, f.AllowPasswordReset, uuidv7.New(), actor.ip()).Scan(&changed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT admin_email_settings_set_switches($1, $2, $3, $4, $5, $6, $7)`,
+			actor.UserID, f.SendInvitations, f.SendEmailVerification, f.AllowPasswordReset, f.RequireVerifiedEmail, uuidv7.New(), actor.ip()).Scan(&changed); err != nil {
 			return err
 		}
 		var err error

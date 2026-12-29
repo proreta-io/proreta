@@ -525,17 +525,22 @@ func (s *server) toSessionInfo(ctx context.Context, i auth.SessionInfo) gen.Sess
 			features = f
 		}
 	}
+	err := s.auth.RequireVerifiedEmail(ctx, i.User.ID)
+	if err != nil && !errors.Is(err, auth.ErrEmailNotVerified) {
+		s.log.ErrorContext(ctx, "verified email lookup failed", "error", err)
+	}
 	return gen.SessionInfo{
-		Features:                features,
-		EmailInvitations:        s.auth.MailFeatures(ctx).Invitations && s.canInvite(ctx, i),
-		MustChangePassword:      i.User.MustChangePassword,
-		LinkedBySignIn:          i.LinkedBySignIn,
-		CurrentPasswordRequired: !i.CurrentPasswordOptional,
-		User:                    gen.User{Id: i.User.ID, Login: i.User.Login, DisplayName: i.User.DisplayName, IsPlatformAdmin: i.User.IsPlatformAdmin, IsSystemAdmin: &i.User.IsSystemAdmin, EmailVerified: i.User.EmailVerified},
-		Organization:            gen.OrganizationRef{Id: i.Tenant.ID, Slug: i.Tenant.Slug, Name: i.Tenant.Name},
-		Role:                    optRole(i.Role),
-		CsrfToken:               i.CSRFToken,
-		ExpiresAt:               i.ExpiresAt,
+		EmailVerificationRequired: errors.Is(err, auth.ErrEmailNotVerified),
+		Features:                  features,
+		EmailInvitations:          s.auth.MailFeatures(ctx).Invitations && s.canInvite(ctx, i),
+		MustChangePassword:        i.User.MustChangePassword,
+		LinkedBySignIn:            i.LinkedBySignIn,
+		CurrentPasswordRequired:   !i.CurrentPasswordOptional,
+		User:                      gen.User{Id: i.User.ID, Login: i.User.Login, DisplayName: i.User.DisplayName, IsPlatformAdmin: i.User.IsPlatformAdmin, IsSystemAdmin: &i.User.IsSystemAdmin, EmailVerified: i.User.EmailVerified},
+		Organization:              gen.OrganizationRef{Id: i.Tenant.ID, Slug: i.Tenant.Slug, Name: i.Tenant.Name},
+		Role:                      optRole(i.Role),
+		CsrfToken:                 i.CSRFToken,
+		ExpiresAt:                 i.ExpiresAt,
 	}
 }
 
