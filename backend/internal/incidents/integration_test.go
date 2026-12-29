@@ -365,6 +365,7 @@ func TestIntegrationIncidentReopens(t *testing.T) {
 	m := f.createMonitor(1, true)
 	f.apply(m, failed("timeout"))
 	first := *f.state(m).current
+	pgtest.MustExec(t, f.admin, `UPDATE incidents SET acknowledged_at = now() WHERE id = '`+first.String()+`'`)
 	f.apply(m, machine.Result{OK: true})
 	if st := f.state(m); st.current != nil {
 		t.Fatal("incident open after recovery")
@@ -381,6 +382,11 @@ func TestIntegrationIncidentReopens(t *testing.T) {
 	var status string
 	if err := f.admin.QueryRow(f.ctx, `SELECT status FROM incidents WHERE id = $1`, first).Scan(&status); err != nil || status != "open" {
 		t.Fatalf("status = %q, %v", status, err)
+	}
+	// The acknowledge was about the last outage: this one gets reminders until somebody takes it.
+	var acknowledged bool
+	if err := f.admin.QueryRow(f.ctx, `SELECT acknowledged_at IS NOT NULL FROM incidents WHERE id = $1`, first).Scan(&acknowledged); err != nil || acknowledged {
+		t.Fatalf("reopened incident is still acknowledged (%v)", err)
 	}
 	if events(first, "reopened") != 1 {
 		t.Fatal("no reopened event")

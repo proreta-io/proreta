@@ -983,7 +983,7 @@ export interface paths {
      *     holds at most three of `@here`, `@channel`, `<!subteam^ID>` (a user group) and `<@UID>` (a
      *     user), case-sensitive, and is used only in `down` and reminder messages.
      *     `reminderMinutes` is 0 (no reminders, the default) or 5 to 1440: while an incident stays
-     *     open, the channel gets a reminder every that many minutes. Business-rule failures are 422
+     *     open and nobody acknowledged it, the channel gets a reminder every that many minutes. Business-rule failures are 422
      *     with `fieldErrors`. Fails with 409 `urn:proreta:problem:plan-limit-reached` (`limit` is
      *     `channels`) when the organization already has as many channels as its plan allows (deleted
      *     channels do not count). The channel belongs to `projectId` (the Default project when
@@ -1187,8 +1187,9 @@ export interface paths {
      *     already belong to the organization (with or without an organization role). `role` is the
      *     direct role in this project: it raises the organization role there and never lowers it.
      *     Nobody grants a role above their own and a maintainer does not change an owner (403). A
-     *     project has no last-owner rule: organization owners always control every project. Audited
-     *     as `project.member_changed`.
+     *     project has no last-owner rule: organization owners always control every project. A lower
+     *     role revokes the person's open invitations into the project that they could not create with
+     *     it. Audited as `project.member_changed`.
      */
     put: operations["putProjectMember"];
     post?: never;
@@ -1196,7 +1197,8 @@ export interface paths {
      * Remove a person's direct role from a project
      * @description Project owner or maintainer, or an organization owner or maintainer, under the rules of the
      *     role change. The person keeps any organization role, and loses access to the project at its
-     *     next request when it has none. Audited as `project.member_changed`.
+     *     next request when it has none. Their open invitations into the project are revoked, unless
+     *     the organization role still allows them. Audited as `project.member_changed`.
      */
     delete: operations["removeProjectMember"];
     options?: never;
@@ -1418,6 +1420,7 @@ export interface paths {
      *     one, or taking its role away, is 409 `urn:proreta:problem:last-owner`. The system admin's
      *     role in the default organization cannot be changed (409 `urn:proreta:problem:system-admin`).
      *     Audited as `member.role_changed`. The new role applies on the member's next request.
+     *     A lower role revokes the open invitations the person could not create with it.
      */
     patch: operations["updateMember"];
     trace?: never;
@@ -2566,6 +2569,7 @@ export interface paths {
      *     added to another organization (409 `urn:proreta:problem:system-admin`). A deleted
      *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). A disabled
      *     account can be added but cannot sign in. A new role applies on the member's next request.
+     *     A lower role revokes the open invitations the person could not create with it.
      *     Audited in the organization as `admin.member.added` or `admin.member.role_changed`.
      *     Platform admins only.
      */
@@ -2762,7 +2766,8 @@ export interface paths {
      *     deleted organization cannot be changed (409 `urn:proreta:problem:organization-deleted`).
      *     Audited in the organization as `admin.project_member.added`, or
      *     `admin.project_member.updated` (`from`, `to`) when the role changes; saving the same role
-     *     again writes nothing. Platform admins only.
+     *     again writes nothing. A lower role revokes the person's open invitations into the project
+     *     that they could not create with it. Platform admins only.
      */
     put: operations["adminPutOrganizationProjectMember"];
     post?: never;
@@ -2770,8 +2775,9 @@ export interface paths {
      * Remove a member from a project
      * @description The direct role is removed; the person loses access to the project at its next request
      *     unless it has an organization role. 404 when the user has no direct role in the project. A deleted
-     *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). Audited in the
-     *     organization as `admin.project_member.removed`. Platform admins only.
+     *     organization cannot be changed (409 `urn:proreta:problem:organization-deleted`). The person's
+     *     open invitations into the project are revoked, unless the organization role still allows
+     *     them. Audited in the organization as `admin.project_member.removed`. Platform admins only.
      */
     delete: operations["adminRemoveOrganizationProjectMember"];
     options?: never;
@@ -3287,8 +3293,11 @@ export interface paths {
     put?: never;
     /**
      * Acknowledge an incident
-     * @description Records that a person is on it (`incident.update`), on automatic incidents too. An incident
-     *     that is already acknowledged or resolved is returned unchanged.
+     * @description Records that a person is on it (`incident.update`), on automatic incidents too. It stops the
+     *     reminders of the incident and sends one message that names the person: for an automatic
+     *     incident to the channels that got its alert, for a manual or security incident to the
+     *     channels that subscribe to `incident_updated`. An incident that is already acknowledged or
+     *     resolved is returned unchanged and sends nothing.
      */
     post: operations["acknowledgeIncident"];
     delete?: never;
@@ -5013,7 +5022,7 @@ export interface components {
      * @example -1001234567890
      */
     TelegramChatId: string;
-    /** @description 0 for no reminders, otherwise 5 to 1440 minutes between reminders while an incident stays open (1 to 4 is answered with 422) */
+    /** @description 0 for no reminders, otherwise 5 to 1440 minutes between reminders while an incident stays open and nobody acknowledged it (1 to 4 is answered with 422) */
     ReminderMinutes: number;
     /** @description An API token without its secret. */
     ApiToken: {
@@ -5103,17 +5112,18 @@ export interface components {
     WebhookContentType: "json" | "text";
     /**
      * @description The body of the message a `webhook` channel sends, with placeholders written `{{name}}`.
-     *     Known names: `event` (`opened`, `resolved`, `reminder`, `tls_expiring`, `agent_offline`,
+     *     Known names: `event` (`opened`, `resolved`, `reminder`, `acknowledged`, `tls_expiring`, `agent_offline`,
      *     `agent_online`, `incident_opened`, `incident_updated`, `incident_resolved`, `test`), `status` (`down`, `up`, `offline` or `online`;
      *     the incident status for the `incident_*` events), `monitor.id`, `monitor.name`, `monitor.url`, `monitor.type`,
      *     `project.name`, `organization.name`, `incident.id`, `incident.startedAt` and
      *     `incident.resolvedAt` (RFC 3339, UTC), `incident.duration` (for example `5m`),
-     *     `specula.id` and `specula.name` (the Specula events only; `monitor.*` is empty for them),
+     *     `specula.id` and `specula.name` (Specula incidents only; `monitor.*` is empty for them),
      *     `error.kind`, `tls.expiresAt`, `tls.daysLeft`, `late` (`true` or `false`: the result was replayed late),
      *     `observedAt` (RFC 3339, UTC: when Proreta received a late result, empty otherwise),
      *     `incident.title`, `incident.severity`, `incident.status`, `incident.url` and `update.body`
      *     (the `incident_*` events: the incident's title, severity, status, its page in the dashboard
-     *     and the text of a public update) and `link`
+     *     and the text of a public update), `incident.acknowledgedBy` (who acknowledged the incident:
+     *     `acknowledged`, and the `incident_updated` that an acknowledge sends) and `link`
      *     (the monitor in the dashboard, the Specula page for the Specula events, the incident for the
      *     `incident_*` events). A
      *     value that does not exist for the event is empty. An unknown name is 422. With `json` the

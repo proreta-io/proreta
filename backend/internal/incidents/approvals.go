@@ -175,9 +175,23 @@ func fillPending(ctx context.Context, q *incidentsdb.Queries, tenantID uuid.UUID
 
 // PostmortemTemplateText returns the organization's postmortem template and whether it is its own.
 func (m *Manager) PostmortemTemplateText(ctx context.Context, a Actor) (string, bool, error) {
-	body, custom := PostmortemTemplate, false
+	return m.templateText(ctx, a, PostmortemTemplate, (*incidentsdb.Queries).GetPostmortemTemplateText)
+}
+
+// SetPostmortemTemplate replaces the built-in template for the organization; an empty body resets it.
+func (m *Manager) SetPostmortemTemplate(ctx context.Context, a Actor, body string) error {
+	return m.setTemplate(ctx, a, body, "incident.postmortem_template_updated", func(q *incidentsdb.Queries, body *string) error {
+		if body == nil {
+			return q.ResetPostmortemTemplateText(ctx, incidentsdb.ResetPostmortemTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &a.UserID})
+		}
+		return q.SetPostmortemTemplateText(ctx, incidentsdb.SetPostmortemTemplateTextParams{TenantID: a.TenantID, Body: body, UpdatedBy: &a.UserID})
+	})
+}
+
+func (m *Manager) templateText(ctx context.Context, a Actor, builtin string, get func(*incidentsdb.Queries, context.Context, uuid.UUID) (*string, error)) (string, bool, error) {
+	body, custom := builtin, false
 	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
-		t, err := q.GetPostmortemTemplateText(ctx, a.TenantID)
+		t, err := get(q, ctx, a.TenantID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows) || err == nil && t == nil:
 			return nil
@@ -190,28 +204,22 @@ func (m *Manager) PostmortemTemplateText(ctx context.Context, a Actor) (string, 
 	return body, custom, err
 }
 
-// SetPostmortemTemplate replaces the built-in template for the organization; an empty body resets it.
-func (m *Manager) SetPostmortemTemplate(ctx context.Context, a Actor, body string) error {
-	body = strings.TrimSpace(body)
-	if body != "" {
+// setTemplate checks and stores a template; store gets nil for an empty body, which resets it.
+func (m *Manager) setTemplate(ctx context.Context, a Actor, body, action string, store func(q *incidentsdb.Queries, body *string) error) error {
+	var text *string
+	if body = strings.TrimSpace(body); body != "" {
 		if err := validateMarkdown(body); err != nil {
 			verr := &validation.Error{}
 			verr.Add("bodyMd", err.Error())
 			return verr
 		}
+		text = &body
 	}
 	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		user := a.UserID
-		var err error
-		if body == "" {
-			err = q.ResetPostmortemTemplateText(ctx, incidentsdb.ResetPostmortemTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &user})
-		} else {
-			err = q.SetPostmortemTemplateText(ctx, incidentsdb.SetPostmortemTemplateTextParams{TenantID: a.TenantID, Body: &body, UpdatedBy: &user})
-		}
-		if err != nil {
+		if err := store(q, text); err != nil {
 			return fmt.Errorf("incidents: set template: %w", err)
 		}
-		return m.audit(ctx, tx, a, "incident.postmortem_template_updated", "organization", a.TenantID, map[string]any{"reset": body == ""})
+		return m.audit(ctx, tx, a, action, "organization", a.TenantID, map[string]any{"reset": text == nil})
 	})
 }
 
@@ -222,43 +230,16 @@ func isUnique(err error) bool {
 
 // IncidentTemplateText returns the text a new incident's summary starts from: the organization's own, or the built-in one.
 func (m *Manager) IncidentTemplateText(ctx context.Context, a Actor) (string, bool, error) {
-	body, custom := IncidentTemplate, false
-	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
-		t, err := q.GetIncidentTemplateText(ctx, a.TenantID)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows) || err == nil && t == nil:
-			return nil
-		case err != nil:
-			return fmt.Errorf("incidents: incident template: %w", err)
-		}
-		body, custom = *t, true
-		return nil
-	})
-	return body, custom, err
+	return m.templateText(ctx, a, IncidentTemplate, (*incidentsdb.Queries).GetIncidentTemplateText)
 }
 
 // SetIncidentTemplate replaces the built-in summary template for the organization; an empty body goes back to it.
 func (m *Manager) SetIncidentTemplate(ctx context.Context, a Actor, body string) error {
-	body = strings.TrimSpace(body)
-	if body != "" {
-		if err := validateMarkdown(body); err != nil {
-			verr := &validation.Error{}
-			verr.Add("bodyMd", err.Error())
-			return verr
+	return m.setTemplate(ctx, a, body, "incident.incident_template_updated", func(q *incidentsdb.Queries, body *string) error {
+		if body == nil {
+			return q.ResetIncidentTemplateText(ctx, incidentsdb.ResetIncidentTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &a.UserID})
 		}
-	}
-	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		user := a.UserID
-		var err error
-		if body == "" {
-			err = q.ResetIncidentTemplateText(ctx, incidentsdb.ResetIncidentTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &user})
-		} else {
-			err = q.SetIncidentTemplateText(ctx, incidentsdb.SetIncidentTemplateTextParams{TenantID: a.TenantID, Body: &body, UpdatedBy: &user})
-		}
-		if err != nil {
-			return fmt.Errorf("incidents: set incident template: %w", err)
-		}
-		return m.audit(ctx, tx, a, "incident.incident_template_updated", "organization", a.TenantID, map[string]any{"reset": body == ""})
+		return q.SetIncidentTemplateText(ctx, incidentsdb.SetIncidentTemplateTextParams{TenantID: a.TenantID, Body: body, UpdatedBy: &a.UserID})
 	})
 }
 
@@ -292,42 +273,15 @@ func (m *Manager) SetReopenWindow(ctx context.Context, a Actor, minutes int) err
 
 // FindingTemplateText returns the text a new finding's description starts from: the organization's own, or the built-in one.
 func (m *Manager) FindingTemplateText(ctx context.Context, a Actor) (string, bool, error) {
-	body, custom := FindingTemplate, false
-	err := m.tx(ctx, a, func(q *incidentsdb.Queries, _ pgx.Tx) error {
-		t, err := q.GetFindingTemplateText(ctx, a.TenantID)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows) || err == nil && t == nil:
-			return nil
-		case err != nil:
-			return fmt.Errorf("incidents: finding template: %w", err)
-		}
-		body, custom = *t, true
-		return nil
-	})
-	return body, custom, err
+	return m.templateText(ctx, a, FindingTemplate, (*incidentsdb.Queries).GetFindingTemplateText)
 }
 
 // SetFindingTemplate replaces the built-in summary template for the organization; an empty body goes back to it.
 func (m *Manager) SetFindingTemplate(ctx context.Context, a Actor, body string) error {
-	body = strings.TrimSpace(body)
-	if body != "" {
-		if err := validateMarkdown(body); err != nil {
-			verr := &validation.Error{}
-			verr.Add("bodyMd", err.Error())
-			return verr
+	return m.setTemplate(ctx, a, body, "incident.finding_template_updated", func(q *incidentsdb.Queries, body *string) error {
+		if body == nil {
+			return q.ResetFindingTemplateText(ctx, incidentsdb.ResetFindingTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &a.UserID})
 		}
-	}
-	return m.tx(ctx, a, func(q *incidentsdb.Queries, tx pgx.Tx) error {
-		user := a.UserID
-		var err error
-		if body == "" {
-			err = q.ResetFindingTemplateText(ctx, incidentsdb.ResetFindingTemplateTextParams{TenantID: a.TenantID, UpdatedBy: &user})
-		} else {
-			err = q.SetFindingTemplateText(ctx, incidentsdb.SetFindingTemplateTextParams{TenantID: a.TenantID, Body: &body, UpdatedBy: &user})
-		}
-		if err != nil {
-			return fmt.Errorf("incidents: set finding template: %w", err)
-		}
-		return m.audit(ctx, tx, a, "incident.finding_template_updated", "organization", a.TenantID, map[string]any{"reset": body == ""})
+		return q.SetFindingTemplateText(ctx, incidentsdb.SetFindingTemplateTextParams{TenantID: a.TenantID, Body: body, UpdatedBy: &a.UserID})
 	})
 }

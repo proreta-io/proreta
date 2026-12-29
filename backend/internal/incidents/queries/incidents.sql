@@ -43,9 +43,10 @@ LIMIT 1
 FOR UPDATE;
 
 -- name: ReopenIncident :exec
--- status is set here because incidents_sync only moves it to resolved.
+-- status is set here because incidents_sync only moves it to resolved. A reopened incident is a new
+-- outage: whoever acknowledged the last one has not seen it, so the reminders start again.
 UPDATE incidents
-SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open'
+SET resolved_at = NULL, resolve_reason = NULL, resolved_late = false, status = 'open', acknowledged_at = NULL
 WHERE tenant_id = @tenant_id AND id = @id AND resolved_at IS NOT NULL;
 
 -- name: DeleteIncidentExclusions :exec
@@ -97,19 +98,32 @@ WHERE c.tenant_id = @tenant_id AND c.deleted_at IS NULL AND c.status = 'active'
 ORDER BY c.created_at, c.id;
 
 -- name: IncidentStillDown :one
--- A queued reminder is sent only while its incident is open and its monitor notifies and is
--- neither paused nor deleted.
-SELECT EXISTS (
-    SELECT 1
-    FROM incidents AS i
-    JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
-    WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND i.resolved_at IS NULL
-      AND m.notifications_enabled AND NOT m.paused AND m.deleted_at IS NULL
-)::boolean;
+-- A queued reminder is sent only while its incident is open and not acknowledged, and its monitor
+-- notifies and is neither paused nor deleted. An incident of a Specula has no monitor. No row: the
+-- incident is over.
+SELECT (i.acknowledged_at IS NOT NULL)::boolean AS acknowledged
+FROM incidents AS i
+LEFT JOIN monitors AS m ON m.tenant_id = i.tenant_id AND m.id = i.monitor_id
+WHERE i.tenant_id = @tenant_id AND i.id = @incident_id AND i.resolved_at IS NULL
+  AND (i.monitor_id IS NULL OR (m.notifications_enabled AND NOT m.paused AND m.deleted_at IS NULL));
 
 -- name: InsertDelivery :exec
-INSERT INTO notification_deliveries (id, tenant_id, kind, monitor_id, incident_id, channel_id, payload)
-VALUES (@id, @tenant_id, @kind, @monitor_id, @incident_id, @channel_id, @payload);
+INSERT INTO notification_deliveries (id, tenant_id, kind, monitor_id, specula_id, incident_id, channel_id, payload)
+VALUES (@id, @tenant_id, @kind, @monitor_id, @specula_id, @incident_id, @channel_id, @payload);
+
+-- name: ListAcknowledgedDeliveries :many
+-- What tells the channels that an automatic incident was acknowledged: the newest alert of each live
+-- channel that was sent (or is about to be sent) one and still subscribes to it. The flags that
+-- describe only the alert itself are left out.
+SELECT DISTINCT ON (d.channel_id) d.channel_id, d.monitor_id, d.specula_id,
+       (d.payload - ARRAY['late', 'observedAt', 'reopened'] || jsonb_build_object('acknowledgedBy', @acknowledged_by::text))::jsonb AS payload
+FROM notification_deliveries AS d
+JOIN notification_channels AS c ON c.tenant_id = d.tenant_id AND c.id = d.channel_id
+LEFT JOIN monitors AS m ON m.tenant_id = d.tenant_id AND m.id = d.monitor_id
+WHERE d.tenant_id = @tenant_id AND d.incident_id = @incident_id AND d.status <> 'failed'
+  AND ((d.kind = 'opened' AND 'down' = ANY (c.events)) OR (d.kind = 'agent_offline' AND 'agent_offline' = ANY (c.events)))
+  AND c.deleted_at IS NULL AND c.status = 'active' AND m.notifications_enabled IS NOT FALSE
+ORDER BY d.channel_id, d.created_at DESC, d.id DESC;
 
 -- name: LastTLSWarning :one
 -- When the monitor's last certificate warning after @since was queued.

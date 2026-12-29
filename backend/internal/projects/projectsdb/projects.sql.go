@@ -388,7 +388,7 @@ type LockProjectRow struct {
 	IsDefault bool
 }
 
-// Serialises changes of one project (rename, delete, members) and deletes against new monitors
+// Serialises changes of one project (rename, delete) and deletes against new monitors
 // and channels, which take FOR KEY SHARE (LockProjectForUse).
 func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (LockProjectRow, error) {
 	row := q.db.QueryRow(ctx, lockProject, arg.TenantID, arg.ID)
@@ -414,7 +414,8 @@ type LockProjectForUseParams struct {
 	ID       uuid.UUID
 }
 
-// A monitor or channel is created in or moved to the project: the project must stay live until
+// A monitor or channel is created in or moved to the project, or its members
+// change: the project must stay live until
 // this transaction commits.
 func (q *Queries) LockProjectForUse(ctx context.Context, arg LockProjectForUseParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockProjectForUse, arg.TenantID, arg.ID)

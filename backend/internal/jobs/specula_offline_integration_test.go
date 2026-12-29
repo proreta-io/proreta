@@ -96,15 +96,34 @@ func TestIntegrationSpeculaOffline(t *testing.T) {
 		t.Fatalf("offline post = %+v", p)
 	}
 
+	// An acknowledge is told while the Specula is silent, and not any more once it is back.
+	acknowledged := func() (id uuid.UUID) {
+		t.Helper()
+		if err := e.admin.QueryRow(e.ctx, `INSERT INTO notification_deliveries (id, tenant_id, kind, specula_id, incident_id, channel_id, payload)
+			SELECT gen_random_uuid(), tenant_id, 'acknowledged', specula_id, incident_id, channel_id, payload || '{"acknowledgedBy": "Ann"}'
+			FROM notification_deliveries WHERE specula_id = $1 AND kind = 'agent_offline' RETURNING id`, s.ID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	told := acknowledged()
+	d.RunOnce(e.ctx)
+	if p := e.slack.sent(); e.row(told).status != "sent" || len(p) != 2 || !strings.HasPrefix(p[1].text, ":eyes: Specula *Office &lt;net&gt;* is offline, acknowledged by Ann\n") {
+		t.Fatalf("acknowledged post = %+v", p)
+	}
+	stale := acknowledged()
+
 	seen("0 seconds")
 	run()
 	if count(open, s.ID) != 0 || count(`SELECT count(*) FROM incidents WHERE specula_id = $1 AND resolve_reason = 'recovered'`, s.ID) != 1 {
 		t.Fatal("a Specula that is back did not resolve its incident")
 	}
-	if n := d.RunOnce(e.ctx); n != 1 {
-		t.Fatalf("claimed %d", n)
+	d.RunOnce(e.ctx)
+	d.RunOnce(e.ctx)
+	if r := e.row(stale); r.status != "failed" || r.lastError == nil || *r.lastError != "incident_resolved" {
+		t.Fatalf("acknowledge of a Specula that is back: %+v", r)
 	}
-	if p := e.slack.sent(); len(p) != 2 || !strings.HasPrefix(p[1].text, ":large_green_circle: Specula *Office &lt;net&gt;* is back online after ") {
+	if p := e.slack.sent(); len(p) != 3 || !strings.HasPrefix(p[2].text, ":large_green_circle: Specula *Office &lt;net&gt;* is back online after ") {
 		t.Fatalf("online post = %+v", p)
 	}
 	if got := metric(t, reg, "proreta_jobs_specula_incidents_total", "offline"); got != 1 {

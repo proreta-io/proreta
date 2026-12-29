@@ -23,6 +23,9 @@ const (
 	DeliveryTLSExpiring = "tls_expiring"
 	// DeliveryReminder is queued by enqueue_incident_reminders while an incident stays open.
 	DeliveryReminder = "reminder"
+	// DeliveryAcknowledged is queued by internal/incidents when a person acknowledges an automatic
+	// incident, for the channels that got its opened or agent_offline.
+	DeliveryAcknowledged = "acknowledged"
 	// DeliveryAgentOffline and DeliveryAgentOnline are queued by specula_sync_offline.
 	DeliveryAgentOffline = "agent_offline"
 	DeliveryAgentOnline  = "agent_online"
@@ -65,6 +68,9 @@ type Payload struct {
 	ObservedAt *time.Time `json:"observedAt,omitempty"`
 	// Reopened: the incident recovered a moment ago and failed again.
 	Reopened bool `json:"reopened,omitempty"`
+	// AcknowledgedBy is who acknowledged the incident: set for acknowledged, and for the
+	// incident_updated of an acknowledge.
+	AcknowledgedBy string `json:"acknowledgedBy,omitempty"`
 	// SpeculaID, SpeculaName and MonitorCount are set for agent_offline and agent_online.
 	SpeculaID    *uuid.UUID `json:"speculaId,omitempty"`
 	SpeculaName  string     `json:"speculaName,omitempty"`
@@ -96,7 +102,7 @@ var (
 
 // telegramIcons are the characters of the Slack emoji names the messages use.
 var telegramIcons = map[string]string{
-	":red_circle:": "🔴", ":large_green_circle:": "🟢", ":warning:": "⚠️", ":bell:": "🔔",
+	":red_circle:": "🔴", ":large_green_circle:": "🟢", ":warning:": "⚠️", ":bell:": "🔔", ":eyes:": "👀",
 	":rotating_light:": "🚨", ":memo:": "📝", ":white_check_mark:": "✅",
 }
 
@@ -156,6 +162,11 @@ func (m markup) format(kind string, raw []byte, publicURL string) (string, error
 		return m.tlsExpiring(p), nil
 	case DeliveryReminder:
 		return m.reminder(p), nil
+	case DeliveryAcknowledged:
+		if p.IncidentID == nil {
+			return "", ErrBadPayload
+		}
+		return m.acknowledged(p, publicURL), nil
 	case DeliveryAgentOffline, DeliveryAgentOnline:
 		if p.SpeculaID == nil {
 			return "", ErrBadPayload
@@ -239,6 +250,10 @@ func (m markup) incident(kind string, p Payload, publicURL string) string {
 	case DeliveryIncidentResolved:
 		fmt.Fprintf(&b, "%s Incident %s resolved", m.icon(":large_green_circle:"), m.bold(incidentName(p)))
 	default:
+		if p.AcknowledgedBy != "" {
+			fmt.Fprintf(&b, "%s Incident %s acknowledged by %s", m.icon(":eyes:"), m.bold(incidentName(p)), Escape(p.AcknowledgedBy))
+			break
+		}
 		fmt.Fprintf(&b, "%s Incident %s updated", m.icon(":memo:"), m.bold(incidentName(p)))
 	}
 	var facts []string
@@ -348,6 +363,16 @@ func (m markup) tlsExpiring(p Payload) string {
 // reminder: `:bell: *{name}* is still down ({duration})`.
 func (m markup) reminder(p Payload) string {
 	return fmt.Sprintf("%s %s is still down (%s)", m.icon(":bell:"), m.bold(p.MonitorName), HumanDuration(time.Duration(p.DurationSeconds)*time.Second))
+}
+
+// acknowledged: `:eyes: *{name}* is down, acknowledged by {person}` and a link to the incident.
+func (m markup) acknowledged(p Payload, publicURL string) string {
+	subject := m.bold(p.MonitorName) + " is down"
+	if p.SpeculaID != nil {
+		subject = "Specula " + m.bold(p.SpeculaName) + " is offline"
+	}
+	return fmt.Sprintf("%s %s, acknowledged by %s\n%s", m.icon(":eyes:"), subject, Escape(p.AcknowledgedBy),
+		m.link(IncidentURL(publicURL, *p.IncidentID), "Open in Proreta"))
 }
 
 // TestMessage is the Slack text of POST /channels/{id}/test.
