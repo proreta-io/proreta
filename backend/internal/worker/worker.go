@@ -313,9 +313,9 @@ func (w *Worker) check(ctx context.Context, j scheduler.Job, host string) {
 	}
 	w.limiter.Release(j.TenantID, host)
 	released = true
-	elapsed := time.Since(start)
+	ended := time.Now()
 	// After the release of the slot, so the wait holds up no other check of this tenant or host.
-	offline := !res.Cancelled && w.d.Canary.Offline(ctx, start, res)
+	offline := !res.Cancelled && w.d.Canary.Offline(ctx, start, ended, res)
 	if res.Cancelled || ctx.Err() != nil {
 		// Abandoned at shutdown: not a real result. Give the job back so another
 		// worker runs it now instead of after the lease expires.
@@ -325,10 +325,10 @@ func (w *Worker) check(ctx context.Context, j scheduler.Job, host string) {
 	}
 	if offline {
 		w.d.Metrics.offline.Inc()
-		w.release(ctx, []scheduler.Lease{j.Lease}, OfflineDelay)
+		w.release(context.WithoutCancel(ctx), []scheduler.Lease{j.Lease}, OfflineDelay)
 		return
 	}
-	w.d.Metrics.duration.Observe(elapsed.Seconds())
+	w.d.Metrics.duration.Observe(ended.Sub(start).Seconds())
 	label := "ok"
 	if !res.OK {
 		label = "failed"

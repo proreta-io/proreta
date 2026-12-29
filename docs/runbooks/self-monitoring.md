@@ -61,7 +61,7 @@ worker:
 
 Without the chart, set `PRORETA_WORKER_CANARY_URLS` with the URLs separated by commas. The worker does not start with a URL that is not https on port 443, or with fewer than 2 different hosts.
 
-**What the worker does.** A check that fails with `dns`, `connect`, `tls` or `timeout` and without an HTTP status waits until the worker has asked the canaries.
+**What the worker does.** A check that fails with `dns`, `connect`, `tls`, `timeout`, `no_response` or `other` and without an HTTP status waits until the worker has asked the canaries.
 - One canary that gives any HTTP answer, also 404 or 503, is enough: the network works, and the worker records the failure as usual. This can take up to 6 seconds longer.
 - When no canary answers in 3 seconds, the worker drops the failure and gives the check back. The check runs again after about 10 seconds.
 - All waiting checks share one request to each canary. The worker sends no request to the canaries while no check fails on the network.

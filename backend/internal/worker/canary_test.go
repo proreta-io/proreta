@@ -48,16 +48,16 @@ func TestCanaryAsksOnlyForNetworkFailures(t *testing.T) {
 		"redirect":           {checks.Result{ErrorKind: checks.KindRedirect}, false},
 		"blocked address":    {checks.Result{ErrorKind: checks.KindBlockedAddress}, false},
 		"bad port":           {checks.Result{ErrorKind: checks.KindBadPort}, false},
-		"tcp no response":    {checks.Result{ErrorKind: checks.KindNoResponse}, false},
+		"tcp no response":    {checks.Result{ErrorKind: checks.KindNoResponse}, true},
 		"tcp other response": {checks.Result{ErrorKind: checks.KindUnexpectedResponse}, false},
-		"other":              {checks.Result{ErrorKind: checks.KindOther}, false},
+		"other":              {checks.Result{ErrorKind: checks.KindOther}, true},
 	} {
 		calls.Store(0)
-		if got := c.Offline(context.Background(), time.Now(), tc.res); got != tc.ask || (calls.Load() > 0) != tc.ask {
+		if got := c.Offline(context.Background(), time.Now(), time.Now(), tc.res); got != tc.ask || (calls.Load() > 0) != tc.ask {
 			t.Errorf("%s: offline %v after %d calls, want asked %v", name, got, calls.Load(), tc.ask)
 		}
 	}
-	if (*Canary)(nil).Offline(context.Background(), time.Now(), down) {
+	if (*Canary)(nil).Offline(context.Background(), time.Now(), time.Now(), down) {
 		t.Error("no canary dropped a result")
 	}
 }
@@ -77,7 +77,7 @@ func TestCanaryOneAnswerIsEnough(t *testing.T) {
 				<-ctx.Done() // hangs until the first answer ends the probe
 				return checks.Result{Cancelled: true}
 			})
-			if c.Offline(t.Context(), start, down) || time.Since(start) != 0 {
+			if c.Offline(t.Context(), start, start, down) || time.Since(start) != 0 {
 				t.Errorf("%s: offline, or waited %v", name, time.Since(start))
 			}
 		})
@@ -107,7 +107,7 @@ func TestCanarySharesProbesAndIgnoresOldAnswers(t *testing.T) {
 			since := time.Now()
 			for range n {
 				wg.Go(func() {
-					if got := c.Offline(t.Context(), since, down); got != want {
+					if got := c.Offline(t.Context(), since, since, down); got != want {
 						t.Errorf("offline %v, want %v", got, want)
 					}
 				})
@@ -136,12 +136,71 @@ func TestCanarySharesProbesAndIgnoresOldAnswers(t *testing.T) {
 	})
 }
 
+// The network can change while a check runs, and another check can ask the canaries in that time.
+func TestCanaryNetworkChangesDuringACheck(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, after bool // the network until 1 s and from 1 s on
+		probes        int32
+	}{
+		"dies after a good answer":                   {before: true, after: false, probes: 2},
+		"returns before the check reports its error": {before: false, after: true, probes: 2},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var probes atomic.Int32
+			start := time.Now()
+			c, _ := newTestCanary(func(_ context.Context, url string) checks.Result {
+				if url == canaries[0] {
+					probes.Add(1)
+				}
+				works := tc.before
+				if time.Since(start) >= time.Second {
+					works = tc.after
+				}
+				if works {
+					return checks.Result{OK: true, StatusCode: 200}
+				}
+				return down
+			})
+			ask := func(began time.Time) bool { return c.Offline(t.Context(), began, time.Now(), down) }
+			// The check runs from 0 s to 10 s. A short check fails at 0.5 s and, when the network
+			// is back, another at 9.9 s.
+			time.Sleep(500 * time.Millisecond)
+			if got := ask(time.Now()); got == tc.before {
+				t.Errorf("%s: offline %v at 0.5 s", name, got)
+			}
+			time.Sleep(9400 * time.Millisecond)
+			if tc.after && ask(time.Now()) {
+				t.Errorf("%s: offline at 9.9 s", name)
+			}
+			time.Sleep(100 * time.Millisecond)
+			if !ask(start) {
+				t.Errorf("%s: a failure during an outage was recorded", name)
+			}
+			if n := probes.Load(); n != tc.probes {
+				t.Errorf("%s: %d probes, want %d", name, n, tc.probes)
+			}
+		})
+	}
+}
+
+func TestCanaryPanicIsNoAnswer(t *testing.T) {
+	c, _ := newTestCanary(func(_ context.Context, url string) checks.Result {
+		if url == canaries[0] {
+			panic("boom")
+		}
+		return checks.Result{OK: true, StatusCode: 200}
+	})
+	if c.Offline(context.Background(), time.Now(), time.Now(), down) {
+		t.Error("the answer of the other canary did not count")
+	}
+}
+
 // A check that gets an answer ends the offline state, so the next outage is logged again.
 func TestCanaryLogsEveryOutage(t *testing.T) {
 	c, logs := newTestCanary(func(context.Context, string) checks.Result { return down })
 	for range 2 {
-		c.Offline(context.Background(), time.Now(), down)
-		c.Offline(context.Background(), time.Now(), checks.Result{OK: true})
+		c.Offline(context.Background(), time.Now(), time.Now(), down)
+		c.Offline(context.Background(), time.Now(), time.Now(), checks.Result{OK: true})
 	}
 	if n := strings.Count(logs.String(), "level=WARN"); n != 2 {
 		t.Fatalf("%d warnings:\n%s", n, logs)
@@ -159,7 +218,7 @@ func TestCanaryStopsWithItsContext(t *testing.T) {
 		var wg sync.WaitGroup
 		since := time.Now()
 		for range 10 {
-			wg.Go(func() { c.Offline(ctx, since, down) })
+			wg.Go(func() { c.Offline(ctx, since, since, down) })
 		}
 		synctest.Wait()
 		cancel()
