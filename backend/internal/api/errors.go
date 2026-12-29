@@ -66,6 +66,7 @@ const (
 	problemAlreadyMember           = "urn:proreta:problem:already-member"
 	problemInvitationEmailMismatch = "urn:proreta:problem:invitation-email-mismatch"
 	problemLastOwner               = "urn:proreta:problem:last-owner"
+	problemOrgsChanged             = "urn:proreta:problem:organizations-changed"
 	problemSlugTaken               = "urn:proreta:problem:slug-taken"
 	problemProjectNotEmpty         = "urn:proreta:problem:project-not-empty"
 	problemDefaultProject          = "urn:proreta:problem:default-project"
@@ -76,6 +77,7 @@ const (
 	problemDomainTaken             = "urn:proreta:problem:domain-taken"
 	problemDomainNotAllowed        = "urn:proreta:problem:domain-not-allowed"
 	problemPasswordChange          = "urn:proreta:problem:password-change-required" //nolint:gosec // G101: problem type URN, not a credential
+	problemEmailNotVerified        = "urn:proreta:problem:email-not-verified"
 	problemInternal                = "urn:proreta:problem:internal"
 	problemFeatureUnavailable      = "urn:proreta:problem:feature-unavailable"
 	problemEmailConflict           = "urn:proreta:problem:email-settings-conflict"
@@ -128,6 +130,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	var roleErr *roleError
 	var featureErr *featureError
 	var hostErr *domains.HostError
+	var deletionErr *auth.AccountDeletionError
 	switch {
 	case errors.As(err, &badReq):
 		p.Type, p.Title, p.Status, p.Detail = problemBadRequest, "Bad request", http.StatusBadRequest, badReq.detail
@@ -155,6 +158,9 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, errPasswordChangeRequired):
 		p.Type, p.Title, p.Status = problemPasswordChange, "Password change required", http.StatusForbidden
 		p.Detail = "Choose a new password first (POST /api/v1/auth/password); nothing else works until then."
+	case errors.Is(err, auth.ErrEmailNotVerified):
+		p.Type, p.Title, p.Status = problemEmailNotVerified, "Email address not verified", http.StatusForbidden
+		p.Detail = "Verify your email address first: open the link in the verification email, or ask for a new link."
 	case errors.As(err, &featureErr):
 		p.Type, p.Title, p.Status = problemFeatureUnavailable, "Feature not available", http.StatusForbidden
 		p.Detail = fmt.Sprintf("The plan of this organization does not include the %q feature.", featureErr.feature)
@@ -193,8 +199,8 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status = problemProjectNotEmpty, "The project is not empty", http.StatusConflict
 		p.Detail = "Move or delete its monitors, channels and status pages first."
 	case errors.Is(err, oncall.ErrInUse):
-		p.Type, p.Title, p.Status = problemOnCallInUse, "A project uses this schedule", http.StatusConflict
-		p.Detail = "Select another schedule, or none, in its projects first."
+		p.Type, p.Title, p.Status = problemOnCallInUse, "The schedule is in use", http.StatusConflict
+		p.Detail = "Select another schedule, or none, in its projects first. If it is the main schedule, turn that off first."
 	case errors.Is(err, projects.ErrDefault):
 		p.Type, p.Title, p.Status = problemDefaultProject, "The Default project cannot be deleted", http.StatusConflict
 	case errors.Is(err, authz.ErrForbidden):
@@ -220,6 +226,12 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		if errors.As(err, &only) {
 			p.Detail = "The user is the only active owner of " + only.Organizations + ". Make another member an owner first."
 		}
+		if errors.As(err, &deletionErr) {
+			p.Detail = "You are the only active owner of " + deletionErr.Organizations + ". Make another member an owner, or remove the other people first. The default organization always needs another owner."
+		}
+	case errors.Is(err, auth.ErrOrganizationsChanged) && errors.As(err, &deletionErr):
+		p.Type, p.Title, p.Status = problemOrgsChanged, "Your organizations changed", http.StatusConflict
+		p.Detail = "Deleting the account would also delete " + deletionErr.Organizations + ". Confirm this first."
 	case errors.Is(err, auth.ErrSystemAdminMember):
 		p.Type, p.Title, p.Status = problemSystemAdmin, "The platform administrator's membership cannot be changed", http.StatusConflict
 		p.Detail = "It comes from the deployment's configuration (PRORETA_ADMIN_LOGIN)."
@@ -238,13 +250,13 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, admin.ErrSystemAdmin):
 		p.Type, p.Title, p.Status = problemSystemAdmin, "The system administrator's password cannot be reset here", http.StatusConflict
 		p.Detail = "The platform administrator changes its own password under Profile; see docs/runbooks/admin-panel.md for a reset."
-	case errors.Is(err, admin.ErrSystemAdminDelete):
+	case errors.Is(err, admin.ErrSystemAdminDelete), errors.Is(err, auth.ErrDeleteSystemAdmin):
 		p.Type, p.Title, p.Status = problemSystemAdmin, "The system administrator cannot be deleted", http.StatusConflict
 		p.Detail = "The system administrator is configured by PRORETA_ADMIN_LOGIN."
 	case errors.Is(err, admin.ErrSystemAdminRevoke):
 		p.Type, p.Title, p.Status = problemSystemAdmin, "The system administrator cannot be revoked", http.StatusConflict
 		p.Detail = "The system administrator is configured by PRORETA_ADMIN_LOGIN and always keeps platform admin access."
-	case errors.Is(err, admin.ErrPlatformAdmin):
+	case errors.Is(err, admin.ErrPlatformAdmin), errors.Is(err, auth.ErrDeletePlatformAdmin):
 		p.Type, p.Title, p.Status = problemPlatformAdmin, "A platform administrator cannot be deleted", http.StatusConflict
 		p.Detail = "Revoke platform admin access first, then delete the account."
 	case errors.Is(err, admin.ErrLastPlatformAdmin):
@@ -280,7 +292,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Detail = "Sign in with one of the offered providers."
 	case errors.Is(err, auth.ErrNoPassword):
 		p.Type, p.Title, p.Status = problemNoPassword, "This account has no password", http.StatusConflict
-		p.Detail = "You sign in with a provider, so there is no password to change."
+		p.Detail = "You sign in with a provider, so there is no password to use here."
 	case errors.Is(err, auth.ErrLastLoginMethod):
 		p.Type, p.Title, p.Status = problemLastLoginMethod, "This is your last way to sign in", http.StatusConflict
 		p.Detail = "Link another provider first."

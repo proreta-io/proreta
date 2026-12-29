@@ -347,6 +347,7 @@ const monitors: S["MonitorListItem"][] = monitorNames.map(
     notificationsEnabled: true,
     incidentsOnStatusPage: true,
     incidentsEnabled: true,
+    pageOnCall: true,
     paused,
     status: paused ? "unknown" : status,
     statusSince: ago(status === "down" ? 42 : 60 * 24 * (i + 1)),
@@ -508,6 +509,7 @@ function sessionInfo(): S["SessionInfo"] {
     emailInvitations: false,
     linkedBySignIn: false,
     currentPasswordRequired: true,
+    emailVerificationRequired: false,
     csrfToken: "mock-csrf",
     expiresAt: day(-7),
     features: ["incident_management"],
@@ -779,6 +781,7 @@ const routes: Route[] = [
     },
   ],
   ["GET", "/api/v1/auth/identities", () => ok({ items: [] })],
+  ["GET", "/api/v1/auth/account-deletion", () => ok({ organizations: [] })],
   ["GET", "/api/v1/auth/api-tokens", () => ok({ items: [] })],
   ["GET", "/api/v1/telegram/account", () => ok(telegramAccount())],
   [

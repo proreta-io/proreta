@@ -28,6 +28,13 @@ export const NO_PASSWORD_PROBLEM_TYPE = "urn:proreta:problem:no-password";
 export const PASSWORD_LOGIN_DISABLED_PROBLEM_TYPE = "urn:proreta:problem:password-login-disabled";
 /** The password was issued by somebody else: only the session basics and the change work. */
 export const PASSWORD_CHANGE_REQUIRED_PROBLEM_TYPE = "urn:proreta:problem:password-change-required";
+/** The platform admin requires a verified email for the operation and the address is not verified. */
+const EMAIL_NOT_VERIFIED_PROBLEM_TYPE = "urn:proreta:problem:email-not-verified";
+/** Refusals that mean the session answer the page holds is out of date. */
+const STALE_SESSION_PROBLEM_TYPES: ReadonlySet<unknown> = new Set([
+  PASSWORD_CHANGE_REQUIRED_PROBLEM_TYPE,
+  EMAIL_NOT_VERIFIED_PROBLEM_TYPE,
+]);
 const LOGIN_PATH = "/api/v1/auth/login";
 /** A wrong password for an existing account when joining through an invitation is a 401 too. */
 const REGISTER_PATH = "/api/v1/auth/register";
@@ -53,13 +60,16 @@ export function setUnauthorizedHandler(handler: () => void): () => void {
   };
 }
 
-let passwordChangeHandler: (() => void) | null = null;
+let staleSessionHandler: (() => void) | null = null;
 
-/** Registers the function called when the server asks for a password change first. */
-export function setPasswordChangeHandler(handler: () => void): () => void {
-  passwordChangeHandler = handler;
+/**
+ * Registers the function called when the server refuses a request because of a session flag: a
+ * password change or a verified email is required first.
+ */
+export function setStaleSessionHandler(handler: () => void): () => void {
+  staleSessionHandler = handler;
   return () => {
-    if (passwordChangeHandler === handler) passwordChangeHandler = null;
+    if (staleSessionHandler === handler) staleSessionHandler = null;
   };
 }
 
@@ -196,9 +206,9 @@ export async function apiFetch(request: Request): Promise<Response> {
   if (response.status === 401 && path !== LOGIN_PATH && path !== REGISTER_PATH) {
     unauthorizedHandler?.();
   }
-  if (response.status === 403 && passwordChangeHandler) {
+  if (response.status === 403 && staleSessionHandler) {
     // The session was flagged after the page loaded it: ask the server again, the shell then
-    // shows the password screen. The body is read from a copy, the caller still gets its own.
+    // shows the password screen or the verification banner. The body is read from a copy, the caller still gets its own.
     const problem: unknown = await response
       .clone()
       .json()
@@ -206,9 +216,9 @@ export async function apiFetch(request: Request): Promise<Response> {
     if (
       typeof problem === "object" &&
       problem !== null &&
-      (problem as { type?: unknown }).type === PASSWORD_CHANGE_REQUIRED_PROBLEM_TYPE
+      STALE_SESSION_PROBLEM_TYPES.has((problem as { type?: unknown }).type)
     ) {
-      passwordChangeHandler();
+      staleSessionHandler();
     }
   }
   return response;

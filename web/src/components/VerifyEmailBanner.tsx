@@ -10,7 +10,8 @@ import { Alert, Button } from "./ui";
 /**
  * Asks a signed-in user to verify their email address. Shown only when the platform admin turned
  * verification on and the login is an address that was not verified (the platform admin's login is never
- * one). Nothing depends on it: it is a reminder with a way to get the link again.
+ * one). A reminder with a way to get the link again; when the platform admin requires a verified email
+ * it says what is blocked.
  */
 export default function VerifyEmailBanner() {
   const auth = useAuth();
@@ -33,6 +34,7 @@ export default function VerifyEmailBanner() {
     },
   });
   const user = auth.session?.user;
+  const required = auth.session?.emailVerificationRequired;
   if (
     !verificationEnabled ||
     !user ||
@@ -46,7 +48,7 @@ export default function VerifyEmailBanner() {
     <div className="pt-4">
       <Alert
         tone="warning"
-        title="Your email address is not verified."
+        title={required ? "Verify your email address." : "Your email address is not verified."}
         action={
           <Button
             variant="secondary"
@@ -58,7 +60,9 @@ export default function VerifyEmailBanner() {
           </Button>
         }
       >
-        We will send a link to {user.login}. Opening it is all it takes.
+        {required
+          ? `You cannot create monitors, notification channels or invitations until you open the link in the verification email. The button sends it to ${user.login}.`
+          : `We will send a link to ${user.login}. Opening it is all it takes.`}
       </Alert>
     </div>
   );

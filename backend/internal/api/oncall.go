@@ -9,6 +9,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/proreta-io/proreta/backend/internal/api/gen"
+	"github.com/proreta-io/proreta/backend/internal/entitlements"
 	"github.com/proreta-io/proreta/backend/internal/oncall"
 )
 
@@ -93,7 +94,16 @@ func (s *server) UpdateOnCallSchedule(ctx context.Context, req gen.UpdateOnCallS
 		rotation.StartsAt = r.StartsAt
 		in = &rotation
 	}
-	sc, err := s.oncall.Update(ctx, a, req.ScheduleId, req.Body.Name, in)
+	c := oncall.Changes{Name: req.Body.Name, Main: req.Body.Main, Rotation: in}
+	if p := req.Body.AutomaticPage; p != nil {
+		if p.Enabled {
+			if err := requireFeature(ctx, s.entitlements, a.TenantID, entitlements.IncidentManagement); err != nil {
+				return nil, err
+			}
+		}
+		c.AutoPage = &oncall.AutoPage{Enabled: p.Enabled, DelayMinutes: p.DelayMinutes}
+	}
+	sc, err := s.oncall.Update(ctx, a, req.ScheduleId, c)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +187,7 @@ func fromOnCallShifts(zone string, shifts []gen.OnCallShift) (oncall.RotationInp
 }
 
 func toOnCallSchedule(sc oncall.Schedule) gen.OnCallSchedule {
-	out := gen.OnCallSchedule{Id: sc.ID, Name: sc.Name, Current: toOnCallRotation(sc.Current), Now: toOnCallNow(sc.Now),
+	out := gen.OnCallSchedule{Id: sc.ID, Name: sc.Name, Main: sc.Main, AutomaticPage: gen.OnCallAutomaticPage{Enabled: sc.Enabled, DelayMinutes: sc.DelayMinutes}, Current: toOnCallRotation(sc.Current), Now: toOnCallNow(sc.Now),
 		Overrides: make([]gen.OnCallOverride, len(sc.Overrides)), ProjectIds: sc.ProjectIDs, People: []gen.OnCallPerson{}}
 	if sc.Planned != nil {
 		p := toOnCallRotation(*sc.Planned)

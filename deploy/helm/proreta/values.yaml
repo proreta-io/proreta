@@ -37,9 +37,9 @@ config:
   # default: the platform admin owns the "default" organization and invites colleagues (invitations
   # work either way). Turn it on only to let others create their own organizations; an address is
   # verified by email only when the platform admin turns on email verification under Admin, Email (it
-  # needs a successful SMTP test and is off by default), and nothing requires it. This is the value in
-  # use until the platform admin chooses one under Admin, Registration; that choice is stored in the
-  # database and wins, and "follow the installation's configuration" returns to this value.
+  # needs a successful SMTP test and is off by default), and nothing requires it unless the platform
+  # admin also turns on "Require a verified email". This is the value in use until the platform admin
+  # chooses one under Admin, Registration; that choice is stored in the database and wins, and "follow the installation's configuration" returns to this value.
   registrationEnabled: false
   # PRORETA_TURNSTILE_SITE_KEY (api only): the site key of a Cloudflare Turnstile widget. Empty (the
   # default): off. When it is set, a registration by password without an invitation needs a Turnstile

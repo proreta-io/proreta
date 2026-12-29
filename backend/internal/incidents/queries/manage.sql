@@ -210,9 +210,11 @@ INSERT INTO incident_events (id, tenant_id, incident_id, at, kind, audience, act
 VALUES (@id, @tenant_id, @incident_id, @at, @kind, @audience, @actor_user_id, @actor_label, @body, @data);
 
 -- name: CountEvents :one
--- The entries people made: created, resolved and reopened come from the monitor.
+-- The entries people made: created, resolved, reopened and a page without an actor come from the
+-- monitor. The end of a page does not count: the page itself does, if a person started it.
 SELECT count(*)::int FROM incident_events
-WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND kind NOT IN ('created', 'resolved', 'reopened');
+WHERE tenant_id = @tenant_id AND incident_id = @incident_id AND kind NOT IN ('created', 'resolved', 'reopened', 'page_ended')
+  AND NOT (kind = 'paged' AND actor_user_id IS NULL);
 
 -- name: ListEvents :many
 SELECT id, at, kind, audience, actor_user_id, actor_label, body, data, redacted_at, redacted_by

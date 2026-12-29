@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proreta-io/proreta/backend/internal/audit"
@@ -42,6 +43,23 @@ func (s *Service) freshFromProvider(ctx context.Context, q *authdb.Queries, p Pr
 		return false, fmt.Errorf("get provider sign-in: %w", err)
 	}
 	return fresh, nil
+}
+
+// reservePasswordCheck counts one check of a signed-in user's password against the per-IP and the
+// per-account limiter. refund takes it back; a limit is a *RateLimitedError.
+func (s *Service) reservePasswordCheck(ip netip.Addr, userID uuid.UUID) (refund func(), err error) {
+	ipKey, accountKey := limiterIPKey(ip), accountLimiterKey(userID.String())
+	if ok, wait := s.ipLimit.Reserve(ipKey); !ok {
+		return nil, &RateLimitedError{RetryAfter: wait}
+	}
+	if ok, wait := s.loginLimit.Reserve(accountKey); !ok {
+		s.ipLimit.Refund(ipKey)
+		return nil, &RateLimitedError{RetryAfter: wait}
+	}
+	return func() {
+		s.ipLimit.Refund(ipKey)
+		s.loginLimit.Refund(accountKey)
+	}, nil
 }
 
 // ChangePasswordInput is a user changing its own password. Current is empty when the user left it out.
@@ -104,18 +122,9 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		return LoginResult{}, err
 	}
 
-	ipKey := limiterIPKey(in.IP)
-	accountKey := accountLimiterKey(p.UserID.String())
-	if ok, wait := s.ipLimit.Reserve(ipKey); !ok {
-		return LoginResult{}, s.passwordRateLimited(ctx, wait)
-	}
-	if ok, wait := s.loginLimit.Reserve(accountKey); !ok {
-		s.ipLimit.Refund(ipKey)
-		return LoginResult{}, s.passwordRateLimited(ctx, wait)
-	}
-	refund := func() {
-		s.ipLimit.Refund(ipKey)
-		s.loginLimit.Refund(accountKey)
+	refund, err := s.reservePasswordCheck(in.IP, p.UserID)
+	if err != nil {
+		return LoginResult{}, s.passwordRateLimitedErr(ctx, err)
 	}
 
 	current, perr := crypto.ParseArgon2idHash(*cred.PasswordHash)
@@ -224,8 +233,8 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in ChangePass
 		}
 		return LoginResult{}, fmt.Errorf("auth: change password: %w", err)
 	}
-	s.ipLimit.Refund(ipKey)
-	s.loginLimit.Reset(accountKey)
+	s.ipLimit.Refund(limiterIPKey(in.IP))
+	s.loginLimit.Reset(accountLimiterKey(p.UserID.String()))
 	s.passwordChanges.WithLabelValues("succeeded").Inc()
 	s.log.InfoContext(ctx, "password changed", "user_id", p.UserID)
 	return res, nil
@@ -238,10 +247,6 @@ func (s *Service) wrongCurrentPassword(ctx context.Context, p Principal) error {
 	var verr validation.Error
 	verr.Add("currentPassword", "is not correct")
 	return verr.Err()
-}
-
-func (s *Service) passwordRateLimited(ctx context.Context, wait time.Duration) error {
-	return s.passwordRateLimitedErr(ctx, &RateLimitedError{RetryAfter: wait})
 }
 
 func (s *Service) passwordRateLimitedErr(ctx context.Context, err error) error {

@@ -49,7 +49,7 @@ const (
 var (
 	// ErrNotFound means no schedule or override with that id exists in the organization.
 	ErrNotFound = errors.New("oncall: not found")
-	// ErrInUse means a live project still selects the schedule.
+	// ErrInUse means a live project still selects the schedule, or it is the main one.
 	ErrInUse = errors.New("oncall: schedule in use")
 )
 
@@ -85,8 +85,11 @@ type Settings struct {
 
 // Schedule is a schedule with everything the settings page shows.
 type Schedule struct {
-	ID      uuid.UUID
-	Name    string
+	ID   uuid.UUID
+	Name string
+	// Main: the automatic pages of all projects go to this schedule.
+	Main bool
+	AutoPage
 	Current Settings
 	// Planned is the change that has not started yet.
 	Planned *Settings
@@ -99,6 +102,20 @@ type Schedule struct {
 	Now    Now
 
 	rotations []Rotation
+}
+
+// AutoPage says whether a monitor that goes down pages the person on call, and after how many minutes.
+type AutoPage struct {
+	Enabled      bool
+	DelayMinutes int
+}
+
+// Changes are the fields to change; nil leaves a field alone.
+type Changes struct {
+	Name     *string
+	Main     *bool
+	AutoPage *AutoPage
+	Rotation *RotationInput
 }
 
 // RotationInput is a new version of the settings. StartsAt nil means when the running shift ends.
@@ -187,11 +204,11 @@ func (s *Service) Create(ctx context.Context, a Actor, name string, in RotationI
 	return out, err
 }
 
-// Update renames a schedule (name not nil) and plans a change of its settings (in not nil). The
-// settings in force are never edited: the change is a new rotation, which replaces a change that
-// has not started yet.
-func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, name *string, in *RotationInput) (Schedule, error) {
+// Update changes a schedule. The rotation in force is never edited: a change of it is a new rotation,
+// which replaces a change that has not started yet. A new main schedule takes the place of the old one.
+func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, c Changes) (Schedule, error) {
 	now := s.now()
+	name, in := c.Name, c.Rotation
 	var verr validation.Error
 	if name != nil {
 		*name = checkName(&verr, *name)
@@ -205,6 +222,13 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, name *strin
 	}
 	var out Schedule
 	err := db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
+		if c.Main != nil {
+			// Serialises two schedules that become the main one. Not by the tenant row: the other writes
+			// lock a schedule first and then the tenant (for the audit entry), so that would deadlock.
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM on_call_schedules WHERE tenant_id = $1 ORDER BY id FOR UPDATE`, a.TenantID); err != nil {
+				return fmt.Errorf("oncall: lock schedules: %w", err)
+			}
+		}
 		if err := lock(ctx, tx, a.TenantID, id); err != nil {
 			return err
 		}
@@ -218,6 +242,29 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, name *strin
 			changed = append(changed, "name")
 			if _, err := tx.Exec(ctx, `UPDATE on_call_schedules SET name = $3 WHERE tenant_id = $1 AND id = $2`, a.TenantID, id, *name); err != nil {
 				return mapNameErr(err)
+			}
+		}
+		if c.Main != nil && *c.Main != cur.Main {
+			changed = append(changed, "main")
+			if *c.Main {
+				var old uuid.UUID
+				err := tx.QueryRow(ctx, `UPDATE on_call_schedules SET main = false WHERE tenant_id = $1 AND main RETURNING id`, a.TenantID).Scan(&old)
+				if err == nil {
+					meta["previousMainScheduleId"] = old
+				} else if !errors.Is(err, pgx.ErrNoRows) {
+					return fmt.Errorf("oncall: replace main: %w", err)
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE on_call_schedules SET main = $3 WHERE tenant_id = $1 AND id = $2`, a.TenantID, id, *c.Main); err != nil {
+				return fmt.Errorf("oncall: set main: %w", err)
+			}
+		}
+		if c.AutoPage != nil && *c.AutoPage != cur.AutoPage {
+			changed = append(changed, "automaticPage")
+			meta["automaticPage"] = map[string]any{"enabled": c.AutoPage.Enabled, "delayMinutes": c.AutoPage.DelayMinutes}
+			if _, err := tx.Exec(ctx, `UPDATE on_call_schedules SET auto_page = $3, auto_page_delay_minutes = $4 WHERE tenant_id = $1 AND id = $2`,
+				a.TenantID, id, c.AutoPage.Enabled, c.AutoPage.DelayMinutes); err != nil {
+				return fmt.Errorf("oncall: set automatic page: %w", err)
 			}
 		}
 		if in != nil {
@@ -264,7 +311,8 @@ func startOf(current Rotation, chosen *time.Time, now time.Time) time.Time {
 	return now
 }
 
-// Delete removes a schedule with its overrides, unless a live project selects it.
+// Delete removes a schedule with its overrides, unless a live project selects it or it is the main one:
+// the pages would go to somebody else, or to nobody, in silence.
 func (s *Service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
 	return db.WithTenantTx(ctx, s.pool, a.TenantID, func(tx pgx.Tx) error {
 		// The lock waits for a project that is selecting the schedule.
@@ -275,7 +323,7 @@ func (s *Service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		if len(cur.ProjectIDs) > 0 {
+		if len(cur.ProjectIDs) > 0 || cur.Main {
 			return ErrInUse
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM on_call_schedules WHERE tenant_id = $1 AND id = $2`, a.TenantID, id); err != nil {
@@ -464,12 +512,12 @@ func get(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, now time.Time) 
 
 // load reads the schedules of the organization, or one, and calculates who is on call now.
 func load(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, now time.Time) ([]Schedule, error) {
-	rows, err := tx.Query(ctx, `SELECT id, name FROM on_call_schedules WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY lower(name)`, tenantID, id)
+	rows, err := tx.Query(ctx, `SELECT id, name, main, auto_page, auto_page_delay_minutes FROM on_call_schedules WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY lower(name)`, tenantID, id)
 	if err != nil {
 		return nil, fmt.Errorf("oncall: list: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (s Schedule, err error) {
-		return s, r.Scan(&s.ID, &s.Name)
+		return s, r.Scan(&s.ID, &s.Name, &s.Main, &s.Enabled, &s.DelayMinutes)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("oncall: list: %w", err)
@@ -479,44 +527,11 @@ func load(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, now
 		byID[out[i].ID] = &out[i]
 	}
 
-	// A schedule created after the first query is not in byID: it is left out.
-	var sid uuid.UUID
-	var r Rotation
-	var zone string
-	rows, err = tx.Query(ctx, `SELECT schedule_id, starts_at, time_zone, shifts FROM on_call_rotations
-		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) ORDER BY starts_at`, tenantID, id)
-	if err != nil {
-		return nil, fmt.Errorf("oncall: rotations: %w", err)
-	}
-	if _, err = pgx.ForEachRow(rows, []any{&sid, &r.StartsAt, &zone, &r.Shifts}, func() (err error) {
-		if r.Location, err = time.LoadLocation(zone); err != nil {
-			return err
-		}
-		if s := byID[sid]; s != nil {
-			s.rotations = append(s.rotations, r)
-		}
-		r = Rotation{}
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("oncall: rotations: %w", err)
+	if err := loadTurns(ctx, tx, tenantID, id, byID, now); err != nil {
+		return nil, err
 	}
 
-	var o Override
-	rows, err = tx.Query(ctx, `SELECT schedule_id, id, user_id, starts_at, ends_at FROM on_call_overrides
-		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) AND ends_at > $3 ORDER BY starts_at`, tenantID, id, now)
-	if err != nil {
-		return nil, fmt.Errorf("oncall: overrides: %w", err)
-	}
-	if _, err = pgx.ForEachRow(rows, []any{&sid, &o.ID, &o.UserID, &o.StartsAt, &o.EndsAt}, func() error {
-		if s := byID[sid]; s != nil {
-			s.Overrides = append(s.Overrides, o)
-		}
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("oncall: overrides: %w", err)
-	}
-
-	var projectID uuid.UUID
+	var sid, projectID uuid.UUID
 	rows, err = tx.Query(ctx, `SELECT c.schedule_id, c.project_id FROM on_call_projects AS c
 		JOIN projects AS p ON p.tenant_id = c.tenant_id AND p.id = c.project_id AND p.deleted_at IS NULL
 		WHERE c.tenant_id = $1 AND ($2::uuid IS NULL OR c.schedule_id = $2) ORDER BY lower(p.name), p.id`, tenantID, id)
@@ -554,6 +569,61 @@ func load(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, now
 		}
 	}
 	return out, nil
+}
+
+// OnDuty returns who is on call in a schedule at now, nil for nobody. tx is a tenant transaction (jobs,
+// which may read only the turns).
+func OnDuty(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, now time.Time) (*uuid.UUID, error) {
+	s := Schedule{ID: id}
+	if err := loadTurns(ctx, tx, tenantID, &id, map[uuid.UUID]*Schedule{id: &s}, now); err != nil {
+		return nil, err
+	}
+	duty, _ := OnCall(s.rotations, s.Overrides, now)
+	if duty == nil {
+		return nil, nil
+	}
+	return &duty.UserID, nil
+}
+
+// loadTurns adds the rotations and the overrides that end after now to the schedules in byID.
+func loadTurns(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id *uuid.UUID, byID map[uuid.UUID]*Schedule, now time.Time) error {
+	// A schedule created after the first query is not in byID: it is left out.
+	var sid uuid.UUID
+	var r Rotation
+	var zone string
+	rows, err := tx.Query(ctx, `SELECT schedule_id, starts_at, time_zone, shifts FROM on_call_rotations
+		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) ORDER BY starts_at`, tenantID, id)
+	if err != nil {
+		return fmt.Errorf("oncall: rotations: %w", err)
+	}
+	if _, err = pgx.ForEachRow(rows, []any{&sid, &r.StartsAt, &zone, &r.Shifts}, func() (err error) {
+		if r.Location, err = time.LoadLocation(zone); err != nil {
+			return err
+		}
+		if s := byID[sid]; s != nil {
+			s.rotations = append(s.rotations, r)
+		}
+		r = Rotation{}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("oncall: rotations: %w", err)
+	}
+
+	var o Override
+	rows, err = tx.Query(ctx, `SELECT schedule_id, id, user_id, starts_at, ends_at FROM on_call_overrides
+		WHERE tenant_id = $1 AND ($2::uuid IS NULL OR schedule_id = $2) AND ends_at > $3 ORDER BY starts_at`, tenantID, id, now)
+	if err != nil {
+		return fmt.Errorf("oncall: overrides: %w", err)
+	}
+	if _, err = pgx.ForEachRow(rows, []any{&sid, &o.ID, &o.UserID, &o.StartsAt, &o.EndsAt}, func() error {
+		if s := byID[sid]; s != nil {
+			s.Overrides = append(s.Overrides, o)
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("oncall: overrides: %w", err)
+	}
+	return nil
 }
 
 // settle fills what follows from the loaded rows at now. There are at most two rotations that

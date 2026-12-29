@@ -80,7 +80,7 @@ func ownerOf(tenant string) statuspages.Actor {
 // incidents, checks the status rules end to end, tenant isolation of the rebuild, the removal of
 // components of deleted monitors, and that the payload never holds internal names or URLs.
 func TestIntegrationSnapshotBuildAndRebuild(t *testing.T) {
-	env := pgtest.New(t, pgtest.DBName("statuspages"))
+	env := pgtest.New(t, pgtest.DBName("statuspagesservice"))
 	ctx := context.Background()
 	f := fixture{t: t, admin: env.AdminConn(t)}
 	tenantA, tenantB := uuid.NewString(), uuid.NewString()

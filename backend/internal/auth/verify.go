@@ -42,12 +42,38 @@ var (
 	// ErrEmailDisabled means there is nothing to verify or no way to send: email is not
 	// configured, or the login is not an email address (the system admin).
 	ErrEmailDisabled = errors.New("auth: email is not available")
+	// ErrEmailNotVerified means the installation requires a verified email for the operation.
+	ErrEmailNotVerified = errors.New("auth: the email address is not verified")
 )
 
 // EmailVerificationEnabled reports whether the platform admin turned address verification on:
 // registrations get a verification email and the links work.
 func (s *Service) EmailVerificationEnabled(ctx context.Context) bool {
 	return s.mail.Features(ctx).Verification
+}
+
+// RequireVerifiedEmail answers ErrEmailNotVerified for a user whose address is not verified while the
+// platform admin requires it. The user is read from the database on every call. Platform admins and
+// logins that are not an address are exempt. When the switch cannot be read the last value counts;
+// with none (after a start or mail.Settings.Invalidate) nothing is refused: the rule limits abuse and
+// guards no data.
+func (s *Service) RequireVerifiedEmail(ctx context.Context, userID uuid.UUID) error {
+	if !s.mail.Features(ctx).RequireVerified {
+		return nil
+	}
+	return db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		u, err := authdb.New(tx).GetUserByID(ctx, userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnauthenticated
+		}
+		if err != nil {
+			return fmt.Errorf("auth: get user: %w", err)
+		}
+		if u.EmailVerifiedAt == nil && !u.IsPlatformAdmin && !u.IsSystemAdmin && isEmailAddress(u.Email) {
+			return ErrEmailNotVerified
+		}
+		return nil
+	})
 }
 
 // isEmailAddress tells a registered email from a system login such as `admin`: registration

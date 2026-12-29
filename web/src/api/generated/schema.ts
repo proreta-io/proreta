@@ -85,7 +85,8 @@ export interface paths {
      *     `owner` and a session, sets the session cookie and answers like login (the user is
      *     logged in). When the platform admin turned address verification on
      *     (`emailVerificationEnabled`), a verification email for the address is queued in the same
-     *     transaction; nothing depends on it being used.
+     *     transaction. An unverified person can do everything unless the platform admin requires a
+     *     verified email (`emailVerificationRequired` of the session).
      *
      *     The email is trimmed and lowercased; it must be 3-254 characters of `a-z 0-9 @` and `._+-!#$%&'*\/=?^{|}~`
      *     (the characters a login may contain) with one `@`, a non-empty local part and a domain
@@ -425,6 +426,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/account-deletion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What deleting the own account does to organizations
+     * @description The organizations that `deleteAccount` affects beyond ending the membership: those where the
+     *     current user is the only active owner. `needsOwner` is false when nobody else belongs to the
+     *     organization: it is deleted with the account. `needsOwner` is true when other people belong to
+     *     it, with an organization role or only through projects, or when it is the default
+     *     organization: it stops the deletion. Any role.
+     */
+    get: operations["getAccountDeletion"];
+    put?: never;
+    /**
+     * Delete the own account
+     * @description Deletes the account of the current user and clears the session cookie. The result is the same
+     *     as when a platform admin deletes the account (`DELETE /api/v1/admin/users/{userId}`): the
+     *     sessions, API tokens, memberships and sign-in identities are deleted, the open invitations of
+     *     the user are revoked, and the row stays without a name or an address, so audit rows keep
+     *     pointing at it. The user cannot undo it. The address can register again as a new account.
+     *
+     *     The user proves the identity as for a password change (`POST /api/v1/auth/password`):
+     *     `currentPassword`, or a session with `currentPasswordRequired` false. A missing or wrong
+     *     password is 422 with a `fieldErrors` entry for `currentPassword`. A user without a password
+     *     gets 409 `urn:proreta:problem:no-password`, and 403
+     *     `urn:proreta:problem:password-login-disabled` when password sign-in is turned off: sign in
+     *     with the provider again and repeat the request within 10 minutes. Attempts with a password
+     *     are rate limited like password changes.
+     *
+     *     An organization where the user is the owner and nobody else belongs is deleted in the same
+     *     transaction, as with `DELETE /api/v1/organization`. `organizationIds` names the ones the user
+     *     confirmed (`getAccountDeletion`). If another one would be deleted, nothing changes and the
+     *     answer is 409 `urn:proreta:problem:organizations-changed`, whose `detail` names it.
+     *
+     *     Refused with 409: the only active owner of an organization with other people
+     *     (`urn:proreta:problem:last-owner`, whose `detail` names the organizations), the system admin
+     *     (`urn:proreta:problem:system-admin`) and a platform admin
+     *     (`urn:proreta:problem:platform-admin`). Audited as `user.deleted` in each organization the
+     *     user leaves and as `organization.deleted` in each deleted one. Any role.
+     */
+    post: operations["deleteAccount"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/providers": {
     parameters: {
       query?: never;
@@ -638,6 +690,9 @@ export interface paths {
      *     of the monitor's project or an organization-wide one, 422 otherwise); with no selection,
      *     `notificationsEnabled` sends to the active channels of the monitor's own project only
      *     (not to organization-wide ones).
+     *
+     *     Fails with 403 `urn:proreta:problem:email-not-verified` while the platform admin requires a verified
+     *     email and the address of the caller is not verified.
      *
      *     Fails with 409 `urn:proreta:problem:plan-limit-reached` (`limit` is `monitors` or
      *     `heartbeats`) when the organization already has as many monitors of that type as its plan
@@ -1000,6 +1055,9 @@ export interface paths {
      *     `channels`) when the organization already has as many channels as its plan allows (deleted
      *     channels do not count). The channel belongs to `projectId` (the Default project when
      *     omitted) or, with `organizationWide: true`, to the whole organization.
+     *
+     *     Fails with 403 `urn:proreta:problem:email-not-verified` while the platform admin requires a verified
+     *     email and the address of the caller is not verified.
      */
     post: operations["createChannel"];
     delete?: never;
@@ -1390,7 +1448,8 @@ export interface paths {
     post?: never;
     /**
      * Delete an on-call schedule
-     * @description Deletes the schedule and its overrides. A schedule that a project selects is not deleted: 409
+     * @description Deletes the schedule and its overrides. The main schedule and one that a project selects are not
+     *     deleted: 409
      *     `urn:proreta:problem:on-call-schedule-in-use`. Audited as `on_call.schedule_deleted`.
      */
     delete: operations["deleteOnCallSchedule"];
@@ -1403,7 +1462,11 @@ export interface paths {
      *     start when the running shift ends (at once when no shift runs), so the person on call does not
      *     change before that. A schedule has one planned change (`planned`); a new one replaces it. To
      *     cancel a planned change, send the current settings again with `startsAt` set to now. Every
-     *     person in `rotation` must be an active member of the organization. Audited as `on_call.schedule_updated`.
+     *     person in `rotation` must be an active member of the organization.
+     *
+     *     `main` and `automaticPage` apply at once, to the next monitor that goes down. To turn the
+     *     automatic page on, the plan must include incident management (403
+     *     `urn:proreta:problem:feature-unavailable`). Audited as `on_call.schedule_updated`.
      */
     patch: operations["updateOnCallSchedule"];
     trace?: never;
@@ -1642,6 +1705,9 @@ export interface paths {
      *     is `members`) when members plus open invitations already reach it. Audited as
      *     `member.invited` (without the token or the address; `emailed` says whether a message
      *     was queued; `projectId` for a project invitation).
+     *
+     *     Fails with 403 `urn:proreta:problem:email-not-verified` while the platform admin requires a verified
+     *     email and the address of the caller is not verified.
      *
      *     **Email.** Sending is possible only when the installation has a tested mail server
      *     (`emailEnabled` in `GET /api/v1/auth/providers`); otherwise a request that asks for it is
@@ -3198,7 +3264,7 @@ export interface paths {
     get?: never;
     /**
      * Turn the email features on or off
-     * @description Sets the three switches, all off by default. Turning one on needs a successful test
+     * @description Sets the switches, all off by default. Turning one on needs a successful test
      *     message for the current connection settings (409
      *     `urn:proreta:problem:email-settings-conflict` otherwise); turning them off is always allowed. Audited as
      *     `admin.email_settings.updated`. Platform admins only.
@@ -4591,6 +4657,25 @@ export interface components {
        */
       newPassword: string;
     };
+    AccountDeletion: {
+      organizations: components["schemas"]["AccountDeletionOrganization"][];
+    };
+    AccountDeletionOrganization: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description True when the organization stops the deletion, false when it is deleted with the account */
+      needsOwner: boolean;
+    };
+    DeleteAccountRequest: {
+      /**
+       * Format: password
+       * @description Required unless `currentPasswordRequired` of the session is false
+       */
+      currentPassword?: string;
+      /** @description The organizations that the user agreed to delete with the account */
+      organizationIds: string[];
+    };
     RegisterRequest: {
       /**
        * @description Email address; the policy (see the operation) is checked by the server (422)
@@ -4649,6 +4734,14 @@ export interface components {
        */
       emailInvitations: boolean;
       /**
+       * @description True while the platform admin requires a verified email and the address of this person is
+       *     not verified. `POST /api/v1/monitors`, `POST /api/v1/channels` and
+       *     `POST /api/v1/invitations` then answer 403 `urn:proreta:problem:email-not-verified`.
+       *     Everything else works. Always false for a platform admin and for a login that is not
+       *     an email address.
+       */
+      emailVerificationRequired: boolean;
+      /**
        * @description True only in the session opened by the provider sign-in that linked the provider to an
        *     existing account which kept its password. The client then tells the user that the
        *     account existed before. False when the link removed the password, for an account the
@@ -4701,7 +4794,8 @@ export interface components {
        *     by an identity provider that reported it verified. Always false for a login that is not
        *     an email address (the system admin). Verification emails are sent only when
        *     `emailVerificationEnabled` is true in `GET /api/v1/auth/providers`; a user of an installation
-       *     without email stays unverified, and nothing depends on it.
+       *     without email stays unverified. `emailVerificationRequired` of the session says whether
+       *     that blocks something.
        */
       emailVerified: boolean;
     };
@@ -4942,6 +5036,12 @@ export interface components {
        */
       incidentsEnabled?: boolean;
       /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall?: boolean;
+      /**
        * Format: uuid
        * @description The monitor's project; the Default project when omitted
        */
@@ -4973,6 +5073,12 @@ export interface components {
        *     resolved when the monitor recovers.
        */
       incidentsEnabled?: boolean;
+      /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall?: boolean;
       /**
        * Format: uuid
        * @description Moves the monitor to this project
@@ -5060,6 +5166,12 @@ export interface components {
        *     resolved when the monitor recovers.
        */
       incidentsEnabled: boolean;
+      /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -5199,6 +5311,12 @@ export interface components {
        *     resolved when the monitor recovers.
        */
       incidentsEnabled: boolean;
+      /**
+       * @description Whether an incident of the monitor can page the person on call by itself (default true). It
+       *     does so when the on-call schedule that decides has its automatic page on (see
+       *     `updateOnCallSchedule`) and `notificationsEnabled` is on.
+       */
+      pageOnCall: boolean;
       paused: boolean;
       status: components["schemas"]["MonitorStatus"];
       /**
@@ -5744,6 +5862,12 @@ export interface components {
       /** Format: uuid */
       id: string;
       name: string;
+      /**
+       * @description Whether this is the main schedule: the automatic pages of all projects of the organization
+       *     go to it. An organization has at most one.
+       */
+      main: boolean;
+      automaticPage: components["schemas"]["OnCallAutomaticPage"];
       current: components["schemas"]["OnCallRotation"];
       /** @description The change of the settings that has not started yet */
       planned: components["schemas"]["OnCallRotation"] | null;
@@ -5754,6 +5878,20 @@ export interface components {
       /** @description Everybody the shifts and the overrides name */
       people: components["schemas"]["OnCallPerson"][];
       now: components["schemas"]["OnCallNow"];
+    };
+    /**
+     * @description Whether Proreta pages the person on call when a monitor goes down. The main schedule decides for
+     *     all projects. When the organization has no main schedule, each schedule decides for the projects
+     *     that select it. While another schedule is the main one, this setting has no effect.
+     */
+    OnCallAutomaticPage: {
+      /** @description Off for a new schedule */
+      enabled: boolean;
+      /**
+       * @description How long to wait. Nobody is paged when the monitor recovers or somebody acknowledges the
+       *     incident in this time. A page that starts for another monitor takes the waiting ones with it.
+       */
+      delayMinutes: number;
     };
     OnCallScheduleList: {
       items: components["schemas"]["OnCallSchedule"][];
@@ -5768,6 +5906,9 @@ export interface components {
     };
     OnCallScheduleUpdate: {
       name?: string;
+      /** @description True takes the place of the current main schedule */
+      main?: boolean;
+      automaticPage?: components["schemas"]["OnCallAutomaticPage"];
       rotation?: components["schemas"]["OnCallRotationChange"];
     };
     ProjectOnCall: {
@@ -6093,6 +6234,11 @@ export interface components {
       sendEmailVerification: boolean;
       /** @description Offer the forgot-password flow */
       allowPasswordReset: boolean;
+      /**
+       * @description Refuse to create a monitor, a notification channel or an invitation while the address of
+       *     the person is not verified. On only while `sendEmailVerification` is on.
+       */
+      requireVerifiedEmail: boolean;
       /** @description Whether a test message succeeded with the current connection settings. Any change of host, port, tls, from, username or password makes this false. */
       tested: boolean;
       /**
@@ -6204,6 +6350,11 @@ export interface components {
       sendInvitations: boolean;
       sendEmailVerification: boolean;
       allowPasswordReset: boolean;
+      /**
+       * @description Omit to keep the stored value. True needs `sendEmailVerification` true (422 otherwise).
+       *     It goes off when `sendEmailVerification` goes off.
+       */
+      requireVerifiedEmail?: boolean;
     };
     AdminRegistrationSettings: {
       /** @description Whether registration is open now */
@@ -7679,6 +7830,7 @@ export interface components {
      *     | `urn:proreta:problem:forbidden` | 403 | The role (in the organization or the project) or the platform-admin flag does not allow the operation |
      *     | `urn:proreta:problem:account-suspended` | 403 | The organization was suspended or deleted by the platform admin |
      *     | `urn:proreta:problem:password-change-required` | 403 | The password was issued by somebody else and must be changed first (`mustChangePassword` of the session); only `GET /auth/me`, `POST /auth/logout` and `POST /auth/password` work until then |
+     *     | `urn:proreta:problem:email-not-verified` | 403 | The platform admin requires a verified email for this operation and the address of the person is not verified (`emailVerificationRequired` of the session) |
      *     | `urn:proreta:problem:registration-disabled` | 403 | Self-service registration is turned off |
      *     | `urn:proreta:problem:challenge-failed` | 403 | The Turnstile token of a registration is missing or was refused |
      *     | `urn:proreta:problem:password-login-disabled` | 403 | Password sign-in is turned off for this user |
@@ -7705,6 +7857,7 @@ export interface components {
      *     | `urn:proreta:problem:invitation-accepted` | 409 | The invitation was already used |
      *     | `urn:proreta:problem:already-member` | 409 | The user is already a member of the organization |
      *     | `urn:proreta:problem:last-owner` | 409 | The organization would be left without an owner |
+     *     | `urn:proreta:problem:organizations-changed` | 409 | Deleting the account would delete an organization that the user did not confirm |
      *     | `urn:proreta:problem:slug-taken` | 409 | The slug of a project or status page is in use |
      *     | `urn:proreta:problem:project-not-empty` | 409 | The project still has monitors or channels |
      *     | `urn:proreta:problem:default-project` | 409 | The Default project cannot be deleted |
@@ -7719,7 +7872,7 @@ export interface components {
      *     | `urn:proreta:problem:incident-limit` | 409 | A cap of the incident is reached (timeline entries, follow-ups, deadlines, access list) |
      *     | `urn:proreta:problem:incident-restricted` | 409 | A restricted incident is never shown on a status page |
      *     | `urn:proreta:problem:postmortem-rule` | 409 | The postmortem step breaks a rule: approve and publish need a resolved incident, publish a public text and a status page, editing a draft or review |
-     *     | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule |
+     *     | `urn:proreta:problem:on-call-schedule-in-use` | 409 | A project still selects the on-call schedule, or it is the main one |
      *     | `urn:proreta:problem:domain-forbidden` | 422 | The host cannot be used for a status page domain (IP address, wildcard, reserved name, public suffix, a name of this installation, not ASCII); the reason is in `fieldErrors` |
      *     | `urn:proreta:problem:validation` | 422 | A well-formed request breaks a business rule; see `fieldErrors` |
      *     | `urn:proreta:problem:rate-limited` | 429 | Too many attempts; see `Retry-After` |
@@ -8426,6 +8579,63 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
+      422: components["responses"]["UnprocessableEntity"];
+      429: components["responses"]["TooManyRequests"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getAccountDeletion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The affected organizations, sorted by name */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountDeletion"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteAccount: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `csrfToken` of the session (from login or `GET /api/v1/auth/me`) */
+        "X-CSRF-Token": components["parameters"]["CsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeleteAccountRequest"];
+      };
+    };
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          /** @description Expires the session cookie */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
       default: components["responses"]["Error"];
@@ -12746,6 +12956,7 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };

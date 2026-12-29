@@ -31,7 +31,7 @@ func TestCanDeniesUnknown(t *testing.T) {
 var expectedMinimum = map[Role][]string{
 	Viewer: {
 		"logout", "getMe", "getPermissions", "resendEmailVerification", "listOrganizations", "switchOrganization",
-		"changePassword", "acceptInvitation", "leaveOrganization", "listIdentities", "unlinkIdentity", "listAPITokens", "createAPIToken", "revokeAPIToken",
+		"changePassword", "getAccountDeletion", "deleteAccount", "acceptInvitation", "leaveOrganization", "listIdentities", "unlinkIdentity", "listAPITokens", "createAPIToken", "revokeAPIToken",
 		"getTelegramAccount", "unlinkTelegramAccount", "createTelegramAccountCode",
 		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorGaps", "listMonitorIncidents",
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",

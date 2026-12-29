@@ -36,12 +36,15 @@ monitor_state kind=r owner=proreta_owner rls=true force=true options=fillfactor=
 monitors kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_channels kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 notification_deliveries kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ar/proreta_owner
-on_call_overrides kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
-on_call_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
-on_call_rotations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
-on_call_schedules kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner
+on_call_overrides kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+on_call_projects kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+on_call_rotations kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+on_call_schedules kind=r owner=proreta_owner rls=true force=true acl=proreta_api=ard/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 org_auth_domains kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arwd/proreta_owner,proreta_owner=arwdDxt/proreta_owner
-pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=rw/proreta_owner
+page_incidents kind=r owner=proreta_owner rls=true force=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=ard/proreta_owner
+page_open_incidents kind=v owner=proreta_owner rls=false force=false options=security_invoker=true acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
+page_plans kind=r owner=proreta_owner rls=true force=true acl=proreta_owner=arwdDxt/proreta_owner,proreta_worker=arwd/proreta_owner
+pages kind=r owner=proreta_owner rls=true force=true acl=proreta_api=arw/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=arw/proreta_owner
 password_resets kind=r owner=proreta_owner rls=false force=false acl=proreta_api=ar/proreta_owner,proreta_owner=arwdDxt/proreta_owner
 plans kind=r owner=proreta_owner rls=false force=false acl=proreta_api=r/proreta_owner,proreta_owner=arwdDxt/proreta_owner,proreta_worker=r/proreta_owner
 platform_settings kind=r owner=proreta_owner rls=false force=false acl=proreta_owner=arwdDxt/proreta_owner
@@ -128,6 +131,7 @@ email_settings.18 test_error text
 email_settings.19 test_error_code integer
 email_settings.20 updated_at timestamp with time zone not null default now()
 email_settings.21 updated_by uuid
+email_settings.22 require_verified_email boolean not null default false
 email_verifications.1 token_hash bytea not null
 email_verifications.2 user_id uuid not null
 email_verifications.3 email citext not null
@@ -344,6 +348,7 @@ monitors.13 deleted_at timestamp with time zone
 monitors.14 project_id uuid not null
 monitors.15 incidents_on_status_page boolean not null default true
 monitors.16 incidents_enabled boolean not null default true
+monitors.17 page_on_call boolean not null default true
 notification_channels.1 id uuid not null
 notification_channels.2 tenant_id uuid not null
 notification_channels.3 type text not null
@@ -397,6 +402,9 @@ on_call_schedules.1 tenant_id uuid not null
 on_call_schedules.2 id uuid not null
 on_call_schedules.3 name text not null acl=proreta_api=w/proreta_owner
 on_call_schedules.4 created_at timestamp with time zone not null default now()
+on_call_schedules.5 main boolean not null default false acl=proreta_api=w/proreta_owner
+on_call_schedules.6 auto_page boolean not null default false acl=proreta_api=w/proreta_owner
+on_call_schedules.7 auto_page_delay_minutes integer not null default 5 acl=proreta_api=w/proreta_owner
 org_auth_domains.1 id uuid not null
 org_auth_domains.2 tenant_id uuid not null
 org_auth_domains.3 domain text not null
@@ -405,6 +413,13 @@ org_auth_domains.5 enabled boolean not null default true
 org_auth_domains.6 created_by uuid not null
 org_auth_domains.7 created_at timestamp with time zone not null default now()
 org_auth_domains.8 updated_at timestamp with time zone not null default now()
+page_incidents.1 tenant_id uuid not null
+page_incidents.2 page_id uuid not null
+page_incidents.3 incident_id uuid not null
+page_plans.1 tenant_id uuid not null
+page_plans.2 incident_id uuid not null
+page_plans.3 schedule_id uuid not null
+page_plans.4 due_at timestamp with time zone not null
 pages.1 tenant_id uuid not null
 pages.2 id uuid not null
 pages.3 key text not null
@@ -412,8 +427,8 @@ pages.4 origin text not null
 pages.5 method text not null
 pages.6 incident_id uuid not null
 pages.7 incident_acknowledged boolean not null
-pages.8 person_id uuid not null
-pages.9 caller_id uuid not null
+pages.8 person_id uuid
+pages.9 caller_id uuid
 pages.10 reason text not null
 pages.11 state text not null default 'waiting'::text
 pages.12 detail text
@@ -425,6 +440,7 @@ pages.17 claim_token uuid
 pages.18 lease_until timestamp with time zone
 pages.19 created_at timestamp with time zone not null default now()
 pages.20 ended_at timestamp with time zone
+pages.21 schedule_id uuid
 password_resets.1 token_hash bytea not null
 password_resets.2 user_id uuid not null
 password_resets.3 email citext not null
@@ -706,6 +722,7 @@ email_settings email_settings_password_key_id_check CHECK ((length(password_key_
 email_settings email_settings_password_sealed_check CHECK ((octet_length(password_sealed) <= 1024))
 email_settings email_settings_pkey PRIMARY KEY (id)
 email_settings email_settings_port_check CHECK (((port >= 1) AND (port <= 65535)))
+email_settings email_settings_require_verified_check CHECK (((NOT require_verified_email) OR send_email_verification))
 email_settings email_settings_test_error_check CHECK ((length(test_error) <= 40))
 email_settings email_settings_tls_check CHECK ((tls = ANY (ARRAY['starttls'::text, 'tls'::text, 'none'::text])))
 email_settings email_settings_username_check CHECK ((length(username) <= 256))
@@ -947,6 +964,7 @@ on_call_rotations on_call_rotations_pkey PRIMARY KEY (tenant_id, schedule_id, st
 on_call_rotations on_call_rotations_shifts_check CHECK ((jsonb_typeof(shifts) = 'array'::text))
 on_call_rotations on_call_rotations_tenant_id_schedule_id_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE CASCADE
 on_call_rotations on_call_rotations_time_zone_check CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 64)))
+on_call_schedules on_call_schedules_auto_page_delay_minutes_check CHECK (((auto_page_delay_minutes >= 0) AND (auto_page_delay_minutes <= 1440)))
 on_call_schedules on_call_schedules_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 80)))
 on_call_schedules on_call_schedules_pkey PRIMARY KEY (tenant_id, id)
 on_call_schedules on_call_schedules_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
@@ -957,7 +975,15 @@ org_auth_domains org_auth_domains_domain_key UNIQUE (domain)
 org_auth_domains org_auth_domains_pkey PRIMARY KEY (id)
 org_auth_domains org_auth_domains_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 org_auth_domains org_auth_domains_tenant_id_id_key UNIQUE (tenant_id, id)
+page_incidents page_incidents_pkey PRIMARY KEY (tenant_id, page_id, incident_id)
+page_incidents page_incidents_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id) ON DELETE CASCADE
+page_incidents page_incidents_tenant_id_page_id_fkey FOREIGN KEY (tenant_id, page_id) REFERENCES pages(tenant_id, id) ON DELETE CASCADE
+page_plans page_plans_pkey PRIMARY KEY (tenant_id, incident_id)
+page_plans page_plans_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+page_plans page_plans_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id) ON DELETE CASCADE
+page_plans page_plans_tenant_id_schedule_id_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE CASCADE
 pages pages_attempts_check CHECK ((attempts >= 0))
+pages pages_caller_check CHECK (((origin = 'automatic'::text) = (caller_id IS NULL)))
 pages pages_caller_id_fkey FOREIGN KEY (caller_id) REFERENCES users(id)
 pages pages_check CHECK (((claim_token IS NULL) = (lease_until IS NULL)))
 pages pages_check1 CHECK (((ended_at IS NULL) = (state = ANY (ARRAY['waiting'::text, 'active'::text]))))
@@ -965,10 +991,13 @@ pages pages_detail_check CHECK ((detail ~ '^[a-z][a-z_]{0,39}$'::text))
 pages pages_key UNIQUE (tenant_id, key)
 pages pages_key_check CHECK (((char_length(key) >= 1) AND (char_length(key) <= 200)))
 pages pages_method_check CHECK ((method = 'telegram'::text))
-pages pages_origin_check CHECK ((origin = 'manual'::text))
+pages pages_origin_check CHECK ((origin = ANY (ARRAY['manual'::text, 'automatic'::text])))
+pages pages_person_check CHECK (((person_id IS NOT NULL) OR ((origin = 'automatic'::text) AND (state = 'failed'::text))))
 pages pages_person_id_fkey FOREIGN KEY (person_id) REFERENCES users(id)
 pages pages_pkey PRIMARY KEY (tenant_id, id)
 pages pages_reason_check CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 500)))
+pages pages_schedule_check CHECK (((schedule_id IS NULL) OR (origin = 'automatic'::text)))
+pages pages_schedule_fkey FOREIGN KEY (tenant_id, schedule_id) REFERENCES on_call_schedules(tenant_id, id) ON DELETE SET NULL (schedule_id)
 pages pages_state_check CHECK ((state = ANY (ARRAY['waiting'::text, 'active'::text, 'acknowledged'::text, 'no_answer'::text, 'failed'::text, 'cancelled'::text])))
 pages pages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 pages pages_tenant_id_incident_id_fkey FOREIGN KEY (tenant_id, incident_id) REFERENCES incidents(tenant_id, id) ON DELETE CASCADE
@@ -1258,16 +1287,23 @@ CREATE INDEX on_call_overrides_schedule_idx ON public.on_call_overrides USING bt
 CREATE UNIQUE INDEX on_call_projects_pkey ON public.on_call_projects USING btree (tenant_id, project_id)
 CREATE INDEX on_call_projects_schedule_idx ON public.on_call_projects USING btree (tenant_id, schedule_id)
 CREATE UNIQUE INDEX on_call_rotations_pkey ON public.on_call_rotations USING btree (tenant_id, schedule_id, starts_at)
+CREATE UNIQUE INDEX on_call_schedules_main_idx ON public.on_call_schedules USING btree (tenant_id) WHERE main
 CREATE UNIQUE INDEX on_call_schedules_name_idx ON public.on_call_schedules USING btree (tenant_id, lower(name))
 CREATE UNIQUE INDEX on_call_schedules_pkey ON public.on_call_schedules USING btree (tenant_id, id)
 CREATE UNIQUE INDEX org_auth_domains_domain_key ON public.org_auth_domains USING btree (domain)
 CREATE UNIQUE INDEX org_auth_domains_pkey ON public.org_auth_domains USING btree (id)
 CREATE UNIQUE INDEX org_auth_domains_tenant_id_id_key ON public.org_auth_domains USING btree (tenant_id, id)
 CREATE INDEX org_auth_domains_tenant_idx ON public.org_auth_domains USING btree (tenant_id, domain)
+CREATE INDEX page_incidents_incident_idx ON public.page_incidents USING btree (tenant_id, incident_id)
+CREATE UNIQUE INDEX page_incidents_pkey ON public.page_incidents USING btree (tenant_id, page_id, incident_id)
+CREATE INDEX page_plans_due_idx ON public.page_plans USING btree (due_at)
+CREATE UNIQUE INDEX page_plans_pkey ON public.page_plans USING btree (tenant_id, incident_id)
+CREATE INDEX page_plans_schedule_idx ON public.page_plans USING btree (tenant_id, schedule_id)
 CREATE INDEX pages_incident_idx ON public.pages USING btree (tenant_id, incident_id)
 CREATE UNIQUE INDEX pages_key ON public.pages USING btree (tenant_id, key)
 CREATE UNIQUE INDEX pages_pkey ON public.pages USING btree (tenant_id, id)
-CREATE UNIQUE INDEX pages_running ON public.pages USING btree (tenant_id, incident_id) WHERE (state = ANY (ARRAY['waiting'::text, 'active'::text]))
+CREATE UNIQUE INDEX pages_running ON public.pages USING btree (tenant_id, incident_id) WHERE ((origin = 'manual'::text) AND (state = ANY (ARRAY['waiting'::text, 'active'::text])))
+CREATE UNIQUE INDEX pages_running_schedule ON public.pages USING btree (tenant_id, schedule_id) WHERE ((origin = 'automatic'::text) AND (state = ANY (ARRAY['waiting'::text, 'active'::text])))
 CREATE INDEX pages_work_idx ON public.pages USING btree (created_at) WHERE ((state = ANY (ARRAY['waiting'::text, 'active'::text])) OR (reported_state <> state))
 CREATE INDEX password_resets_expires_idx ON public.password_resets USING btree (expires_at)
 CREATE UNIQUE INDEX password_resets_pkey ON public.password_resets USING btree (token_hash)
@@ -1401,6 +1437,10 @@ on_call_rotations tenant_isolation cmd=* permissive=true to=public using (tenant
 on_call_schedules tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 org_auth_domains owner_domain_lookup cmd=r permissive=true to=proreta_owner using true
 org_auth_domains tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+page_incidents owner_pages_read cmd=r permissive=true to=proreta_owner using true
+page_incidents tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+page_plans owner_due_plans_read cmd=r permissive=true to=proreta_owner using true
+page_plans tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 pages owner_pages_claim cmd=w permissive=true to=proreta_owner using true check true
 pages owner_pages_read cmd=r permissive=true to=proreta_owner using true
 pages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
@@ -1437,8 +1477,10 @@ telegram_messages owner_stale_buttons cmd=* permissive=true to=proreta_owner usi
 telegram_messages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 
 -- triggers
+CREATE TRIGGER email_settings_drop_requirement BEFORE UPDATE ON public.email_settings FOR EACH ROW WHEN ((new.require_verified_email AND (NOT new.send_email_verification))) EXECUTE FUNCTION email_settings_drop_requirement()
 CREATE TRIGGER incident_events_append_only BEFORE DELETE OR UPDATE ON public.incident_events FOR EACH ROW EXECUTE FUNCTION incident_events_append_only()
 CREATE TRIGGER incident_events_no_truncate BEFORE TRUNCATE ON public.incident_events FOR EACH STATEMENT EXECUTE FUNCTION incident_events_append_only()
+CREATE TRIGGER incidents_keep_pages BEFORE DELETE ON public.incidents FOR EACH ROW EXECUTE FUNCTION pages_keep_without_incident()
 CREATE TRIGGER incidents_sync BEFORE INSERT OR UPDATE ON public.incidents FOR EACH ROW EXECUTE FUNCTION incidents_sync()
 CREATE TRIGGER monitor_location_state_epoch_sync AFTER INSERT OR DELETE ON public.monitor_location_state FOR EACH ROW EXECUTE FUNCTION monitor_location_state_epoch_sync()
 CREATE TRIGGER monitors_epoch_sync AFTER UPDATE OF paused, deleted_at, config, type, interval_seconds, timeout_seconds ON public.monitors FOR EACH ROW WHEN (((old.paused IS DISTINCT FROM new.paused) OR (old.deleted_at IS DISTINCT FROM new.deleted_at) OR (old.config IS DISTINCT FROM new.config) OR (old.type IS DISTINCT FROM new.type) OR (old.interval_seconds IS DISTINCT FROM new.interval_seconds) OR (old.timeout_seconds IS DISTINCT FROM new.timeout_seconds))) EXECUTE FUNCTION monitors_epoch_sync()
@@ -1456,6 +1498,7 @@ admin_delete_user(uuid,uuid,uuid,inet) owner=proreta_owner definer=true acl=pror
 admin_email_settings_clear(uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_settings_get(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_settings_set_features(uuid,boolean,boolean,boolean,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+admin_email_settings_set_switches(uuid,boolean,boolean,boolean,boolean,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_settings_update(uuid,text,integer,text,text,text,bytea,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_test_request(uuid,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_get_tenant(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -1487,10 +1530,13 @@ admin_telegram_bot_clear(uuid,uuid,inet) owner=proreta_owner definer=true acl=pr
 admin_telegram_bot_get(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_telegram_bot_set(uuid,bytea,bigint,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_user_audit_tenant(uuid) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
+auth_account_deletion(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_count_other_memberships(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_create_tenant(uuid,text,text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_delete_account(uuid,uuid,uuid[],inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_delete_session(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_domain_lookup(text) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+auth_erase_user(uuid) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner
 auth_invitation_lookup(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_login_tenant(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 auth_lookup_api_token(bytea) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -1508,9 +1554,12 @@ compute_rollups(timestamp with time zone,timestamp with time zone) owner=proreta
 compute_rollups_catch_up(integer,integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 detach_expired_partition(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 drop_detached_partition(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+due_page_plans(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+email_settings_drop_requirement() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 email_settings_features() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 email_settings_for_jobs() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 email_settings_record_test(uuid,boolean,text,integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+email_settings_require_verified() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 email_settings_test_state(email_settings) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 enqueue_incident_reminders(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 ensure_partitions() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -1532,6 +1581,7 @@ monitors_epoch_sync() owner=proreta_owner definer=true acl=proreta_owner=X/prore
 org_delete_tenant(uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 outbox_pending() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 page_contact(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+pages_keep_without_incident() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 plan_limits_valid(jsonb) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 platform_registration_override() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 platform_retention_overrides() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -1704,15 +1754,12 @@ CREATE OR REPLACE FUNCTION public.admin_delete_user(p_actor uuid, p_user_id uuid
 AS $function$
 #variable_conflict use_column
 DECLARE
-    caller   text := current_setting('app.tenant_id', true);
     v_status text;
     v_admin  boolean;
     v_system boolean;
     v_tenant uuid;
-    t        uuid;
-    n        integer;
     v_sessions   integer;
-    v_members    integer := 0;
+    v_members    integer;
     v_identities integer;
     v_orgs       text;
 BEGIN
@@ -1746,31 +1793,7 @@ BEGIN
     END IF;
     -- the audit tenant is read while the memberships still exist
     v_tenant := admin_user_audit_tenant(p_user_id);
-    SELECT count(*)::integer INTO v_sessions FROM sessions AS s WHERE s.user_id = p_user_id AND s.expires_at > now();
-    PERFORM auth_revoke_user_sessions(p_user_id);
-    -- tenant tables are row-level secured: one tenant at a time, deleted organizations included
-    FOR t IN SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id
-             UNION SELECT i.tenant_id FROM invitations AS i WHERE i.accepted_by = p_user_id OR i.created_by = p_user_id LOOP
-        PERFORM set_config('app.tenant_id', t::text, true);
-        DELETE FROM project_members AS pm WHERE pm.tenant_id = t AND pm.user_id = p_user_id;
-        -- the label and the address hash of an accepted invitation name a person
-        UPDATE invitations AS i SET label = '', email_hash = NULL WHERE i.tenant_id = t AND i.accepted_by = p_user_id AND (i.label <> '' OR i.email_hash IS NOT NULL);
-        -- links the person handed out must not outlive the person
-        UPDATE invitations AS i SET revoked_at = now() WHERE i.tenant_id = t AND i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
-        DELETE FROM memberships AS m WHERE m.tenant_id = t AND m.user_id = p_user_id;
-        GET DIAGNOSTICS n = ROW_COUNT;
-        v_members := v_members + n;
-    END LOOP;
-    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
-    DELETE FROM auth_identities AS ai WHERE ai.user_id = p_user_id;
-    GET DIAGNOSTICS v_identities = ROW_COUNT;
-    DELETE FROM email_verifications AS ev WHERE ev.user_id = p_user_id;
-    DELETE FROM password_resets AS pr WHERE pr.user_id = p_user_id;
-    UPDATE users
-    SET email = 'deleted-' || p_user_id::text || '@deleted.invalid', display_name = '', password_hash = NULL,
-        configured_password_hash = NULL, email_verified_at = NULL, password_changed_at = NULL, password_must_change = false,
-        status = 'deleted', deleted_at = now(), updated_at = now()
-    WHERE id = p_user_id;
+    SELECT e.sessions_revoked, e.memberships_removed, e.identities_removed INTO v_sessions, v_members, v_identities FROM auth_erase_user(p_user_id) AS e;
     PERFORM admin_audit(v_tenant, p_actor, p_audit_id, 'admin.user.deleted', 'user', p_user_id::text,
                         jsonb_build_object('sessionsRevoked', v_sessions, 'membershipsRemoved', v_members, 'identitiesRemoved', v_identities), p_ip);
     RETURN QUERY SELECT true, v_sessions, v_members, v_identities;
@@ -1830,13 +1853,22 @@ END
 $function$
 CREATE OR REPLACE FUNCTION public.admin_email_settings_set_features(p_actor uuid, p_invitations boolean, p_verification boolean, p_reset boolean, p_audit_id uuid, p_ip inet)
  RETURNS boolean
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT admin_email_settings_set_switches(p_actor, p_invitations, p_verification, p_reset, NULL, p_audit_id, p_ip)
+$function$
+CREATE OR REPLACE FUNCTION public.admin_email_settings_set_switches(p_actor uuid, p_invitations boolean, p_verification boolean, p_reset boolean, p_require_verified boolean, p_audit_id uuid, p_ip inet)
+ RETURNS boolean
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-    s        email_settings%ROWTYPE;
-    v_tenant uuid;
+    s         email_settings%ROWTYPE;
+    v_require boolean;
+    v_tenant  uuid;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
     IF p_invitations IS NULL OR p_verification IS NULL OR p_reset IS NULL THEN
@@ -1846,18 +1878,21 @@ BEGIN
     IF (p_invitations OR p_verification OR p_reset) AND NOT (s.host <> '' AND s.tested_version IS NOT DISTINCT FROM s.connection_version) THEN
         RAISE EXCEPTION 'admin: the settings have not passed a test' USING ERRCODE = 'PRA10';
     END IF;
-    IF s.send_invitations = p_invitations AND s.send_email_verification = p_verification AND s.allow_password_reset = p_reset THEN
+    v_require := COALESCE(p_require_verified, s.require_verified_email) AND p_verification;
+    IF s.send_invitations = p_invitations AND s.send_email_verification = p_verification AND s.allow_password_reset = p_reset
+       AND s.require_verified_email = v_require THEN
         RETURN false;
     END IF;
     UPDATE email_settings AS e
     SET send_invitations = p_invitations, send_email_verification = p_verification, allow_password_reset = p_reset,
-        updated_at = now(), updated_by = p_actor
+        require_verified_email = v_require, updated_at = now(), updated_by = p_actor
     WHERE e.id;
     v_tenant := auth_login_tenant(p_actor);
     IF v_tenant IS NOT NULL THEN
         PERFORM admin_audit(v_tenant, p_actor, p_audit_id, 'admin.email_settings.updated', 'email_settings', 'email',
                             jsonb_build_object('changed', jsonb_build_array('switches'), 'sendInvitations', p_invitations,
-                                               'sendEmailVerification', p_verification, 'allowPasswordReset', p_reset), p_ip);
+                                               'sendEmailVerification', p_verification, 'allowPasswordReset', p_reset,
+                                               'requireVerifiedEmail', v_require), p_ip);
     END IF;
     RETURN true;
 END
@@ -2813,6 +2848,21 @@ CREATE OR REPLACE FUNCTION public.admin_user_audit_tenant(p_user_id uuid)
 AS $function$
     SELECT COALESCE(auth_login_tenant(p_user_id), (SELECT t.id FROM tenants AS t WHERE t.slug = 'default'))
 $function$
+CREATE OR REPLACE FUNCTION public.auth_account_deletion(p_user_id uuid)
+ RETURNS TABLE(tenant_id uuid, name text, needs_owner boolean)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT t.id, t.name,
+           t.slug = 'default' OR EXISTS (SELECT 1 FROM memberships AS o WHERE o.tenant_id = t.id AND o.user_id <> p_user_id)
+    FROM memberships AS m
+    JOIN tenants AS t ON t.id = m.tenant_id
+    WHERE m.user_id = p_user_id AND m.role = 'owner' AND t.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM memberships AS o JOIN users AS ou ON ou.id = o.user_id
+                      WHERE o.tenant_id = t.id AND o.role = 'owner' AND o.user_id <> p_user_id AND ou.status = 'active')
+    ORDER BY lower(t.name), t.id
+$function$
 CREATE OR REPLACE FUNCTION public.auth_count_other_memberships(p_user_id uuid, p_tenant_id uuid)
  RETURNS integer
  LANGUAGE sql
@@ -2833,6 +2883,59 @@ AS $function$
     VALUES (p_id, p_slug, p_name, 'internal')
     ON CONFLICT (slug) DO NOTHING
     RETURNING id
+$function$
+CREATE OR REPLACE FUNCTION public.auth_delete_account(p_user_id uuid, p_session_id uuid, p_confirmed uuid[], p_ip inet)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    caller   text := current_setting('app.tenant_id', true);
+    v_status text;
+    v_admin  boolean;
+    v_system boolean;
+    v_orgs   text;
+    v_org    record;
+BEGIN
+    SELECT u.status, u.is_platform_admin, u.is_system_admin INTO v_status, v_admin, v_system
+    FROM users AS u WHERE u.id = p_user_id FOR UPDATE;
+    -- a join or a removal in any of the organizations finishes first and is seen, or waits
+    PERFORM 1 FROM tenants AS tn WHERE tn.id IN (SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id) ORDER BY tn.id FOR UPDATE;
+    IF v_status IS DISTINCT FROM 'active' OR NOT EXISTS (
+        SELECT 1 FROM sessions AS s
+        WHERE s.id = p_session_id AND s.user_id = p_user_id AND s.tenant_id = NULLIF(caller, '')::uuid AND s.expires_at > now()
+    ) THEN
+        RAISE EXCEPTION 'auth_delete_account: no live session of an active user' USING ERRCODE = 'PRU01';
+    END IF;
+    IF v_system THEN
+        RAISE EXCEPTION 'auth_delete_account: the system admin cannot be deleted' USING ERRCODE = 'PRU02';
+    END IF;
+    IF v_admin THEN
+        RAISE EXCEPTION 'auth_delete_account: a platform admin cannot be deleted' USING ERRCODE = 'PRU03';
+    END IF;
+    SELECT string_agg(d.name, ', ') INTO v_orgs FROM auth_account_deletion(p_user_id) AS d WHERE d.needs_owner;
+    IF v_orgs IS NOT NULL THEN
+        RAISE EXCEPTION 'auth_delete_account: the user is the only active owner of %', v_orgs USING ERRCODE = 'PRU04', DETAIL = v_orgs;
+    END IF;
+    SELECT string_agg(d.name, ', ') INTO v_orgs FROM auth_account_deletion(p_user_id) AS d
+    WHERE d.tenant_id <> ALL (COALESCE(p_confirmed, '{}'));
+    IF v_orgs IS NOT NULL THEN
+        RAISE EXCEPTION 'auth_delete_account: not confirmed: %', v_orgs USING ERRCODE = 'PRU05', DETAIL = v_orgs;
+    END IF;
+    FOR v_org IN SELECT m.tenant_id AS id, m.tenant_id IN (SELECT d.tenant_id FROM auth_account_deletion(p_user_id) AS d) AS goes
+                 FROM memberships AS m JOIN tenants AS tn ON tn.id = m.tenant_id
+                 WHERE m.user_id = p_user_id AND tn.deleted_at IS NULL LOOP
+        IF v_org.goes THEN
+            PERFORM set_config('app.tenant_id', v_org.id::text, true);
+            PERFORM org_delete_tenant(p_user_id, uuidv7_now(), p_ip);
+        ELSE
+            PERFORM admin_audit(v_org.id, p_user_id, uuidv7_now(), 'user.deleted', 'user', p_user_id::text, '{}'::jsonb, p_ip);
+        END IF;
+    END LOOP;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    PERFORM auth_erase_user(p_user_id);
+END
 $function$
 CREATE OR REPLACE FUNCTION public.auth_delete_session(p_session_id uuid, p_user_id uuid)
  RETURNS integer
@@ -2869,6 +2972,49 @@ AS $function$
       AND d.enabled
       AND t.status = 'active'
       AND t.deleted_at IS NULL
+$function$
+CREATE OR REPLACE FUNCTION public.auth_erase_user(p_user_id uuid)
+ RETURNS TABLE(sessions_revoked integer, memberships_removed integer, identities_removed integer)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+DECLARE
+    caller       text := current_setting('app.tenant_id', true);
+    t            uuid;
+    n            integer;
+    v_sessions   integer;
+    v_members    integer := 0;
+    v_identities integer;
+BEGIN
+    SELECT count(*)::integer INTO v_sessions FROM sessions AS s WHERE s.user_id = p_user_id AND s.expires_at > now();
+    PERFORM auth_revoke_user_sessions(p_user_id);
+    -- tenant tables are row-level secured: one tenant at a time, deleted organizations included
+    FOR t IN SELECT m.tenant_id FROM memberships AS m WHERE m.user_id = p_user_id
+             UNION SELECT i.tenant_id FROM invitations AS i WHERE i.accepted_by = p_user_id OR i.created_by = p_user_id LOOP
+        PERFORM set_config('app.tenant_id', t::text, true);
+        DELETE FROM project_members AS pm WHERE pm.tenant_id = t AND pm.user_id = p_user_id;
+        -- the label and the address hash of an accepted invitation name a person
+        UPDATE invitations AS i SET label = '', email_hash = NULL WHERE i.tenant_id = t AND i.accepted_by = p_user_id AND (i.label <> '' OR i.email_hash IS NOT NULL);
+        -- links the person handed out must not outlive the person
+        UPDATE invitations AS i SET revoked_at = now() WHERE i.tenant_id = t AND i.created_by = p_user_id AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
+        DELETE FROM memberships AS m WHERE m.tenant_id = t AND m.user_id = p_user_id;
+        GET DIAGNOSTICS n = ROW_COUNT;
+        v_members := v_members + n;
+    END LOOP;
+    PERFORM set_config('app.tenant_id', COALESCE(caller, ''), true);
+    DELETE FROM auth_identities AS ai WHERE ai.user_id = p_user_id;
+    GET DIAGNOSTICS v_identities = ROW_COUNT;
+    DELETE FROM email_verifications AS ev WHERE ev.user_id = p_user_id;
+    DELETE FROM password_resets AS pr WHERE pr.user_id = p_user_id;
+    UPDATE users
+    SET email = 'deleted-' || p_user_id::text || '@deleted.invalid', display_name = '', password_hash = NULL,
+        configured_password_hash = NULL, email_verified_at = NULL, password_changed_at = NULL, password_must_change = false,
+        status = 'deleted', deleted_at = now(), updated_at = now()
+    WHERE id = p_user_id;
+    RETURN QUERY SELECT v_sessions, v_members, v_identities;
+END
 $function$
 CREATE OR REPLACE FUNCTION public.auth_invitation_lookup(p_token_hash bytea)
  RETURNS TABLE(invitation_id uuid, tenant_id uuid, tenant_name text, role text, expires_at timestamp with time zone, project_id uuid, project_name text, email_bound boolean)
@@ -3272,10 +3418,11 @@ AS $function$
         LEFT JOIN incidents AS m ON m.tenant_id = i.tenant_id AND m.id = i.merged_into_id
         WHERE (p.state IN ('waiting', 'active') OR p.reported_state <> p.state)
           AND (p.lease_until IS NULL OR p.lease_until <= now())
-          AND ((p.reported_state <> p.state AND p.report_at <= now())
+          AND ((p.caller_id IS NOT NULL AND p.reported_state <> p.state AND p.report_at <= now())
                OR (p.state IN ('waiting', 'active')
                    AND (p.next_at <= now() OR t.status <> 'active'
-                        OR CASE WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL
+                        OR CASE WHEN p.origin = 'automatic' THEN NOT EXISTS (SELECT 1 FROM page_open_incidents AS o WHERE o.tenant_id = p.tenant_id AND o.page_id = p.id)
+                                WHEN m.id IS NOT NULL THEN m.resolved_at IS NOT NULL
                                      OR (m.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR m.acknowledged_at > p.created_at))
                                 ELSE i.resolved_at IS NOT NULL OR (i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged) END)))
     ), picked AS (
@@ -3464,6 +3611,33 @@ BEGIN
     RETURN true;
 END
 $function$
+CREATE OR REPLACE FUNCTION public.due_page_plans(n integer)
+ RETURNS TABLE(tenant_id uuid, schedule_id uuid)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT l.tenant_id, l.schedule_id
+    FROM page_plans AS l
+    WHERE l.due_at <= now()
+      AND NOT EXISTS (SELECT 1 FROM pages AS p WHERE p.tenant_id = l.tenant_id AND p.schedule_id = l.schedule_id
+                      AND p.origin = 'automatic' AND p.state IN ('waiting', 'active'))
+      AND NOT EXISTS (SELECT 1 FROM pages AS p WHERE p.tenant_id = l.tenant_id AND p.incident_id = l.incident_id
+                      AND p.origin = 'manual' AND p.state IN ('waiting', 'active'))
+    GROUP BY l.tenant_id, l.schedule_id
+    ORDER BY min(l.due_at)
+    LIMIT least(greatest(n, 0), 100)
+$function$
+CREATE OR REPLACE FUNCTION public.email_settings_drop_requirement()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+    NEW.require_verified_email := false;
+    RETURN NEW;
+END
+$function$
 CREATE OR REPLACE FUNCTION public.email_settings_features()
  RETURNS TABLE(enabled boolean, send_invitations boolean, send_email_verification boolean, allow_password_reset boolean)
  LANGUAGE sql
@@ -3501,6 +3675,14 @@ BEGIN
     WHERE s.connection_version = p_version AND s.host <> '' AND s.test_requested_at IS NOT NULL;
     RETURN FOUND;
 END
+$function$
+CREATE OR REPLACE FUNCTION public.email_settings_require_verified()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT s.require_verified_email FROM email_settings AS s
 $function$
 CREATE OR REPLACE FUNCTION public.email_settings_test_state(s email_settings)
  RETURNS text
@@ -4047,6 +4229,26 @@ AS $function$
       AND (m.user_id IS NOT NULL
            OR EXISTS (SELECT 1 FROM pages AS p WHERE p.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
                       AND (p.person_id = p_user OR p.caller_id = p_user)))
+$function$
+CREATE OR REPLACE FUNCTION public.pages_keep_without_incident()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+    UPDATE pages AS p SET incident_id = o.incident_id
+    FROM (SELECT DISTINCT ON (l.page_id) l.page_id, l.incident_id
+          FROM page_incidents AS l
+          JOIN incidents AS i ON i.tenant_id = l.tenant_id AND i.id = l.incident_id
+          WHERE l.tenant_id = OLD.tenant_id AND l.incident_id <> OLD.id
+            AND l.page_id IN (SELECT x.id FROM pages AS x WHERE x.tenant_id = OLD.tenant_id AND x.incident_id = OLD.id AND x.origin = 'automatic')
+          ORDER BY l.page_id, i.resolved_at IS NOT NULL, l.incident_id) AS o
+    WHERE p.tenant_id = OLD.tenant_id AND p.id = o.page_id;
+    UPDATE telegram_messages AS m SET incident_id = p.incident_id
+    FROM pages AS p
+    WHERE m.tenant_id = OLD.tenant_id AND m.incident_id = OLD.id AND p.tenant_id = m.tenant_id AND p.id = m.page_id AND p.incident_id <> OLD.id;
+    RETURN OLD;
+END
 $function$
 CREATE OR REPLACE FUNCTION public.plan_limits_valid(l jsonb)
  RETURNS boolean
@@ -5198,12 +5400,13 @@ AS $function$
         LEFT JOIN incidents AS into_i ON into_i.tenant_id = i.tenant_id AND into_i.id = i.merged_into_id
         LEFT JOIN pages AS p ON p.tenant_id = m.tenant_id AND p.id = m.page_id
         WHERE m.has_button
-          AND ((i.resolved_at IS NOT NULL AND (m.page_id IS NULL OR i.merged_into_id IS NULL))
-               OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
-               OR p.state IN ('acknowledged', 'failed', 'cancelled')
-               OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged)
-               OR (p.state = 'no_answer' AND (into_i.resolved_at IS NOT NULL
-                   OR (into_i.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR into_i.acknowledged_at > p.created_at)))))
+          AND (p.state IN ('acknowledged', 'failed', 'cancelled')
+               OR CASE WHEN p.origin = 'automatic' THEN p.state = 'no_answer' AND NOT EXISTS (SELECT 1 FROM page_open_incidents AS o WHERE o.tenant_id = p.tenant_id AND o.page_id = p.id)
+                  ELSE (i.resolved_at IS NOT NULL AND (m.page_id IS NULL OR i.merged_into_id IS NULL))
+                       OR (m.page_id IS NULL AND i.acknowledged_at IS NOT NULL)
+                       OR (p.state = 'no_answer' AND i.acknowledged_at IS NOT NULL AND NOT p.incident_acknowledged)
+                       OR (p.state = 'no_answer' AND (into_i.resolved_at IS NOT NULL
+                           OR (into_i.acknowledged_at IS NOT NULL AND (NOT p.incident_acknowledged OR into_i.acknowledged_at > p.created_at)))) END)
         ORDER BY m.created_at
         LIMIT least(greatest(n, 0), 100)
         FOR UPDATE OF m SKIP LOCKED

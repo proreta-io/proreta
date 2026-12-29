@@ -41,6 +41,9 @@ export function mockApi(routes: Record<string, Handler>) {
         : [];
       return json(permissionsBody(who.role, projects));
     }
+    if (!handler && request.method === "GET" && url.pathname === "/api/v1/auth/account-deletion") {
+      return json({ organizations: [] });
+    }
     // Most installations have no on-call schedule; the dashboard asks on every load.
     if (!handler && request.method === "GET" && url.pathname === "/api/v1/on-call/schedules")
       return json({ items: [] });

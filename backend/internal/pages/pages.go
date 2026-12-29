@@ -1,5 +1,6 @@
-// Package pages calls the on-call person about an incident and follows the answer. It owns the table
-// pages. The api starts and acknowledges pages; jobs sends them (send.go).
+// Package pages calls the on-call person about an incident and follows the answer. It owns the tables
+// pages, page_plans and page_incidents. The api starts and acknowledges pages; jobs sends them
+// (send.go) and starts the planned ones (automatic.go).
 package pages
 
 import (
@@ -139,6 +140,8 @@ type Page struct {
 	PersonName string
 	// New: this call stored the page.
 	New bool
+	// Open are the incidents that an acknowledge of the page is about (only from Acknowledge).
+	Open []uuid.UUID
 }
 
 // Start stores the page, with its new incident and the timeline entry, in one transaction; jobs sends
@@ -158,6 +161,14 @@ func (s *Service) Start(ctx context.Context, a incidents.Actor, in Input) (Page,
 		}
 		if inc.ProjectID == nil || *inc.ProjectID != in.ProjectID {
 			return incidents.ErrNotFound
+		}
+		var automatic bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_open_incidents o JOIN pages p ON p.tenant_id = o.tenant_id AND p.id = o.page_id
+			WHERE o.tenant_id = $1 AND o.incident_id = $2 AND p.state IN ('waiting', 'active'))`, a.TenantID, id).Scan(&automatic); err != nil {
+			return fmt.Errorf("pages: running: %w", err)
+		}
+		if automatic {
+			return ErrBusy
 		}
 		page := uuidv7.New()
 		if _, err := tx.Exec(ctx, `INSERT INTO pages (tenant_id, id, key, origin, method, incident_id, incident_acknowledged, person_id, caller_id, reason)
@@ -239,19 +250,45 @@ func (s *Service) Acknowledge(ctx context.Context, a incidents.Actor, id uuid.UU
 	if err != nil {
 		return p, err
 	}
-	// The incident to acknowledge is the one this was merged into, if any.
+	// The incident to acknowledge is the one this was merged into, if any. An automatic page has several.
 	err = db.WithTenantTx(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT coalesce(merged_into_id, id) FROM incidents WHERE tenant_id = $1 AND id = $2`, a.TenantID, p.IncidentID).Scan(&p.IncidentID)
+		rows, err := tx.Query(ctx, `SELECT coalesce(i.merged_into_id, i.id) FROM pages p JOIN incidents i ON i.tenant_id = p.tenant_id AND i.id = p.incident_id
+				WHERE p.tenant_id = $1 AND p.id = $2 AND p.origin = 'manual'
+			UNION SELECT incident_id FROM page_open_incidents WHERE tenant_id = $1 AND page_id = $2`, a.TenantID, id)
+		if err != nil {
+			return err
+		}
+		p.Open, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		return err
 	})
 	return p, err
 }
 
-// end stores the end state p.State with p.Detail and writes it to the timeline of the incident.
+// end stores the end state p.State with p.Detail and writes it to the timeline of the incidents.
 func end(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Page, actor *uuid.UUID) error {
-	var person uuid.UUID
-	if err := tx.QueryRow(ctx, `UPDATE pages SET state = $3, detail = NULLIF($4, ''), ended_at = now(), report_at = now()
+	var person *uuid.UUID
+	if err := tx.QueryRow(ctx, `UPDATE pages SET state = $3, detail = NULLIF($4, ''), ended_at = now(), report_at = now(),
+			reported_state = CASE WHEN caller_id IS NULL THEN $3 ELSE reported_state END
 		WHERE tenant_id = $1 AND id = $2 RETURNING person_id`, tenantID, p.ID, p.State, p.Detail).Scan(&person); err != nil {
 		return fmt.Errorf("pages: end: %w", err)
 	}
-	return incidents.RecordPageEnded(ctx, tx, tenantID, p.IncidentID, actor, map[string]any{"state": p.State, "userId": person, "reason": p.Detail})
+	return recordEnd(ctx, tx, tenantID, p, person, actor)
+}
+
+func recordEnd(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Page, person, actor *uuid.UUID) error {
+	rows, err := tx.Query(ctx, `SELECT incident_id FROM pages WHERE tenant_id = $1 AND id = $2 UNION SELECT incident_id FROM page_incidents WHERE tenant_id = $1 AND page_id = $2
+		ORDER BY 1`, tenantID, p.ID) // a merge locks its incidents in this order too
+	if err != nil {
+		return fmt.Errorf("pages: incidents: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return fmt.Errorf("pages: incidents: %w", err)
+	}
+	for _, id := range ids {
+		if err := incidents.RecordPageEnded(ctx, tx, tenantID, id, actor, map[string]any{"state": p.State, "userId": person, "reason": p.Detail}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -416,6 +416,7 @@ export function eventSummary(
     case "paged":
       return `Paged ${nameOf(str(d.userId))}`;
     case "page_ended": {
+      if (d.reason === "nobody_on_call") return "Nobody was on call, so nobody was paged";
       const who = nameOf(str(d.userId));
       if (d.state === "acknowledged")
         return d.reason

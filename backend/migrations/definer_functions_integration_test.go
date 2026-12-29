@@ -40,6 +40,7 @@ var definerCalls = map[string]string{
 	"admin_telegram_bot_set":            `SELECT admin_telegram_bot_set(gen_random_uuid(), '\x01', 1, 'bot', gen_random_uuid(), NULL)`,
 	"admin_telegram_bot_clear":          `SELECT admin_telegram_bot_clear(gen_random_uuid(), gen_random_uuid(), NULL)`,
 	"claim_pages":                       `SELECT * FROM claim_pages(1)`,
+	"due_page_plans":                    `SELECT * FROM due_page_plans(1)`,
 	"page_contact":                      `SELECT * FROM page_contact(gen_random_uuid())`,
 	"telegram_take_stale_buttons":       `SELECT * FROM telegram_take_stale_buttons(1)`,
 	"telegram_bot_get":                  `SELECT * FROM telegram_bot_get()`,
@@ -59,6 +60,8 @@ var definerCalls = map[string]string{
 	"admin_email_settings_update":       `SELECT * FROM admin_email_settings_update(gen_random_uuid(), 'h', 25, 'none', 'a@b.c', '', NULL, '', gen_random_uuid(), NULL)`,
 	"admin_email_settings_clear":        `SELECT admin_email_settings_clear(gen_random_uuid(), gen_random_uuid(), NULL)`,
 	"admin_email_settings_set_features": `SELECT admin_email_settings_set_features(gen_random_uuid(), false, false, false, gen_random_uuid(), NULL)`,
+	"admin_email_settings_set_switches": `SELECT admin_email_settings_set_switches(gen_random_uuid(), false, false, false, false, gen_random_uuid(), NULL)`,
+	"email_settings_require_verified":   `SELECT email_settings_require_verified()`,
 	"admin_email_test_request":          `SELECT admin_email_test_request(gen_random_uuid(), 'example.com', gen_random_uuid(), NULL)`,
 	"platform_registration_override":    `SELECT platform_registration_override()`,
 	"admin_registration_get":            `SELECT * FROM admin_registration_get(gen_random_uuid())`,
@@ -98,6 +101,10 @@ var definerCalls = map[string]string{
 	"admin_revoke_user_sessions":  `SELECT admin_revoke_user_sessions(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), NULL)`,
 	"admin_set_platform_admin":    `SELECT admin_set_platform_admin(gen_random_uuid(), gen_random_uuid(), true, gen_random_uuid(), NULL)`,
 	"admin_audit_log_list":        `SELECT * FROM admin_audit_log_list(gen_random_uuid(), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1)`,
+	// auth_delete_account refuses (PRU01) without a session; the erasure is not callable.
+	"auth_account_deletion": `SELECT * FROM auth_account_deletion(gen_random_uuid())`,
+	"auth_delete_account":   `SELECT auth_delete_account(gen_random_uuid(), gen_random_uuid(), '{}', NULL)`,
+	"auth_erase_user":       `SELECT * FROM auth_erase_user(gen_random_uuid())`,
 	// org_delete_tenant refuses (PRO02) without a tenant in the transaction.
 	"auth_invitation_lookup":      `SELECT * FROM auth_invitation_lookup('\x00')`,
 	"auth_user_organizations":     `SELECT * FROM auth_user_organizations(gen_random_uuid())`,

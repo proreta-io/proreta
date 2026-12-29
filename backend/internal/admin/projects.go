@@ -20,9 +20,9 @@ type Project struct {
 	MemberCount int
 }
 
-// projectActor runs project operations in the organization as an owner. The platform-admin flag is
-// checked by the api before any admin handler runs; the rules of the project service (guard rails,
-// caps, slugs) apply unchanged.
+// projectActor runs project operations in the organization as an owner. projectTenant has checked the
+// platform-admin flag in the database; the rules of the project service (guard rails, caps, slugs)
+// apply unchanged.
 func (s *Service) projectActor(a Actor, tenantID uuid.UUID) projects.Actor {
 	return projects.Actor{TenantID: tenantID, IP: a.IP, Admin: true,
 		Access: authz.Actor{UserID: a.UserID, Role: authz.Owner}}

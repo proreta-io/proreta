@@ -338,6 +338,7 @@ function MonitorFormBody({
           "notificationsEnabled",
           "incidentsOnStatusPage",
           "incidentsEnabled",
+          "pageOnCall",
           "channelIds",
         ] as const
       ).find((f) => found[f]);
@@ -546,6 +547,18 @@ function MonitorFormBody({
           checked={values.notificationsEnabled}
           onChange={(e) => update("notificationsEnabled", e.target.checked)}
         />
+
+        {values.incidentsEnabled && values.notificationsEnabled && (
+          <Checkbox
+            name="pageOnCall"
+            label="Page the person on call"
+            description="When it goes down, the person on call gets a message, if the on-call schedule has this turned on. Off: nobody is paged for this monitor."
+            data-field="pageOnCall"
+            error={errors.pageOnCall}
+            checked={values.pageOnCall}
+            onChange={(e) => update("pageOnCall", e.target.checked)}
+          />
+        )}
 
         {values.incidentsEnabled && (
           <Checkbox

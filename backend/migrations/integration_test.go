@@ -30,7 +30,7 @@ func TestIntegrationMigrateFromScratchAndRerun(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "api_tokens,audit_log,auth_identities,check_results,email_settings,email_verifications,heartbeat_tokens,incident_access,incident_approvals,incident_counters,incident_deadlines,incident_events,incident_followups,incident_monitors,incident_org_counters,incident_projects,incident_settings,incident_status_page_exclusions,incident_status_pages,incident_tags,incidents,invitations,mail_outbox,memberships,monitor_channels,monitor_location_state," +
-		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,on_call_overrides,on_call_projects,on_call_rotations,on_call_schedules,org_auth_domains,pages,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
+		"monitor_locations,monitor_schedule_epochs,monitor_state,monitors,notification_channels,notification_deliveries,on_call_overrides,on_call_projects,on_call_rotations,on_call_schedules,org_auth_domains,page_incidents,page_plans,pages,password_resets,plans,platform_settings,postmortems,probe_locations,project_members,projects,result_rollups_hourly,rollup_dirty_hours,rollup_state,security_findings,sessions," +
 		"specula_agents,specula_projects,specula_slot_losses,status_page_components,status_page_domains,status_page_released_slugs,status_page_snapshots,status_pages,telegram_account_codes,telegram_accounts,telegram_bot,telegram_group_codes,telegram_messages,tenants,users"
 	if got := strings.Join(tables, ","); got != want {
 		t.Fatalf("tables = %s, want %s", got, want)
@@ -54,6 +54,11 @@ var definerAllowList = map[string][]string{
 	"auth_delete_session": {"proreta_api"},
 	// The open links of the admin retired by a changed PRORETA_ADMIN_LOGIN, in every tenant.
 	"auth_revoke_user_invitations": {"proreta_api"},
+	// A person deletes their own account: the preview, and the deletion, which checks the session of
+	// the caller. The erasure checks nothing and runs only inside the functions that check their caller.
+	"auth_account_deletion": {"proreta_api"},
+	"auth_delete_account":   {"proreta_api"},
+	"auth_erase_user":       {},
 	// The platform admin panel: the flag of the configured admin, and the
 	// cross-tenant admin operations, each of which checks the acting user's flag inside.
 	"auth_sync_platform_admin":  {"proreta_api"},
@@ -128,8 +133,9 @@ var definerAllowList = map[string][]string{
 	"claim_bot_deliveries":        {"proreta_worker"},
 	"telegram_take_stale_buttons": {"proreta_worker"},
 	// Pages to the on-call person.
-	"claim_pages":  {"proreta_worker"},
-	"page_contact": {"proreta_api", "proreta_worker"},
+	"claim_pages":    {"proreta_worker"},
+	"due_page_plans": {"proreta_worker"},
+	"page_contact":   {"proreta_api", "proreta_worker"},
 	// Outbox backlog gauge of jobs.
 	"outbox_pending": {"proreta_worker"},
 	// The outgoing email queue: jobs claims, finishes, counts and purges messages.
@@ -150,6 +156,8 @@ var definerAllowList = map[string][]string{
 	"admin_email_settings_update":       {"proreta_api"},
 	"admin_email_settings_clear":        {"proreta_api"},
 	"admin_email_settings_set_features": {"proreta_api"},
+	"admin_email_settings_set_switches": {"proreta_api"},
+	"email_settings_require_verified":   {"proreta_api"},
 	"admin_email_test_request":          {"proreta_api"},
 	// Self-service registration: the api reads the admin's choice, the platform admin changes it.
 	"platform_registration_override": {"proreta_api"},
@@ -259,8 +267,11 @@ var extraPolicies = map[string]struct {
 	// admin_telegram_bot_set and admin_telegram_bot_clear.
 	"notification_channels.owner_telegram_bot_update": {cmd: "w", roles: []string{"proreta_owner"}},
 	// claim_pages and telegram_take_stale_buttons.
-	"pages.owner_pages_read":  {cmd: "r", roles: []string{"proreta_owner"}},
-	"pages.owner_pages_claim": {cmd: "w", roles: []string{"proreta_owner"}},
+	"pages.owner_pages_read":          {cmd: "r", roles: []string{"proreta_owner"}},
+	"pages.owner_pages_claim":         {cmd: "w", roles: []string{"proreta_owner"}},
+	"page_incidents.owner_pages_read": {cmd: "r", roles: []string{"proreta_owner"}},
+	// due_page_plans.
+	"page_plans.owner_due_plans_read": {cmd: "r", roles: []string{"proreta_owner"}},
 	// auth_revoke_user_sessions.
 	"telegram_group_codes.owner_codes_revoke": {cmd: "r", roles: []string{"proreta_owner"}},
 	// telegram_take_stale_buttons.
