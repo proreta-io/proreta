@@ -87,6 +87,10 @@ var definerCalls = map[string]string{
 	"admin_revoke_user_sessions":  `SELECT admin_revoke_user_sessions(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), NULL)`,
 	"admin_set_platform_admin":    `SELECT admin_set_platform_admin(gen_random_uuid(), gen_random_uuid(), true, gen_random_uuid(), NULL)`,
 	"admin_audit_log_list":        `SELECT * FROM admin_audit_log_list(gen_random_uuid(), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1)`,
+	// auth_delete_account refuses (PRU01) without a session; the erasure is not callable.
+	"auth_account_deletion": `SELECT * FROM auth_account_deletion(gen_random_uuid())`,
+	"auth_delete_account":   `SELECT auth_delete_account(gen_random_uuid(), gen_random_uuid(), '{}', NULL)`,
+	"auth_erase_user":       `SELECT * FROM auth_erase_user(gen_random_uuid())`,
 	// org_delete_tenant refuses (PRO02) without a tenant in the transaction.
 	"auth_invitation_lookup":      `SELECT * FROM auth_invitation_lookup('\x00')`,
 	"auth_user_organizations":     `SELECT * FROM auth_user_organizations(gen_random_uuid())`,

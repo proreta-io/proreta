@@ -103,10 +103,22 @@ COMMIT;
 ```
 Write down who asked and why; this bypasses the audit log.
 
+## Delete your own account
+A signed-in person deletes their own account under **Profile → Delete account**. The person cannot undo it. The API is `GET` and `POST /api/v1/auth/account-deletion`. It needs a session. An API token cannot do it.
+
+- **Proof of identity:** the current password. A person who signed in with a provider within the last 10 minutes does not need it, as for a password change. The provider account must have the address of the Proreta account. A person without a usable password signs out, signs in with the provider again and then deletes the account.
+- **Organizations that nobody else belongs to:** when the person is the owner, the organization is deleted with the account, as with **Delete organization**. Its monitors stop and its alerts are not sent. The dialog names these organizations. If another one would be deleted at the moment of the confirmation, nothing changes (409 `organizations-changed`).
+- **Organizations with other people:** the only active owner cannot delete the account (409 `last-owner`, with the names). Make another member an owner or delete the organization first. A person with only a project role counts, and an owner who is disabled does not count as active. The `default` organization is never deleted this way.
+- **Refused:** the system admin (409 `system-admin`) and every platform admin (409 `platform-admin`).
+- **What stays:** the result for the account is the same as when the platform admin deletes it, see [Delete an account](admin-panel.md#delete-an-account). The data of a deleted organization stays in the database.
+- **Audit:** `user.deleted` in each organization the person leaves, `organization.deleted` in each organization that is deleted.
+
+An organization whose only person is not an owner stays, without members. The platform admin can add an owner to it or delete it.
+
 ## Audit
-Actions: `member.invited`, `invitation.revoked`, `member.joined` (all three carry `projectId` for a project invitation; `member.joined` also says `existingMember` and whether a role was `granted`), `member.role_changed` (`from`, `to`), `member.removed` (`role`, `self`), `organization.switched` (`fromOrganizationId`), `organization.deleted`. `member.invited` carries `emailed: true` when an email was queued and `emailBound: true` when the link is bound to an address. No token, link or address is ever written to the audit log or the logs. A link that stops because its creator left or got a lower role has no row of its own: the row of the removal or the role change is the record (`member.removed`, `member.role_changed`, `project.member_changed`, or the `admin.*` name when the platform admin did it). A platform admin keeps their links when their role in the organization gets lower, so before you take the platform admin right away, revoke the open links that person should not leave behind. Runtime roles cannot read `audit_log`; query it as `proreta_owner`:
+Actions: `member.invited`, `invitation.revoked`, `member.joined` (all three carry `projectId` for a project invitation; `member.joined` also says `existingMember` and whether a role was `granted`), `member.role_changed` (`from`, `to`), `member.removed` (`role`, `self`), `organization.switched` (`fromOrganizationId`), `organization.deleted`, `user.deleted` (a person deleted their own account; no metadata). `member.invited` carries `emailed: true` when an email was queued and `emailBound: true` when the link is bound to an address. No token, link or address is ever written to the audit log or the logs. A link that stops because its creator left or got a lower role has no row of its own: the row of the removal or the role change is the record (`member.removed`, `member.role_changed`, `project.member_changed`, or the `admin.*` name when the platform admin did it). A platform admin keeps their links when their role in the organization gets lower, so before you take the platform admin right away, revoke the open links that person should not leave behind. Runtime roles cannot read `audit_log`; query it as `proreta_owner`:
 ```sql
 SELECT created_at, action, actor_user_id, entity_id, metadata FROM audit_log
-WHERE tenant_id = '<organization id>' AND (action LIKE 'member.%' OR action LIKE 'invitation.%' OR action LIKE 'organization.%')
+WHERE tenant_id = '<organization id>' AND (action LIKE 'member.%' OR action LIKE 'invitation.%' OR action LIKE 'organization.%' OR action LIKE 'user.%')
 ORDER BY created_at DESC LIMIT 50;
 ```

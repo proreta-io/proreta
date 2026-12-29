@@ -41,6 +41,9 @@ export function mockApi(routes: Record<string, Handler>) {
         : [];
       return json(permissionsBody(who.role, projects));
     }
+    if (!handler && request.method === "GET" && url.pathname === "/api/v1/auth/account-deletion") {
+      return json({ organizations: [] });
+    }
     if (!handler) return problem(501, "Not implemented yet");
     return handler(request);
   });

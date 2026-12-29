@@ -54,6 +54,11 @@ var definerAllowList = map[string][]string{
 	"auth_delete_session": {"proreta_api"},
 	// The open links of the admin retired by a changed PRORETA_ADMIN_LOGIN, in every tenant.
 	"auth_revoke_user_invitations": {"proreta_api"},
+	// A person deletes their own account: the preview, and the deletion, which checks the session of
+	// the caller. The erasure checks nothing and runs only inside the functions that check their caller.
+	"auth_account_deletion": {"proreta_api"},
+	"auth_delete_account":   {"proreta_api"},
+	"auth_erase_user":       {},
 	// The platform admin panel: the flag of the configured admin, and the
 	// cross-tenant admin operations, each of which checks the acting user's flag inside.
 	"auth_sync_platform_admin":  {"proreta_api"},

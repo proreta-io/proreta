@@ -116,6 +116,7 @@ export const queryKeys = {
   publicConfig: ["public-config"] as const,
   authProviders: ["auth-providers"] as const,
   identities: ["identities"] as const,
+  accountDeletion: ["account-deletion"] as const,
   apiTokens: ["api-tokens"] as const,
   authDomains: ["auth-domains"] as const,
   adminStats: ["admin", "stats"] as const,
@@ -192,6 +193,15 @@ export async function changePassword(
   setCsrfToken(session.csrfToken);
   return session;
 }
+
+/** The organizations that deleting the own account closes, or that stop it (`needsOwner`). */
+export const getAccountDeletion = () => unwrap(client.GET("/api/v1/auth/account-deletion"));
+
+/** Deletes the own account; `organizationIds` are the organizations the user agreed to delete. */
+export const deleteAccount = (currentPassword: string | undefined, organizationIds: string[]) =>
+  unwrap(
+    client.POST("/api/v1/auth/account-deletion", { body: { currentPassword, organizationIds } }),
+  );
 
 /** Settings the app needs before login (no session). */
 export const getPublicConfig = () => unwrap(client.GET("/api/v1/public/config"));

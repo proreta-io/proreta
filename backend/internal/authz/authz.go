@@ -392,6 +392,8 @@ var operations = map[string]Permission{
 	"listorganizations":       "account.use",
 	"switchorganization":      "account.use",
 	"changepassword":          "account.use",
+	"getaccountdeletion":      "account.use",
+	"deleteaccount":           "account.use",
 	"acceptinvitation":        "account.use",
 	"leaveorganization":       "account.use",
 	"listidentities":          "account.use",

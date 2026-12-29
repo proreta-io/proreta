@@ -450,6 +450,40 @@ func (s *server) ChangePassword(ctx context.Context, req gen.ChangePasswordReque
 	}, nil
 }
 
+func (s *server) GetAccountDeletion(ctx context.Context, _ gen.GetAccountDeletionRequestObject) (gen.GetAccountDeletionResponseObject, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.auth.AccountDeletion(ctx, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	out := gen.GetAccountDeletion200JSONResponse{Organizations: make([]gen.AccountDeletionOrganization, len(list))}
+	for i, o := range list {
+		out.Organizations[i] = gen.AccountDeletionOrganization{Id: o.ID, Name: o.Name, NeedsOwner: o.NeedsOwner}
+	}
+	return out, nil
+}
+
+func (s *server) DeleteAccount(ctx context.Context, req gen.DeleteAccountRequestObject) (gen.DeleteAccountResponseObject, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var current string
+	if req.Body.CurrentPassword != nil {
+		current = *req.Body.CurrentPassword
+	}
+	if err := s.auth.DeleteAccount(ctx, p, auth.DeleteAccountInput{
+		Current: current, Confirmed: req.Body.OrganizationIds, IP: s.limiterIP(ctx, httpRequest(ctx)),
+	}); err != nil {
+		return nil, err
+	}
+	cleared := s.sessionCookie("", time.Time{}).String()
+	return gen.DeleteAccount204Response{Headers: gen.DeleteAccount204ResponseHeaders{SetCookie: &cleared}}, nil
+}
+
 func (s *server) warnMissingXFF(ctx context.Context) {
 	now := time.Now().UnixNano()
 	last := s.lastXFFWarn.Load()

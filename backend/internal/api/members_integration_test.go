@@ -88,6 +88,8 @@ var roleCalls = map[string]struct {
 	"listOrganizations":  {authz.Viewer, http.MethodGet, "/api/v1/auth/organizations", ""},
 	"switchOrganization": {authz.Viewer, http.MethodPost, "/api/v1/auth/switch-organization", `{"organizationId":"0192b9c4-7c5e-7000-8000-0000000000ff"}`},
 	"changePassword":     {authz.Viewer, http.MethodPost, "/api/v1/auth/password", `{"currentPassword":"not the password","newPassword":"a role matrix passphrase"}`},
+	"getAccountDeletion": {authz.Viewer, http.MethodGet, "/api/v1/auth/account-deletion", ""},
+	"deleteAccount":      {authz.Viewer, http.MethodPost, "/api/v1/auth/account-deletion", `{"currentPassword":"not the password","organizationIds":[]}`},
 	"getMe":              {authz.Viewer, http.MethodGet, "/api/v1/auth/me", ""},
 	"listAPITokens":      {authz.Viewer, http.MethodGet, "/api/v1/auth/api-tokens", ""},
 	"createAPIToken":     {authz.Viewer, http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"role matrix","scope":"read","expiresInDays":1}`},
