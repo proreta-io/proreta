@@ -49,6 +49,8 @@ const (
 	problemNotHeartbeat            = "urn:proreta:problem:not-a-heartbeat"
 	problemEmailTaken              = "urn:proreta:problem:email-taken"
 	problemRegistrationOff         = "urn:proreta:problem:registration-disabled"
+	problemChallengeFailed         = "urn:proreta:problem:challenge-failed"
+	problemChallengeUnavailable    = "urn:proreta:problem:challenge-unavailable"
 	problemChannelFailed           = "urn:proreta:problem:channel-delivery-failed"
 	problemUnavailable             = "urn:proreta:problem:unavailable"
 	problemForbidden               = "urn:proreta:problem:forbidden"
@@ -285,6 +287,11 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status = problemUnavailable, "The sign-in provider is unavailable, try again later", http.StatusServiceUnavailable
 	case errors.Is(err, errRegistrationDisabled):
 		p.Type, p.Title, p.Status = problemRegistrationOff, "Registration is turned off", http.StatusForbidden
+	case errors.Is(err, auth.ErrChallengeFailed):
+		p.Type, p.Title, p.Status = problemChallengeFailed, "The human check failed", http.StatusForbidden
+		p.Detail = "Complete the check again, then send the registration with the new token."
+	case errors.Is(err, auth.ErrChallengeUnavailable):
+		p.Type, p.Title, p.Status = problemChallengeUnavailable, "The human check is unavailable, try again later", http.StatusServiceUnavailable
 	case errors.As(err, &rateErr):
 		secs := int(math.Ceil(rateErr.RetryAfter.Seconds()))
 		w.Header().Set("Retry-After", strconv.Itoa(max(secs, 1)))

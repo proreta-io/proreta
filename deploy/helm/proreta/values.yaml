@@ -41,6 +41,11 @@ config:
   # use until the platform admin chooses one under Admin, Registration; that choice is stored in the
   # database and wins, and "follow the installation's configuration" returns to this value.
   registrationEnabled: false
+  # PRORETA_TURNSTILE_SITE_KEY (api only): the site key of a Cloudflare Turnstile widget. Empty (the
+  # default): off. When it is set, a registration by password without an invitation needs a Turnstile
+  # token, the api calls challenges.cloudflare.com, and the secret key must be in secrets.turnstile.
+  # Your proxy must also change the Content-Security-Policy header: docs/runbooks/registration.md.
+  turnstileSiteKey: ""
   # PRORETA_PASSWORD_LOGIN_ENABLED (api only): false turns the password form off for everyone but the
   # platform admin (`/login?admin`), for an OAuth-only installation. Needs at least one provider in
   # `oauth` below.
@@ -171,6 +176,15 @@ secrets:
   oauth:
     existingSecret: ""
     remoteKey: proreta/oauth
+  # Secret key of the Turnstile widget, key `secret_key`, only read when config.turnstileSiteKey is
+  # set. Never put it in a values file. Either
+  #   existingSecret  the name of a Secret you create in the namespace, or
+  #   remoteKey       a JSON secret with property `secret_key` in your store, read through the
+  #                   ExternalSecret `<fullname>-turnstile` (needs externalSecrets.enabled; used when
+  #                   existingSecret is empty).
+  turnstile:
+    existingSecret: ""
+    remoteKey: proreta/turnstile
   # The hook Job (Helm pre-install/pre-upgrade or ArgoCD Sync, weight/wave -3) rendered when any
   # source is generate. It has no database credentials; its Role can only create Secrets and
   # read/update the Secrets above.

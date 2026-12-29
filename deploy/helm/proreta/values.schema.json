@@ -221,6 +221,12 @@
           "title": "self-service registration",
           "description": "PRORETA_REGISTRATION_ENABLED: anyone can create an organization; addresses are verified only when the platform admin turns on email verification under Admin, Email (needs a working SMTP test; off by default), and nothing requires it (chart default false)"
         },
+        "turnstileSiteKey": {
+          "type": "string",
+          "title": "Turnstile site key",
+          "description": "PRORETA_TURNSTILE_SITE_KEY: site key of a Cloudflare Turnstile widget; a registration by password without an invitation then needs a Turnstile token, and secrets.turnstile must hold the secret key; empty: off (default)",
+          "pattern": "^[A-Za-z0-9_-]{0,100}$"
+        },
         "passwordLoginEnabled": {
           "type": "boolean",
           "title": "password login",
@@ -712,6 +718,24 @@
               "type": "string",
               "title": "OAuth remote key",
               "description": "JSON secret in your store, used when existingSecret is empty"
+            }
+          }
+        },
+        "turnstile": {
+          "type": "object",
+          "title": "Turnstile secret key",
+          "description": "secret key of the Turnstile widget, key secret_key: a Secret you created (existingSecret) or, with externalSecrets.enabled, the ExternalSecret <fullname>-turnstile read from remoteKey (property secret_key); only read when config.turnstileSiteKey is set",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "title": "existing Turnstile Secret",
+              "description": "Secret in the release namespace with key secret_key; when set no ExternalSecret is rendered"
+            },
+            "remoteKey": {
+              "type": "string",
+              "title": "Turnstile remote key",
+              "description": "JSON secret in your store with property secret_key, used when existingSecret is empty"
             }
           }
         },

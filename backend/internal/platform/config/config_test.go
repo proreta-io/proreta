@@ -366,6 +366,27 @@ func TestRegistrationKillSwitch(t *testing.T) {
 	}
 }
 
+func TestTurnstileKeys(t *testing.T) {
+	e := apiEnv(t)
+	if cfg, err := LoadAPI(env(e)); err != nil || cfg.Turnstile != (Turnstile{}) {
+		t.Fatalf("default: %+v, %v", cfg.Turnstile, err)
+	}
+	e["PRORETA_TURNSTILE_SITE_KEY"], e["PRORETA_TURNSTILE_SECRET_KEY"] = "0x4AAsite", "0x4AAhidden"
+	cfg, err := LoadAPI(env(e))
+	if err != nil || cfg.Turnstile.SiteKey != "0x4AAsite" || cfg.Turnstile.SecretKey.Value() != "0x4AAhidden" {
+		t.Fatalf("both keys: %v", err)
+	}
+	if s := fmt.Sprintf("%+v %#v", cfg, cfg); strings.Contains(s, "hidden") {
+		t.Fatal("the secret key is printed")
+	}
+	for _, keys := range [][2]string{{"0x4AAsite", ""}, {"", "0x4AAhidden"}, {"0x4AA site", "0x4AAhidden"}, {"0x4AAsite", "0x4AA hidden"}} {
+		e["PRORETA_TURNSTILE_SITE_KEY"], e["PRORETA_TURNSTILE_SECRET_KEY"] = keys[0], keys[1]
+		if _, err := LoadAPI(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_TURNSTILE_") || strings.Contains(err.Error(), "hidden") {
+			t.Errorf("%q: %v", keys, err)
+		}
+	}
+}
+
 func TestStatusPageCustomDomainsSwitch(t *testing.T) {
 	cfg, err := LoadAPI(env(apiEnv(t)))
 	if err != nil || cfg.StatusPageCustomDomains {

@@ -54,6 +54,8 @@ const (
 	// request is rejected as rate limited instead of piling up goroutines and connections.
 	defaultHashQueueWait = 5 * time.Second
 	maxUserAgent         = 512
+	// registrationsPerHour limits registrations without an invitation per client IP.
+	registrationsPerHour = 5
 	// unattributedIPKey is the limiter key for requests without a usable client address (for
 	// example a missing X-Forwarded-For behind a trusted proxy). They share one bucket instead
 	// of the proxy's address or an "invalid IP" string.
@@ -61,6 +63,12 @@ const (
 	// bootstrapLockKey serialises BootstrapAdmin across replicas (transaction advisory lock).
 	bootstrapLockKey int64 = 0x7072_6f72_6574_6161 // "proretaa"
 )
+
+// ChallengeVerifier checks the token that a visitor's browser got from the registration challenge.
+// ok false means the token was refused, an error that it could not be checked.
+type ChallengeVerifier interface {
+	Verify(ctx context.Context, token string) (ok bool, err error)
+}
 
 // Options configure a Service.
 type Options struct {
@@ -71,6 +79,11 @@ type Options struct {
 	// IPLimiter and LoginLimiter default to 30 and 10 failures per 15 minutes.
 	IPLimiter    *Limiter
 	LoginLimiter *Limiter
+	// RegistrationLimiter limits registrations without an invitation per client IP; a success
+	// counts too. Defaults to 5 per hour.
+	RegistrationLimiter *Limiter
+	// Challenge, when set, must accept the token of every registration without an invitation.
+	Challenge ChallengeVerifier
 	// InviteLimiter limits invitation token attempts per client IP (lookup, accept, registration
 	// with a token); every attempt that does not end in success counts. Defaults to 20 per 15
 	// minutes.
@@ -112,6 +125,10 @@ type Service struct {
 	ipLimit     *Limiter
 	loginLimit  *Limiter
 	inviteLimit *Limiter
+	// registerLimit limits registrations without an invitation (see RegistrationLimiter).
+	registerLimit *Limiter
+	// challenge is nil when no registration challenge is configured.
+	challenge   ChallengeVerifier
 	verifyLimit *Limiter
 	// resetLimit and resetAddrLimit limit the password reset flow (see ResetLimiter).
 	resetLimit     *Limiter
@@ -164,6 +181,9 @@ func NewService(pool *db.Pool, opts Options) (*Service, error) {
 	if opts.LoginLimiter == nil {
 		opts.LoginLimiter = NewLimiter(10, 15*time.Minute, 100_000, opts.Clock)
 	}
+	if opts.RegistrationLimiter == nil {
+		opts.RegistrationLimiter = NewLimiter(registrationsPerHour, time.Hour, 100_000, opts.Clock)
+	}
 	if opts.InviteLimiter == nil {
 		opts.InviteLimiter = NewLimiter(20, 15*time.Minute, 100_000, opts.Clock)
 	}
@@ -196,6 +216,8 @@ func NewService(pool *db.Pool, opts Options) (*Service, error) {
 		ipLimit:         opts.IPLimiter,
 		loginLimit:      opts.LoginLimiter,
 		inviteLimit:     opts.InviteLimiter,
+		registerLimit:   opts.RegistrationLimiter,
+		challenge:       opts.Challenge,
 		verifyLimit:     opts.VerifyLimiter,
 		resetLimit:      opts.ResetLimiter,
 		resetAddrLimit:  opts.ResetAddressLimiter,
@@ -216,7 +238,7 @@ func NewService(pool *db.Pool, opts Options) (*Service, error) {
 		}, []string{"result"}),
 		registrations: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "proreta_auth_registrations_total",
-			Help: "Registration attempts by result (succeeded, invalid, invalid_invitation, invalid_credentials, email_taken, rate_limited).",
+			Help: "Registration attempts by result (succeeded, invalid, invalid_invitation, invalid_credentials, email_taken, rate_limited, challenge_failed, challenge_unavailable).",
 		}, []string{"result"}),
 		oauthLogins: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "proreta_auth_oauth_logins_total",

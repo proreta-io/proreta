@@ -20,6 +20,7 @@ export interface AuthValue {
     password: string,
     inviteToken?: string,
     displayName?: string,
+    turnstileToken?: string,
   ) => Promise<void>;
   logout: () => Promise<void>;
   /** Changes the password; the other devices are signed out and this session is replaced. */
@@ -125,8 +126,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         queryClient.setQueryData(queryKeys.me, session);
         announce();
       },
-      register: async (email, password, inviteToken, displayName) => {
-        const session = await api.register(email, password, inviteToken, displayName);
+      register: async (email, password, inviteToken, displayName, turnstileToken) => {
+        const session = await api.register(
+          email,
+          password,
+          inviteToken,
+          displayName,
+          turnstileToken,
+        );
         queryClient.setQueryData(queryKeys.me, session);
         announce();
       },

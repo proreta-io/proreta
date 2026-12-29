@@ -2,12 +2,15 @@ import { useId, useState, type SubmitEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
 import {
   ApiError,
+  CHALLENGE_FAILED_PROBLEM_TYPE,
+  CHALLENGE_UNAVAILABLE_PROBLEM_TYPE,
   EMAIL_TAKEN_PROBLEM_TYPE,
   errorMessage,
   REGISTRATION_DISABLED_PROBLEM_TYPE,
 } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import AuthScreen, { AuthHeading, authLink, ShowPassword } from "../components/AuthScreen";
+import Turnstile from "../components/Turnstile";
 import {
   Alert,
   Button,
@@ -20,7 +23,7 @@ import {
   TriangleShape,
 } from "../components/ui";
 import { formatDuration } from "../lib/format";
-import { useRegistrationEnabled } from "../lib/publicConfig";
+import { useRegistrationEnabled, useTurnstileSiteKey } from "../lib/publicConfig";
 import {
   codePoints,
   DISPLAY_NAME_MAX,
@@ -42,6 +45,16 @@ export function registerErrors(err: unknown): { fields: RegisterFormErrors; gene
   if (err instanceof ApiError) {
     if (err.type === EMAIL_TAKEN_PROBLEM_TYPE) {
       return { fields: { email: "This email is already registered. Sign in instead." } };
+    }
+    if (err.type === CHALLENGE_FAILED_PROBLEM_TYPE) {
+      return {
+        fields: {},
+        general:
+          "The human check failed. Complete it again. If you do not see it, reload the page.",
+      };
+    }
+    if (err.type === CHALLENGE_UNAVAILABLE_PROBLEM_TYPE) {
+      return { fields: {}, general: "The human check is unavailable now. Try again later." };
     }
     if (err.status === 429) {
       return {
@@ -66,6 +79,7 @@ export function registerErrors(err: unknown): { fields: RegisterFormErrors; gene
 export default function Register() {
   const auth = useAuth();
   const registrationEnabled = useRegistrationEnabled();
+  const siteKey = useTurnstileSiteKey();
   const [values, setValues] = useState<RegisterFormValues>({
     displayName: "",
     email: "",
@@ -77,6 +91,9 @@ export default function Register() {
   const [refused, setRefused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [shown, setShown] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>();
+  // A token works once: every refused attempt gets a new widget.
+  const [attempt, setAttempt] = useState(0);
   const disabled = refused || registrationEnabled === false;
 
   // After registration the session is set: land on the monitors page (empty state).
@@ -98,6 +115,10 @@ export default function Register() {
       form.querySelector<HTMLInputElement>(`input[name=${first}]`)?.focus();
       return;
     }
+    if (siteKey && !turnstileToken) {
+      setGeneral("Complete the human check first, then create the account.");
+      return;
+    }
     setSubmitting(true);
     try {
       await auth.register(
@@ -105,6 +126,7 @@ export default function Register() {
         values.password,
         undefined,
         values.displayName,
+        turnstileToken,
       );
     } catch (err) {
       if (err instanceof ApiError && err.type === REGISTRATION_DISABLED_PROBLEM_TYPE) {
@@ -114,6 +136,7 @@ export default function Register() {
         setErrors(mapped.fields);
         setGeneral(mapped.general);
       }
+      setAttempt((n) => n + 1);
       setSubmitting(false);
     }
   }
@@ -203,6 +226,7 @@ export default function Register() {
             />
           )}
         </Field>
+        {siteKey && <Turnstile key={attempt} siteKey={siteKey} onToken={setTurnstileToken} />}
         <Button type="submit" busy={submitting} className="mt-1.5">
           {submitting ? "Creating account…" : "Create account"}
         </Button>

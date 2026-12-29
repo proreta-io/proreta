@@ -23,6 +23,7 @@ Operator and contributor documentation for Proreta.
 | [Platform admin panel](runbooks/admin-panel.md) | Plans, suspension, deletion, users, members, projects, registration switch, password resets, audit |
 | [Members, roles and invitations](runbooks/invitations.md) | Roles, invitation links, organization switcher, recovery |
 | [Sign-in with Google and GitHub](runbooks/oauth.md) | OAuth clients, redirect URIs, Workspace domains, OAuth-only mode |
+| [Open registration](runbooks/registration.md) | The registration limit per client address, Cloudflare Turnstile: keys, Content-Security-Policy, what is sent, troubleshooting |
 | [Outgoing email](runbooks/email.md) | Optional SMTP, set up in Admin → Email: settings, what is sent, delivery and troubleshooting |
 | [Telegram alert channels](runbooks/alerts-telegram.md) | Creating the bot, finding the chat ID, what is sent, retries, troubleshooting |
 | [Webhook alert channels](runbooks/alerts-webhook.md) | What a webhook channel sends, message templates and placeholders, JSON escaping, SSRF limits, retries |

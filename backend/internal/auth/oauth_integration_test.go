@@ -42,6 +42,10 @@ func newOAuthEnv(t *testing.T, name string, opts auth.Options) *oauthEnv {
 func (e *oauthEnv) service(opts auth.Options) *auth.Service {
 	e.t.Helper()
 	opts.SessionTTL = time.Hour
+	if opts.RegistrationLimiter == nil {
+		// Tests register many accounts from one address.
+		opts.RegistrationLimiter = auth.NewLimiter(1000, time.Hour, 100, clock.System{})
+	}
 	svc, err := auth.NewService(e.pool, opts)
 	if err != nil {
 		e.t.Fatal(err)

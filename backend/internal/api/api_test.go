@@ -186,6 +186,8 @@ func TestWriteErrorMapping(t *testing.T) {
 		{admin.ErrTenantDeleted, 409, problemOrgDeleted},
 		{fmt.Errorf("auth: register: %w", auth.ErrEmailTaken), 409, problemEmailTaken},
 		{errRegistrationDisabled, 403, problemRegistrationOff},
+		{auth.ErrChallengeFailed, 403, problemChallengeFailed},
+		{auth.ErrChallengeUnavailable, 503, problemChallengeUnavailable},
 		{fmt.Errorf("wrapped: %w", auth.ErrUnauthenticated), 401, problemUnauthenticated},
 		{auth.ErrCSRF, 403, problemCSRF},
 		{&auth.RateLimitedError{RetryAfter: 1500 * time.Millisecond}, 429, problemRateLimited},
@@ -273,6 +275,17 @@ func TestPublicConfigReflectsKillSwitch(t *testing.T) {
 		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != fmt.Sprintf(`{"registrationEnabled":%v}`, enabled) {
 			t.Fatalf("enabled=%v: %d %s", enabled, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestPublicConfigTurnstileSiteKey(t *testing.T) {
+	h, err := NewHandler(Config{TurnstileSiteKey: "0xSite"}, Deps{Logger: discard()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := do(t, h, http.MethodGet, "/api/v1/public/config", "", nil)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"registrationEnabled":false,"turnstileSiteKey":"0xSite"}` {
+		t.Fatal(got)
 	}
 }
 

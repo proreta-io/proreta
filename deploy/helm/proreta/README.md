@@ -65,6 +65,7 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `config.sessionTTL`, `config.cookieSecure` | `24h`, `true` | Session lifetime; `Secure` cookies (keep `true`; `false` only with an `http://localhost` `config.publicUrl`, the api and statuspage refuse to start otherwise). |
 | `config.trustedProxyHops` | `1` | Trusted proxies in front of the api: `1` for the Gateway of `httpRoute`, `0` only when nothing is in front. |
 | `config.registrationEnabled` | `false` | Self-service creation of organizations (addresses are verified by email only when the platform admin turns that on in Admin, Email, and nothing requires it). The platform admin can override it under Admin, Registration without a redeploy; this is then only the initial value and the fallback. |
+| `config.turnstileSiteKey` | `""` | Site key of a Cloudflare Turnstile widget. Set: a registration by password without an invitation needs a Turnstile token. Needs `secrets.turnstile` and a changed Content-Security-Policy in your proxy: [docs/runbooks/registration.md](../../../docs/runbooks/registration.md). |
 | `config.passwordLoginEnabled` | `true` | `false`: password form for the platform admin only; needs an OAuth provider. |
 | `config.mcpEnabled` | `false` | `true`: serves the MCP endpoint `/mcp` (agents use an API token) and adds an `Exact /mcp` rule to the HTTPRoute. API tokens work with it off. |
 | `config.blockedCIDRs` | `[]` | Extra ranges the SSRF guard refuses (cluster and VPC CIDRs). |
@@ -84,6 +85,7 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `secrets.request.source`, `.keyId`, `.remoteKey` | `generate`, `r1`, `proreta/request` | Request key Secret `<fullname>-request`: seals the header values and bodies of monitor requests. |
 | `secrets.statuspage.source`, `.remoteKey` | `generate`, `proreta/statuspage` | Status page cookie key Secret `<fullname>-statuspage`. |
 | `secrets.oauth.existingSecret`, `.remoteKey` | `""`, `proreta/oauth` | OAuth client credentials. |
+| `secrets.turnstile.existingSecret`, `.remoteKey` | `""`, `proreta/turnstile` | Secret key of the Turnstile widget, key `secret_key`. Your own Secret, or with `externalSecrets.enabled` the ExternalSecret `<fullname>-turnstile`. |
 | `secrets.bootstrap.backoffLimit`, `.activeDeadlineSeconds`, `.ttlSecondsAfterFinished`, `.resources` | `2`, `300`, `600`, 50m/96Mi | Secrets bootstrap Job settings. |
 | `oauth.google.enabled`, `oauth.github.enabled` | `false` | Sign-in providers. |
 | `oauth.allowedDomains` | `[]` | Google Workspace domains organizations may claim. |
@@ -177,6 +179,7 @@ Source of truth: `backend/internal/platform/config/config.go`. Secret names belo
 | `PRORETA_ADMIN_LOGIN`, `PRORETA_ADMIN_PASSWORD_HASH` (`proreta-admin`) | x | **never** | **never** | | |
 | `PRORETA_HTTP_ADDR`, `PRORETA_SESSION_TTL`, `PRORETA_COOKIE_SECURE`, `PRORETA_TRUSTED_PROXY_HOPS` (`config.trustedProxyHops`: number of trusted proxies in front of the api, default `1` for the gateway; `0` only with nothing in front) | x | | | | |
 | `PRORETA_REGISTRATION_ENABLED` (`config.registrationEnabled`, default `false` in the chart and in the binary; self-service creation of new organizations) | x | | | | |
+| `PRORETA_TURNSTILE_SITE_KEY` (`config.turnstileSiteKey`), `PRORETA_TURNSTILE_SECRET_KEY` (`secrets.turnstile.existingSecret` or `proreta-turnstile`), only with a site key | x | **never** | **never** | | |
 | `PRORETA_PASSWORD_LOGIN_ENABLED` (`config.passwordLoginEnabled`, default `true`, `false` keeps the password form for the platform admin only and needs an OAuth provider) | x | | | | |
 | `PRORETA_MCP_ENABLED` (`config.mcpEnabled`, default `false`; serves `/mcp`) | x | | | | |
 | `PRORETA_OAUTH_ALLOWED_DOMAINS` (`oauth.allowedDomains`, only rendered when non-empty; the Workspace domains organizations may claim) | x | | | | |
@@ -270,6 +273,7 @@ Rendering fails when neither is configured. See [docs/runbooks/oauth.md](../../.
 | `secrets.request.remoteKey` (`proreta/request`) | `keys` (JSON string), `active_key_id` | `<fullname>-request` |
 | `secrets.statuspage.remoteKey` (`proreta/statuspage`) | `cookie_key` | `<fullname>-statuspage` |
 | `secrets.oauth.remoteKey` (`proreta/oauth`, when `secrets.oauth.existingSecret` is empty) | `google_client_id`, `google_client_secret`, `github_client_id`, `github_client_secret` (only those of enabled providers) | `<fullname>-oauth` |
+| `secrets.turnstile.remoteKey` (`proreta/turnstile`, when `config.turnstileSiteKey` is set and `secrets.turnstile.existingSecret` is empty) | `secret_key` | `<fullname>-turnstile` |
 | `database.bootstrap.adminSecret.remoteKey` (`proreta/db-admin`, when `database.bootstrap.adminSecret.existingSecret` is empty) | `usernameKey`, `passwordKey` (default `username`, `password`) | `<database Secret>-admin` (hook, deleted after success) |
 
 The secrets Job (`<fullname>-secrets-bootstrap`, rendered when any source is `generate`) has its own ServiceAccount

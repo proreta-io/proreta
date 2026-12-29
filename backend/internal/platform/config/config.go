@@ -129,6 +129,15 @@ type API struct {
 	// claim: the host of PRORETA_PUBLIC_URL and PRORETA_STATUSPAGE_INSTALLATION_HOSTS.
 	StatusPageInstallationHosts []string
 	OAuth                       OAuth
+	Turnstile                   Turnstile
+}
+
+// Turnstile holds the keys of the Cloudflare Turnstile widget that protects open registration
+// (PRORETA_TURNSTILE_SITE_KEY, PRORETA_TURNSTILE_SECRET_KEY). Both are empty when it is off.
+type Turnstile struct {
+	// SiteKey is public: the web app gets it.
+	SiteKey   string
+	SecretKey Secret
 }
 
 // OAuth holds the OAuth client credentials. A provider without both values is off.
@@ -314,6 +323,7 @@ func LoadAPI(lookup LookupFunc) (API, error) {
 		MCPEnabled:              l.boolean("PRORETA_MCP_ENABLED", false),
 		StatusPageCustomDomains: l.boolean("PRORETA_STATUS_PAGE_CUSTOM_DOMAINS", false),
 		OAuth:                   l.oauth(),
+		Turnstile:               l.turnstile(),
 	}
 	if cfg.HTTPAddr != "" && cfg.HTTPAddr == cfg.AdminAddr {
 		l.fail("PRORETA_HTTP_ADDR", "must differ from PRORETA_ADMIN_ADDR")
@@ -373,6 +383,26 @@ func (l *loader) oauth() OAuth {
 	o.AllowedDomains = l.domains("PRORETA_OAUTH_ALLOWED_DOMAINS")
 	return o
 }
+
+// turnstile reads the widget's keys: both or neither.
+func (l *loader) turnstile() Turnstile {
+	const siteName, secretName = "PRORETA_TURNSTILE_SITE_KEY", "PRORETA_TURNSTILE_SECRET_KEY" //nolint:gosec // G101: variable names
+	site, secret := l.optional(siteName), l.optional(secretName)
+	if (site == "") != (secret == "") {
+		l.fail(siteName, "and "+secretName+" must be set together")
+		return Turnstile{}
+	}
+	if !turnstileKey.MatchString(site) {
+		l.fail(siteName, "must be the site key from the Turnstile widget (letters, digits, _ and -)")
+	}
+	if !turnstileKey.MatchString(secret) {
+		// The value is never echoed.
+		l.fail(secretName, "must be the secret key from the Turnstile widget (letters, digits, _ and -)")
+	}
+	return Turnstile{SiteKey: site, SecretKey: Secret(secret)}
+}
+
+var turnstileKey = regexp.MustCompile(`^[A-Za-z0-9_-]{0,100}$`)
 
 // domainName is the org_auth_domains.domain check: lowercase labels, at least one dot.
 var domainName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)

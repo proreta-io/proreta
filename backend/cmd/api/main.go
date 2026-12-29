@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -32,6 +33,7 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/specula"
 	"github.com/proreta-io/proreta/backend/internal/statuspages"
 	"github.com/proreta-io/proreta/backend/internal/statuspages/domains"
+	"github.com/proreta-io/proreta/backend/internal/turnstile"
 	"github.com/proreta-io/proreta/backend/migrations"
 )
 
@@ -81,6 +83,14 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 	// flow behaves as it did before email existed. The api never reads the SMTP password.
 	mailSettings := mail.NewSettings(pool, keys, log)
 	mailQueue := mail.NewQueue(keys, mailSettings, reg)
+	var challenge auth.ChallengeVerifier
+	if cfg.Turnstile.SiteKey != "" {
+		public, err := url.Parse(cfg.PublicURL)
+		if err != nil {
+			return err
+		}
+		challenge = turnstile.New(cfg.Turnstile.SecretKey.Value(), public.Hostname(), cfg.BlockedCIDRs, log)
+	}
 	authSvc, err := auth.NewService(pool, auth.Options{
 		SessionTTL: cfg.SessionTTL,
 		Clock:      clock.System{},
@@ -91,6 +101,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		// Only operator-approved Workspace domains can be claimed and joined by.
 		AllowedDomains: cfg.OAuth.AllowedDomains,
 		Mail:           mailQueue,
+		Challenge:      challenge,
 	})
 	if err != nil {
 		return err
@@ -154,6 +165,7 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		PasswordLoginEnabled:    cfg.PasswordLoginEnabled,
 		MCPEnabled:              cfg.MCPEnabled,
 		StatusPageCustomDomains: cfg.StatusPageCustomDomains,
+		TurnstileSiteKey:        cfg.Turnstile.SiteKey,
 	}, api.Deps{
 		Auth:      authSvc,
 		Monitors:  monitorSvc,

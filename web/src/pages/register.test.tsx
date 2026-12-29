@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getCsrfToken } from "../api/client";
 import { json, mockApi, problem, renderApp } from "../test/utils";
@@ -258,5 +258,132 @@ describe("register page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Too many attempts. Try again in 1 min.",
     );
+  });
+});
+
+describe("human check", () => {
+  const protectedConfig = {
+    "GET /api/v1/public/config": () =>
+      json({ registrationEnabled: true, turnstileSiteKey: "0xSite" }),
+  };
+  type Options = {
+    sitekey: string;
+    callback: (token: string) => void;
+    "expired-callback": () => void;
+    "error-callback": () => boolean;
+  };
+  const script = () =>
+    document.querySelector<HTMLScriptElement>('script[src^="https://challenges.cloudflare.com/"]');
+
+  /** Installs a fake `window.turnstile`; `widgets` are the options of every rendered widget. */
+  function fakeTurnstile() {
+    const widgets: Options[] = [];
+    const api = {
+      render: vi.fn((_: HTMLElement, options: Options) => `w${widgets.push(options)}`),
+      remove: vi.fn(),
+    };
+    vi.stubGlobal("turnstile", api);
+    return { ...api, widgets };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("loads nothing without a site key or with an invitation", async () => {
+    const turnstile = fakeTurnstile();
+    mockApi({ ...noSession, ...config(true) });
+    const { unmount } = renderApp("/register");
+    await screen.findByRole("link", { name: "Sign in" });
+    unmount();
+
+    mockApi({ ...noSession, ...protectedConfig });
+    renderApp("/invite#token=abc");
+    await screen.findByRole("heading");
+    expect(turnstile.render).not.toHaveBeenCalled();
+    expect(script()).toBeNull();
+  });
+
+  it("needs a token, sends it once and asks for a new one after a refusal", async () => {
+    const turnstile = fakeTurnstile();
+    const fetchMock = mockApi({
+      ...noSession,
+      ...protectedConfig,
+      "POST /api/v1/auth/register": () =>
+        problem(403, "The human check failed", { type: "urn:proreta:problem:challenge-failed" }),
+    });
+    const { unmount } = renderApp("/register");
+    await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+    expect(turnstile.widgets[0]?.sitekey).toBe("0xSite");
+
+    await fill("owner@example.com", PASSWORD);
+    expect(screen.getByRole("alert")).toHaveTextContent("Complete the human check first");
+    act(() => turnstile.widgets[0]?.callback("old"));
+    act(() => turnstile.widgets[0]?.["expired-callback"]());
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(registerCalls(fetchMock)).toHaveLength(0);
+
+    act(() => turnstile.widgets[0]?.callback("tok-1"));
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText(/The human check failed/)).toBeInTheDocument();
+    expect(await registerCalls(fetchMock)[0]?.json()).toEqual({
+      email: "owner@example.com",
+      password: PASSWORD,
+      turnstileToken: "tok-1",
+    });
+
+    // The used token is gone with its widget.
+    await waitFor(() => expect(turnstile.widgets).toHaveLength(2));
+    expect(turnstile.remove).toHaveBeenCalledWith("w1");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(registerCalls(fetchMock)).toHaveLength(1);
+
+    unmount();
+    expect(turnstile.remove).toHaveBeenCalledWith("w2");
+  });
+
+  it("explains a check that cannot be verified now", async () => {
+    const turnstile = fakeTurnstile();
+    mockApi({
+      ...noSession,
+      ...protectedConfig,
+      "POST /api/v1/auth/register": () =>
+        problem(503, "Unavailable", { type: "urn:proreta:problem:challenge-unavailable" }),
+    });
+    renderApp("/register");
+    await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+    act(() => turnstile.widgets[0]?.callback("tok"));
+    await fill("owner@example.com", PASSWORD);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The human check is unavailable now. Try again later.",
+    );
+  });
+
+  it("says when the script or the widget is blocked, and recovers", async () => {
+    mockApi({ ...noSession, ...protectedConfig });
+    const { unmount } = renderApp("/register");
+    await waitFor(() => expect(script()).not.toBeNull());
+    act(() => {
+      script()?.dispatchEvent(new Event("error"));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The human check did not load. Allow challenges.cloudflare.com",
+    );
+    expect(script()).toBeNull();
+    unmount();
+
+    // The next visit loads the script again.
+    renderApp("/register");
+    await waitFor(() => expect(script()).not.toBeNull());
+    const turnstile = fakeTurnstile();
+    act(() => {
+      script()?.dispatchEvent(new Event("load"));
+    });
+    await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+    act(() => {
+      turnstile.widgets[0]?.["error-callback"]();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("The human check did not load.");
+    act(() => turnstile.widgets[0]?.callback("tok"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    script()?.remove();
   });
 });

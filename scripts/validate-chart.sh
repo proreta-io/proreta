@@ -53,6 +53,8 @@ combos=(
   "example-no-web|-f $example $tag --set web.enabled=false"
   "example-login-set|-f $example $tag --set secrets.admin.login=owner+ops@example.com"
   "example-registration-on|-f $example $tag --set config.registrationEnabled=true"
+  "example-turnstile|-f $example $tag --set config.turnstileSiteKey=0x4AAAsite --set secrets.turnstile.existingSecret=my-turnstile"
+  "example-turnstile-eso|-f $example $tag $eso --set config.turnstileSiteKey=0x4AAAsite"
   "example-external-secrets|-f $example $tag $eso --set secrets.admin.source=externalSecret --set secrets.crypto.source=externalSecret"
   "example-admin-external|-f $example $tag $eso --set secrets.admin.source=externalSecret"
   "example-crypto-external|-f $example $tag $eso --set secrets.crypto.source=externalSecret"
@@ -223,6 +225,8 @@ expect_fail "db bootstrap without External Secrets and without existingSecret" -
 expect_fail "bootstrap without host" --msg "database.host is required" --set database.bootstrap.enabled=true --set database.bootstrap.adminSecret.existingSecret=db-admin
 expect_fail "non-boolean bootstrap force" --set database.bootstrap.force=sometimes -f "$example"
 expect_fail "invalid database Secret name" --set database.secretName=Proreta_DB
+expect_fail "Turnstile without a secret key" --msg "secrets.turnstile" --set config.turnstileSiteKey=0x4AAAsite
+expect_fail "Turnstile secret key is not a value" --msg "additional properties 'secretKey' not allowed" --set secrets.turnstile.secretKey=literal
 expect_fail "OAuth without existingSecret and without External Secrets" -f "$example" --set oauth.github.enabled=true
 expect_fail "admin source externalSecret without External Secrets" -f "$example" --set secrets.admin.source=externalSecret
 expect_fail "request source externalSecret without External Secrets" -f "$example" --set secrets.request.source=externalSecret
@@ -381,6 +385,9 @@ for r in defaults example example-oauth example-oauth-only example-all-optional;
 done
 grep -q 'name: proreta-db-admin-login' "$out/example.yaml" || { echo "FAIL: existingSecret not used by the db bootstrap Job" >&2; exit 1; }
 grep -q 'name: proreta-oauth-clients' "$out/example-oauth.yaml" || { echo "FAIL: secrets.oauth.existingSecret not used by the api" >&2; exit 1; }
+grep -q 'name: my-turnstile$' "$out/example-turnstile.yaml" || { echo "FAIL: secrets.turnstile.existingSecret not used by the api" >&2; exit 1; }
+[ "$(grep -c 'name: proreta-turnstile$' "$out/example-turnstile-eso.yaml")" = 3 ] || { echo "FAIL: the Turnstile ExternalSecret is not the Secret the api reads" >&2; exit 1; }
+if grep -q 'TURNSTILE' "$out/example.yaml"; then echo "FAIL: Turnstile settings rendered while it is off" >&2; exit 1; fi
 grep -q '^kind: ExternalSecret' "$out/example-eso-db-admin.yaml" || { echo "FAIL: no db admin ExternalSecret with externalSecrets.enabled" >&2; exit 1; }
 grep -q 'name: proreta-oauth$' "$out/example-oauth-eso.yaml" || { echo "FAIL: no OAuth ExternalSecret with externalSecrets.enabled" >&2; exit 1; }
 echo "ok"

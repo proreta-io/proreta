@@ -45,7 +45,7 @@ func newVerifyEnv(t *testing.T, name string, withMail bool) *verifyEnv {
 		t.Fatal(err)
 	}
 	clk := &fakeClock{now: time.Now().UTC().Truncate(time.Second)}
-	opts := auth.Options{SessionTTL: time.Hour, Clock: clk}
+	opts := auth.Options{SessionTTL: time.Hour, Clock: clk, RegistrationLimiter: auth.NewLimiter(1000, time.Hour, 100, clk)}
 	if withMail {
 		opts.Mail = mail.NewQueue(keys, mail.AllFeatures, nil)
 	}
