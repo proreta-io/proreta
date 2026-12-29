@@ -22,6 +22,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/platform/crypto"
 	"github.com/proreta-io/proreta/backend/internal/platform/logging"
+	"github.com/proreta-io/proreta/backend/internal/safehttp"
 )
 
 // LookupFunc reads an environment variable; os.LookupEnv in production.
@@ -176,6 +177,9 @@ type Worker struct {
 	// Location is the probe_locations code whose checks this worker runs
 	// (PRORETA_WORKER_LOCATION, default "default").
 	Location string
+	// CanaryURLs are the https URLs the worker asks after a network failure, to find out whether its
+	// own network works (PRORETA_WORKER_CANARY_URLS, comma separated, at least 2 hosts; empty: off).
+	CanaryURLs []string
 }
 
 // SpeculaGateway is the configuration of cmd/speculagw, the endpoint of the executors that run in
@@ -438,8 +442,33 @@ func LoadWorker(lookup LookupFunc) (Worker, error) {
 		TenantConcurrency: l.integer("PRORETA_WORKER_TENANT_CONCURRENCY", 5, 1, 1000),
 		HostConcurrency:   l.integer("PRORETA_WORKER_HOST_CONCURRENCY", 2, 1, 1000),
 		Location:          l.dnsLabel("PRORETA_WORKER_LOCATION", "default"),
+		CanaryURLs:        l.canaryURLs("PRORETA_WORKER_CANARY_URLS"),
 	}
 	return cfg, l.err()
+}
+
+// canaryURLs needs two hosts, so that an outage of one canary is not taken for our own.
+func (l *loader) canaryURLs(name string) []string {
+	raw := l.optional(name)
+	if raw == "" {
+		return nil
+	}
+	var out, hosts []string
+	for _, part := range strings.Split(raw, ",") {
+		v, msg := safehttp.ValidatePublicHTTPSURL(part)
+		if msg != "" {
+			l.fail(name, fmt.Sprintf("%q %s", strings.TrimSpace(part), msg))
+			return nil
+		}
+		out = append(out, v)
+		if u, err := url.Parse(v); err == nil && !slices.Contains(hosts, u.Hostname()) {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	if len(hosts) < 2 {
+		l.fail(name, "needs URLs of at least 2 different hosts")
+	}
+	return out
 }
 
 // LoadSpeculaGateway loads the Specula gateway configuration.

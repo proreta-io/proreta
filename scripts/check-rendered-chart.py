@@ -202,6 +202,9 @@ def check(path):
     for n in ("PRORETA_WORKER_CLAIM_BATCH", "PRORETA_WORKER_CONCURRENCY", "PRORETA_WORKER_TENANT_CONCURRENCY", "PRORETA_WORKER_HOST_CONCURRENCY", "PRORETA_WORKER_LOCATION"):
         if n not in worker:
             fail(f"worker lacks {n}")
+    for comp in deployments:
+        if comp != "worker" and "PRORETA_WORKER_CANARY_URLS" in env_of(comp):
+            fail(f"{comp} has PRORETA_WORKER_CANARY_URLS (worker only)")
     api, jobs = env_of("api"), env_of("jobs")
     for n in ("PRORETA_ADMIN_LOGIN", "PRORETA_ADMIN_PASSWORD_HASH", "PRORETA_SESSION_TTL", "PRORETA_COOKIE_SECURE", "PRORETA_TRUSTED_PROXY_HOPS", "PRORETA_PUBLIC_URL", "PRORETA_HTTP_ADDR", "PRORETA_REGISTRATION_ENABLED"):
         if n not in api:

@@ -103,6 +103,7 @@ not contain `proreta` (`fullnameOverride` replaces it).
 | `worker.replicas`, `.resources`, `.env`, `.terminationGracePeriodSeconds` | `2`, 50m/96Mi, `[]`, `45` | Worker Deployment. |
 | `worker.claimBatch`, `.concurrency`, `.tenantConcurrency`, `.hostConcurrency` | `100`, `50`, `5`, `2` | Check scheduling limits. |
 | `worker.location` | `default` | Probe location whose checks the worker runs (the database is seeded with `default`). |
+| `worker.canaryUrls` | `[]` | https URLs of at least 2 different hosts. The worker drops network failures of checks while none of them answers: [docs/runbooks/self-monitoring.md](../../../docs/runbooks/self-monitoring.md#5-optional-canaries-for-the-network-of-the-worker). |
 | `jobs.replicas`, `.resources`, `.env`, `.terminationGracePeriodSeconds` | `1` (0 or 1), 25m/64Mi, `[]`, `45` | Alert and email delivery and housekeeping. |
 | `statuspage.enabled`, `.replicas`, `.httpPort`, `.resources`, `.env`, `.service.port` | `true`, `1`, `8080`, 10m/48Mi, `[]`, `8080` | Public status page renderer at `/status`. |
 | `statuspage.customDomains.enabled` | `false` | Status pages on a customer's own domain. Off: nothing below is rendered and the chart is unchanged. Needs `statuspage.enabled` and `cnameTarget`. |
@@ -188,6 +189,7 @@ Source of truth: `backend/internal/platform/config/config.go`. Secret names belo
 | `PRORETA_BLOCKED_CIDRS` (`config.blockedCIDRs`, only rendered when non-empty) | x | x | x | | |
 | `PRORETA_WORKER_CLAIM_BATCH`, `_CONCURRENCY`, `_TENANT_CONCURRENCY`, `_HOST_CONCURRENCY` | | x | | | |
 | `PRORETA_WORKER_LOCATION` (`worker.location`, default `default`) | | x | | | |
+| `PRORETA_WORKER_CANARY_URLS` (`worker.canaryUrls`, only rendered when non-empty) | | x | | | |
 | `PRORETA_MIGRATE_DATABASE_URL` (`owner_url`) | | | | x | |
 | `PRORETA_BOOTSTRAP_*` (`database.*` and the admin login) | | | | | x |
 

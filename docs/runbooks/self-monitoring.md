@@ -48,3 +48,32 @@ If Proreta, the ruler and Alertmanager can fail together (one cluster or one net
 ```
 
 routed by Alertmanager (a `matchers: [alertname = "ExternalWatchdog"]` route with a short `repeat_interval`) to the receiver of any external dead man's switch you choose, which alerts you when the pings stop. Keep its URL secret as the heartbeat recipe describes. This is one optional safeguard, not part of the shipped rules, and a Proreta instance does not need to watch another one.
+
+## 5. Optional: canaries for the network of the worker
+When the network of the worker fails, every check fails, and Proreta opens an incident for every monitor. Canaries prevent this. They are a few hosts that are always up and that are not yours. Off by default.
+
+```yaml
+worker:
+  canaryUrls:
+    - https://one.example.com/
+    - https://two.example.org/
+```
+
+Without the chart, set `PRORETA_WORKER_CANARY_URLS` with the URLs separated by commas. The worker does not start with a URL that is not https on port 443, or with fewer than 2 different hosts.
+
+**What the worker does.** A check that fails with `dns`, `connect`, `tls` or `timeout` and without an HTTP status waits until the worker has asked the canaries.
+- One canary that gives any HTTP answer, also 404 or 503, is enough: the network works, and the worker records the failure as usual. This can take up to 6 seconds longer.
+- When no canary answers in 3 seconds, the worker drops the failure and gives the check back. The check runs again after about 10 seconds.
+- All waiting checks share one request to each canary. The worker sends no request to the canaries while no check fails on the network.
+
+**What you see during an outage of the worker.** Monitors keep their last status, their history has a gap, and no incident opens. The worker logs one warning when the outage starts and one line when the network is back, and `proreta_worker_offline_discarded_total` increases. `ProretaChecksStalled` fires when the outage is longer than its limit, because the worker does not count dropped checks.
+
+**Choose the canaries with care.** When the canaries never answer (a wrong host, or a firewall that blocks them), the worker drops **every** network failure, and a target that is down opens no incident.
+- Use hosts of different providers, and not hosts that you monitor. Ask only hosts whose operator accepts such requests.
+- Test every URL from the network of the worker, for example with `curl -sI` in a pod of the same namespace.
+- Alert on the metric: rule `WorkerOffline` in [Observability](observability.md#suggested-alert-rules).
+
+**What canaries do not cover.**
+- Heartbeats. A missed ping still opens an incident when the network or the ingress of Proreta is down.
+- Specula executors. They run in another network and do not ask the canaries.
+- An outage on the way to some targets only. The canaries answer, so the worker records the failures.

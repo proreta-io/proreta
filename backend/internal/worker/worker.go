@@ -85,8 +85,10 @@ type Deps struct {
 	// RequestKeys opens the sealed headers and bodies of monitor requests; nil on an
 	// installation without them, where such a job fails with an error kind.
 	RequestKeys *crypto.Keyring
-	Metrics     *Metrics
-	Log         *slog.Logger
+	// Canary drops network failures while the worker itself is offline; nil turns that off.
+	Canary  *Canary
+	Metrics *Metrics
+	Log     *slog.Logger
 	// Clock defaults to the system clock; Jitter to a uniform value in [-MaxJitter, MaxJitter].
 	Clock  clock.Clock
 	Jitter func() time.Duration
@@ -311,6 +313,9 @@ func (w *Worker) check(ctx context.Context, j scheduler.Job, host string) {
 	}
 	w.limiter.Release(j.TenantID, host)
 	released = true
+	elapsed := time.Since(start)
+	// After the release of the slot, so the wait holds up no other check of this tenant or host.
+	offline := !res.Cancelled && w.d.Canary.Offline(ctx, start, res)
 	if res.Cancelled || ctx.Err() != nil {
 		// Abandoned at shutdown: not a real result. Give the job back so another
 		// worker runs it now instead of after the lease expires.
@@ -318,7 +323,12 @@ func (w *Worker) check(ctx context.Context, j scheduler.Job, host string) {
 		w.release(context.WithoutCancel(ctx), []scheduler.Lease{j.Lease}, 0)
 		return
 	}
-	w.d.Metrics.duration.Observe(time.Since(start).Seconds())
+	if offline {
+		w.d.Metrics.offline.Inc()
+		w.release(ctx, []scheduler.Lease{j.Lease}, OfflineDelay)
+		return
+	}
+	w.d.Metrics.duration.Observe(elapsed.Seconds())
 	label := "ok"
 	if !res.OK {
 		label = "failed"
@@ -478,6 +488,7 @@ type Metrics struct {
 	writeErrors  prometheus.Counter
 	deferred     prometheus.Counter
 	cancelled    prometheus.Counter
+	offline      prometheus.Counter
 	applyErrors  prometheus.Counter
 	lockTimeouts prometheus.Counter
 	panics       prometheus.Counter
@@ -513,6 +524,9 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		cancelled: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "proreta_worker_cancelled_checks_total", Help: "Checks abandoned at shutdown; discarded and given back.",
 		}),
+		offline: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "proreta_worker_offline_discarded_total", Help: "Network failures dropped because no canary answered; the checks are given back.",
+		}),
 		applyErrors: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "proreta_worker_apply_errors_total", Help: "Results kept without a state-machine update because of a permanent error (missing rows, inconsistent incident state).",
 		}),
@@ -528,7 +542,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	m.checks.WithLabelValues("ok")
 	m.checks.WithLabelValues("failed")
-	reg.MustRegister(m.checks, m.duration, m.lag, m.stale, m.claimErrors, m.writeErrors, m.deferred, m.cancelled,
+	reg.MustRegister(m.checks, m.duration, m.lag, m.stale, m.claimErrors, m.writeErrors, m.deferred, m.cancelled, m.offline,
 		m.applyErrors, m.lockTimeouts, m.panics, m.ensureErrors)
 	return m
 }

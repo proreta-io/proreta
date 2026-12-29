@@ -33,7 +33,7 @@ Operator and contributor documentation for Proreta.
 | [Incident management](runbooks/incidents.md) | Manual and security incidents, timeline, follow-ups, postmortems, publishing on status pages, notifications, restricted visibility, findings register and reporting deadlines, metrics, limits, troubleshooting |
 | [Heartbeats with Alertmanager](runbooks/heartbeat-alertmanager.md) | Watchdog heartbeats for Prometheus Alertmanager |
 | [Observability](runbooks/observability.md) | Metrics, logs and suggested alert rules |
-| [Self-monitoring](runbooks/self-monitoring.md) | The six shipped alert rules for Prometheus or vmalert, using them from your own alerts repository, the optional chart template, watching Proreta and Alertmanager both ways |
+| [Self-monitoring](runbooks/self-monitoring.md) | The six shipped alert rules for Prometheus or vmalert, using them from your own alerts repository, the optional chart template, watching Proreta and Alertmanager both ways, canaries for the network of the worker |
 
 ## Releases
 - [Release notes](release-notes/): what is new, breaking changes and known limitations, one file per release named by its version. The directory holds the template `X.Y.Z.md` until the first final release; until then see the [GitHub releases](https://github.com/proreta-io/proreta/releases)

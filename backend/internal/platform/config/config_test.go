@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -241,6 +242,26 @@ func TestLoadWorkerLimits(t *testing.T) {
 	e["PRORETA_WORKER_HOST_CONCURRENCY"] = "0"
 	if _, err := LoadWorker(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_WORKER_HOST_CONCURRENCY") {
 		t.Fatalf("zero host concurrency accepted: %v", err)
+	}
+}
+
+func TestWorkerCanaryURLs(t *testing.T) {
+	e := apiEnv(t)
+	if cfg, err := LoadWorker(env(e)); err != nil || cfg.CanaryURLs != nil {
+		t.Fatalf("default: %v, %v", cfg.CanaryURLs, err)
+	}
+	e["PRORETA_WORKER_CANARY_URLS"] = "https://one.example.com/, https://TWO.example.com/up"
+	if cfg, err := LoadWorker(env(e)); err != nil || !slices.Equal(cfg.CanaryURLs, []string{"https://one.example.com/", "https://two.example.com/up"}) {
+		t.Fatalf("two: %v, %v", cfg.CanaryURLs, err)
+	}
+	for _, bad := range []string{
+		"https://one.example.com/", "https://one.example.com/a,https://one.example.com/b", "https://one.example.com/,",
+		"https://one.example.com/,http://two.example.com/", "https://one.example.com/,https://10.0.0.1/", "https://one.example.com/,https://two.example.com:8443/",
+	} {
+		e["PRORETA_WORKER_CANARY_URLS"] = bad
+		if _, err := LoadWorker(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_WORKER_CANARY_URLS") {
+			t.Errorf("%q: %v", bad, err)
+		}
 	}
 }
 

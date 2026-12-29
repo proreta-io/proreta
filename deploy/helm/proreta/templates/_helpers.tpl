@@ -441,6 +441,10 @@ installation hosts, abuse URL, ask endpoint). Args: dict ctx, process
   value: {{ $w.hostConcurrency | quote }}
 - name: PRORETA_WORKER_LOCATION
   value: {{ required "worker.location is required" $w.location | quote }}
+{{- with $w.canaryUrls }}
+- name: PRORETA_WORKER_CANARY_URLS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- end }}
 
 {{/*

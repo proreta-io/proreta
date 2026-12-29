@@ -1122,6 +1122,23 @@
           "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
           "maxLength": 63
         },
+        "canaryUrls": {
+          "type": "array",
+          "title": "canary URLs",
+          "description": "PRORETA_WORKER_CANARY_URLS: https URLs of at least 2 different hosts that the worker asks after a network failure; when none answers, the worker is offline and drops the failure; empty: off (default)",
+          "items": {
+            "type": "string",
+            "pattern": "^https://[^,\\s]+$"
+          },
+          "anyOf": [
+            {
+              "maxItems": 0
+            },
+            {
+              "minItems": 2
+            }
+          ]
+        },
         "resources": {
           "$ref": "#/definitions/resources",
           "title": "worker resources",

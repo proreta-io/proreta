@@ -53,6 +53,7 @@ combos=(
   "example-no-web|-f $example $tag --set web.enabled=false"
   "example-login-set|-f $example $tag --set secrets.admin.login=owner+ops@example.com"
   "example-registration-on|-f $example $tag --set config.registrationEnabled=true"
+  "example-canaries|-f $example $tag --set worker.canaryUrls[0]=https://one.example.com/ --set worker.canaryUrls[1]=https://two.example.com/up"
   "example-turnstile|-f $example $tag --set config.turnstileSiteKey=0x4AAAsite --set secrets.turnstile.existingSecret=my-turnstile"
   "example-turnstile-eso|-f $example $tag $eso --set config.turnstileSiteKey=0x4AAAsite"
   "example-external-secrets|-f $example $tag $eso --set secrets.admin.source=externalSecret --set secrets.crypto.source=externalSecret"
@@ -271,6 +272,8 @@ expect_fail "mcpEnabled not a boolean" --set-string config.mcpEnabled=yes
 expect_fail "upper-case allowed domain" --set oauth.allowedDomains[0]=Example.com
 expect_fail "wildcard allowed domain" --set "oauth.allowedDomains[0]=*.example.com"
 expect_fail "oauth without remote key" "${eso_args[@]}" --set oauth.google.enabled=true --set secrets.oauth.remoteKey=
+expect_fail "one canary" --msg "canaryUrls" --set "worker.canaryUrls[0]=https://one.example.com/"
+expect_fail "canary without https" --msg "canaryUrls" --set "worker.canaryUrls[0]=https://one.example.com/" --set "worker.canaryUrls[1]=http://two.example.com/"
 expect_fail "invalid worker location" --set worker.location=Home_1
 expect_fail "custom domains without a CNAME target" --msg "statuspage.customDomains.cnameTarget is required" --set statuspage.customDomains.enabled=true
 expect_fail "custom domains without the status page" --msg "needs statuspage.enabled" "${cd_on[@]}" --set statuspage.enabled=false
@@ -387,6 +390,8 @@ grep -q 'name: proreta-db-admin-login' "$out/example.yaml" || { echo "FAIL: exis
 grep -q 'name: proreta-oauth-clients' "$out/example-oauth.yaml" || { echo "FAIL: secrets.oauth.existingSecret not used by the api" >&2; exit 1; }
 grep -q 'name: my-turnstile$' "$out/example-turnstile.yaml" || { echo "FAIL: secrets.turnstile.existingSecret not used by the api" >&2; exit 1; }
 [ "$(grep -c 'name: proreta-turnstile$' "$out/example-turnstile-eso.yaml")" = 3 ] || { echo "FAIL: the Turnstile ExternalSecret is not the Secret the api reads" >&2; exit 1; }
+grep -A1 'name: PRORETA_WORKER_CANARY_URLS' "$out/example-canaries.yaml" | grep -q 'value: "https://one.example.com/,https://two.example.com/up"' || { echo "FAIL: worker.canaryUrls not rendered" >&2; exit 1; }
+if grep -q 'CANARY' "$out/example.yaml"; then echo "FAIL: canary URLs rendered while they are off" >&2; exit 1; fi
 if grep -q 'TURNSTILE' "$out/example.yaml"; then echo "FAIL: Turnstile settings rendered while it is off" >&2; exit 1; fi
 grep -q '^kind: ExternalSecret' "$out/example-eso-db-admin.yaml" || { echo "FAIL: no db admin ExternalSecret with externalSecrets.enabled" >&2; exit 1; }
 grep -q 'name: proreta-oauth$' "$out/example-oauth-eso.yaml" || { echo "FAIL: no OAuth ExternalSecret with externalSecrets.enabled" >&2; exit 1; }

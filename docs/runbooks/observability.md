@@ -56,6 +56,7 @@ No metric is labelled per organization, monitor, incident, user, channel, URL, h
 | `proreta_worker_lock_timeouts_total` | counter | | Per-organization result batches discarded after the 2 s `lock_timeout` |
 | `proreta_worker_apply_errors_total` | counter | | Results kept without a state-machine update (permanent error) |
 | `proreta_worker_cancelled_checks_total` | counter | | Checks abandoned at shutdown and given back |
+| `proreta_worker_offline_discarded_total` | counter | | Network failures dropped because no canary answered, so the worker itself is offline. The check runs again after about 10 seconds. Dropped checks are not in `proreta_worker_checks_total`. Stays 0 without canaries ([Self-monitoring](self-monitoring.md#5-optional-canaries-for-the-network-of-the-worker)) |
 | `proreta_worker_write_errors_total` | counter | | Results that could not be written |
 | `proreta_worker_claim_errors_total` | counter | | Failed `claim_due_monitors` calls |
 | `proreta_worker_deferred_jobs_total` | counter | | Claimed jobs given back because their organization or host was at its limit |
@@ -203,4 +204,5 @@ Written in PromQL for any Prometheus-compatible stack with Alertmanager; thresho
 | APILatency | `histogram_quantile(0.95, sum(rate(proreta_http_request_duration_seconds_bucket{route!="unmatched"}[10m])) by (le, route)) > 1` | 15m | Slow dashboard reads |
 | LoginAbuse | `sum(rate(proreta_auth_logins_total{result="rate_limited"}[15m])) > 0.2` | 15m | Password guessing or a lockout |
 | HeartbeatGuessing | `sum(rate(proreta_heartbeat_pings_total{result=~"unknown\|rate_limited"}[15m])) > 0.2` | 15m | Someone is guessing heartbeat tokens, or a sender keeps an old URL after a regenerate |
+| WorkerOffline | `sum(increase(proreta_worker_offline_discarded_total[5m])) > 0` | 5m | Only with canaries: the worker has no network, or the canaries do not answer. No network failure is recorded in that time |
 | RegistrationBurst | `sum(increase(proreta_auth_registrations_total{result="succeeded"}[1h])) > 20` | 0m | Mass sign-ups; consider `config.registrationEnabled: false` |
