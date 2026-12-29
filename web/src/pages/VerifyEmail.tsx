@@ -1,8 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ApiError, errorMessage } from "../api/client";
-import { queryKeys, verifyEmail } from "../api/endpoints";
+import { verifyEmail } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
 import AuthScreen, { AuthHeading } from "../components/AuthScreen";
 import { Alert, buttonClass, cx, Loading, Skeleton } from "../components/ui";
@@ -24,11 +24,10 @@ export default function VerifyEmail() {
     }
   }, []);
   const auth = useAuth();
-  const queryClient = useQueryClient();
   const verify = useMutation({
     mutationFn: verifyEmail,
     // A signed-in user sees the banner go away.
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+    onSuccess: auth.emailVerified,
   });
   const started = useRef(false);
   useEffect(() => {

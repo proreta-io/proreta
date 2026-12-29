@@ -40,12 +40,12 @@ The switch **Require a verified email** is off by default. You can turn it on on
 - a notification channel
 - an invitation, into the organization or into a project, with or without an email
 
-The API answers 403 `urn:proreta:problem:email-not-verified`. The rule applies to a session, to an API token and to the MCP tools, because each of them acts as the person. Everything else works, also reading, editing and deleting. The web app shows a banner with the button **Send the link again**.
+The API answers 403 `urn:proreta:problem:email-not-verified`. The rule applies to a session, to an API token and to the MCP tools, because each of them acts as the person. Everything else works, also reading, editing and deleting. The web app shows a banner with the button **Send verification email**.
 
 - **The switch affects existing people.** An account that was registered before you turned verification on is not verified. Its owner must ask for a link from the banner. Existing monitors keep running.
 - **Exempt:** platform admins, and logins that are not an email address. What a platform admin does in the admin panel is not affected.
 - **The requirement goes off with verification.** This happens when you turn "Send email verification" off, change the connection or remove the server. After a new successful test, turn both switches on again.
-- The API reads the state of the person from the database for each request, so a verified person can continue at once. The switch itself has the delay in [Several replicas](#several-replicas). If the API cannot read the switch, it uses the last value that it read. If it has read no value since it started, it refuses nothing.
+- The API reads the state of the person from the database for each request, so a verified person can continue at once. The switch itself has the delay in [Several replicas](#several-replicas). If the API cannot read the switch, it uses the last value that it read. It has no such value after a start, and after a change of the email settings that this replica served. Then it refuses nothing until it can read the switch.
 - To find the people that the switch affects, run this query as a database administrator: `SELECT count(*) FROM users WHERE email_verified_at IS NULL AND email LIKE '%@%' AND status = 'active' AND NOT is_platform_admin AND NOT is_system_admin;`
 
 ## Forgotten passwords

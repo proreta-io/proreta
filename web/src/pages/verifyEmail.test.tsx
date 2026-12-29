@@ -109,7 +109,7 @@ describe("the verification banner", () => {
     expect(requests(mock, "POST", "/api/v1/auth/resend-verification")).toHaveLength(1);
   });
 
-  it("says what is blocked while a verified email is required, and sends the link again", async () => {
+  it("says what is blocked while a verified email is required, and sends the email", async () => {
     const mock = mockApi({
       ...user("ada@example.com", false),
       ...providers(true),
@@ -126,7 +126,7 @@ describe("the verification banner", () => {
     expect(
       screen.getByText(/cannot create monitors, notification channels or invitations/),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Send the link again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send verification email" }));
     expect(
       await screen.findByText("Verification email sent. Check your inbox."),
     ).toBeInTheDocument();
@@ -171,6 +171,79 @@ describe("the verification banner", () => {
     expect(await screen.findByRole("heading", { name: "Monitors" })).toBeInTheDocument();
     await waitFor(() => expect(requests(mock, "GET", "/api/v1/auth/providers")).toHaveLength(1));
     expect(screen.queryByText("Your email address is not verified.")).not.toBeInTheDocument();
+  });
+});
+
+describe("a session that is out of date about the verification", () => {
+  const me = (required: boolean) =>
+    json({
+      ...session,
+      user: { ...session.user, login: "ada@example.com", emailVerified: !required },
+      emailVerificationRequired: required,
+    });
+
+  it("shows the banner after a refusal when the switch was turned on after the page loaded", async () => {
+    let on = false;
+    mockApi({
+      "GET /api/v1/auth/me": () =>
+        on ? me(true) : json({ ...session, user: { ...session.user, login: "ada@example.com" } }),
+      "GET /api/v1/auth/providers": () =>
+        json({
+          providers: [],
+          passwordLoginEnabled: true,
+          registrationEnabled: true,
+          emailEnabled: on,
+          passwordResetEnabled: on,
+          emailVerificationEnabled: on,
+        }),
+      "POST /api/v1/monitors": () => {
+        on = true;
+        return problem(403, "Email address not verified", {
+          type: "urn:proreta:problem:email-not-verified",
+        });
+      },
+    });
+    renderApp("/monitors/new");
+    await userEvent.type(await screen.findByLabelText("Name"), "Website");
+    await userEvent.type(screen.getByLabelText("URL"), "https://example.com/");
+    expect(screen.queryByText("Verify your email address.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create monitor" }));
+    expect(await screen.findByText("Verify your email address.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Website");
+  });
+
+  it("tells the other tabs when the address is verified", async () => {
+    mockApi({
+      "GET /api/v1/auth/me": () => me(false),
+      "POST /api/v1/auth/verify-email": () => new Response(null, { status: 204 }),
+    });
+    const other = new BroadcastChannel("proreta-session");
+    const received = vi.fn();
+    other.onmessage = (event: MessageEvent<unknown>) => void received(event.data);
+    renderApp("/verify-email#TOKEN-123");
+    await waitFor(() => expect(received).toHaveBeenCalledWith({ type: "email-verified" }));
+    other.close();
+  });
+
+  it("drops the banner when another tab verified the address, and keeps the page", async () => {
+    let required = true;
+    const mock = mockApi({
+      ...providers(true),
+      "GET /api/v1/auth/me": () => me(required),
+      "GET /api/v1/monitors": () =>
+        json({ summary: { up: 0, down: 0, paused: 0, unknown: 0 }, items: [] }),
+    });
+    renderApp("/");
+    expect(await screen.findByText("Verify your email address.")).toBeInTheDocument();
+    await waitFor(() => expect(requests(mock, "GET", "/api/v1/monitors")).toHaveLength(1));
+    required = false;
+    const other = new BroadcastChannel("proreta-session");
+    other.postMessage({ type: "email-verified" });
+    other.close();
+    await waitFor(() =>
+      expect(screen.queryByText("Verify your email address.")).not.toBeInTheDocument(),
+    );
+    expect(requests(mock, "GET", "/api/v1/monitors")).toHaveLength(1);
   });
 });
 

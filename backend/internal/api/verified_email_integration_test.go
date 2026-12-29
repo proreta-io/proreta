@@ -56,6 +56,15 @@ func TestIntegrationRequireVerifiedEmail(t *testing.T) {
 	}
 	bearer := map[string]string{"Authorization": "Bearer " + token, "X-Forwarded-For": "198.51.100.41"}
 
+	// bob belongs to the organization only through the project, as its maintainer.
+	_, invite, _ := inviteInto(t, c, sess, project, "maintainer")
+	joined := c.do(http.MethodPost, "/api/v1/auth/register", `{"email":"bob@example.com","password":"`+ownerPassword+`","inviteToken":"`+invite+`"}`, map[string]string{"X-Forwarded-For": "198.51.100.21"})
+	if joined.code != http.StatusCreated || joined.body["role"] != nil {
+		t.Fatalf("join the project: %d %s", joined.code, joined.raw)
+	}
+	bobCookie, bobCSRF := session(t, joined)
+	bob := withCSRF(bobCookie, bobCSRF)
+
 	const monitor = `{"type":"http","name":"m","http":{"url":"https://example.com/"}}`
 	creates := []struct {
 		name, path, body string
@@ -68,6 +77,8 @@ func TestIntegrationRequireVerifiedEmail(t *testing.T) {
 		{"organization invitation", "/api/v1/invitations", `{"role":"viewer"}`, nil},
 		{"emailed invitation", "/api/v1/invitations", `{"role":"viewer","email":"%s@example.org"}`, nil},
 		{"project invitation", "/api/v1/invitations", `{"role":"viewer","projectId":"` + project + `"}`, nil},
+		{"monitor of a project maintainer", "/api/v1/monitors", `{"type":"http","name":"p","projectId":"` + project + `","http":{"url":"https://example.com/"}}`, bob},
+		{"invitation of a project maintainer", "/api/v1/invitations", `{"role":"viewer","projectId":"` + project + `"}`, bob},
 	}
 	check := func(t *testing.T, own map[string]string, blocked bool) {
 		t.Helper()
@@ -120,18 +131,18 @@ func TestIntegrationRequireVerifiedEmail(t *testing.T) {
 		}
 	})
 	t.Run("granted platform admin", func(t *testing.T) {
-		pgtest.MustExec(t, db, `UPDATE users SET is_platform_admin = true WHERE email = 'ada@example.com'`)
+		pgtest.MustExec(t, db, `UPDATE users SET is_platform_admin = true WHERE email LIKE '%@example.com'`)
 		check(t, sess, false)
-		pgtest.MustExec(t, db, `UPDATE users SET is_platform_admin = false WHERE email = 'ada@example.com'`)
+		pgtest.MustExec(t, db, `UPDATE users SET is_platform_admin = false WHERE email LIKE '%@example.com'`)
 	})
 	t.Run("login that is not an address", func(t *testing.T) {
-		pgtest.MustExec(t, db, `UPDATE users SET email = 'ada' WHERE email = 'ada@example.com'`)
+		pgtest.MustExec(t, db, `UPDATE users SET email = split_part(email, '@', 1) WHERE email LIKE '%@example.com'`)
 		check(t, sess, false)
-		pgtest.MustExec(t, db, `UPDATE users SET email = 'ada@example.com' WHERE email = 'ada'`)
+		pgtest.MustExec(t, db, `UPDATE users SET email = email || '@example.com' WHERE email IN ('ada', 'bob')`)
 	})
 	// The same session, without a new sign-in: the state is read from the database.
 	t.Run("verified", func(t *testing.T) {
-		pgtest.MustExec(t, db, `UPDATE users SET email_verified_at = now() WHERE email = 'ada@example.com'`)
+		pgtest.MustExec(t, db, `UPDATE users SET email_verified_at = now() WHERE email LIKE '%@example.com'`)
 		check(t, sess, false)
 	})
 }

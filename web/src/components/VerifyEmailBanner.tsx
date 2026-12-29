@@ -56,12 +56,12 @@ export default function VerifyEmailBanner() {
             disabled={resend.isPending}
             onClick={() => resend.mutate()}
           >
-            {required ? "Send the link again" : "Send verification email"}
+            Send verification email
           </Button>
         }
       >
         {required
-          ? `Until you open the link that we sent to ${user.login}, you cannot create monitors, notification channels or invitations.`
+          ? `You cannot create monitors, notification channels or invitations until you open the link in the verification email. The button sends it to ${user.login}.`
           : `We will send a link to ${user.login}. Opening it is all it takes.`}
       </Alert>
     </div>
