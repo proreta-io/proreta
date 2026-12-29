@@ -37,10 +37,13 @@ const (
 	TypeWebhook = "webhook"
 	// TypeTelegram is a chat a Telegram bot writes to.
 	TypeTelegram = "telegram"
+	// TypeTelegramBot is a Telegram group linked to the bot of the installation. It has no secret of its own
+	// and never gets restricted or security incidents.
+	TypeTelegramBot = "telegram_bot"
 )
 
 // ChannelTypes lists every channel type.
-var ChannelTypes = []string{TypeSlack, TypeWebhook, TypeTelegram}
+var ChannelTypes = []string{TypeSlack, TypeWebhook, TypeTelegram, TypeTelegramBot}
 
 // Audit actions written by this module. Their metadata never contains the webhook URL or the bot token.
 const (
@@ -68,11 +71,6 @@ type sender interface {
 // webhookSender sends one rendered body to a webhook; *WebhookNotifier implements it.
 type webhookSender interface {
 	Send(ctx context.Context, webhookURL, contentType, body string) error
-}
-
-// telegramSender sends one message to a Telegram chat; *TelegramNotifier implements it.
-type telegramSender interface {
-	Send(ctx context.Context, token, chatID, text string) error
 }
 
 // Actor is who changes channels; it scopes every operation to one tenant, and Access to the
@@ -191,6 +189,8 @@ type Target struct {
 	// BotToken and ChatID are set for Telegram channels, instead of WebhookURL.
 	BotToken string
 	ChatID   string
+	// BotID is set for linked groups, whose BotToken is the one of the installation's bot.
+	BotID int64
 	// ContentType, BodyTemplate and Hook are set for webhook channels.
 	ContentType  string
 	BodyTemplate string
@@ -205,7 +205,7 @@ type Service struct {
 	keys      *crypto.Keyring
 	sender    sender
 	webhook   webhookSender
-	telegram  telegramSender
+	telegram  *TelegramNotifier
 	publicURL string
 }
 
@@ -221,8 +221,8 @@ func (s *Service) WithWebhook(w webhookSender) *Service {
 	return s
 }
 
-// WithTelegram sets the sender of test messages to Telegram channels and returns s.
-func (s *Service) WithTelegram(t telegramSender) *Service {
+// WithTelegram sets the client of the Telegram Bot API for test messages and returns s.
+func (s *Service) WithTelegram(t *TelegramNotifier) *Service {
 	s.telegram = t
 	return s
 }
@@ -425,6 +425,10 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (Channel,
 	if in.Type == "" {
 		in.Type = TypeSlack
 	}
+	if in.Type == TypeTelegramBot {
+		verr.Add("type", "is made when a Telegram group is linked")
+		return Channel{}, &verr
+	}
 	if !slices.Contains(ChannelTypes, in.Type) {
 		verr.Add("type", `must be "slack_webhook", "webhook" or "telegram"`)
 		return Channel{}, &verr
@@ -616,12 +620,15 @@ func planChannelUpdate(cur Channel, in UpdateInput, upd channelFields) (channelE
 	var target string
 	switch {
 	case in.WebhookURL == nil:
-	case cur.Type == TypeTelegram:
+	case cur.Type == TypeTelegram || cur.Type == TypeTelegramBot:
 		tv.Add("webhookUrl", "is not for Telegram channels")
 	default:
 		target = checkTarget(&tv, cur.Type, *in.WebhookURL)
 	}
 	checkTelegramFields(&tv, cur.Type, in.BotToken, in.ChatID)
+	if cur.Type == TypeTelegramBot && in.AllowRestricted != nil && *in.AllowRestricted {
+		tv.Add("allowRestricted", "a linked Telegram group never gets restricted incidents")
+	}
 	if in.BotToken != nil {
 		target = *in.BotToken
 	}
@@ -771,7 +778,7 @@ func (s *Service) Test(ctx context.Context, a Actor, id uuid.UUID) error {
 		if err := a.canManage(ch.ProjectID); err != nil {
 			return err
 		}
-		target, err = s.open(id, ch.Type, ch.Status, ch.ConfigEncrypted, ch.TelegramChatID)
+		target, err = s.open(ctx, tx, id, ch.Type, ch.Status, ch.ConfigEncrypted, ch.TelegramChatID, ch.TelegramBotID)
 		if err != nil {
 			return err
 		}
@@ -797,7 +804,7 @@ func (s *Service) Test(ctx context.Context, a Actor, id uuid.UUID) error {
 			return errors.New("notify: no webhook sender configured")
 		}
 		sendErr = s.webhook.Send(ctx, target.WebhookURL, target.ContentType, body)
-	case TypeTelegram:
+	case TypeTelegram, TypeTelegramBot:
 		if s.telegram == nil {
 			return errors.New("notify: no Telegram sender configured")
 		}
@@ -852,7 +859,7 @@ func (s *Service) DeliveryTarget(ctx context.Context, tx pgx.Tx, tenantID, chann
 	if ch.Deleted {
 		return Target{Type: ch.Type, Status: ch.Status, Deleted: true}, nil
 	}
-	t, err := s.open(channelID, ch.Type, ch.Status, ch.ConfigEncrypted, ch.TelegramChatID)
+	t, err := s.open(ctx, tx, channelID, ch.Type, ch.Status, ch.ConfigEncrypted, ch.TelegramChatID, ch.TelegramBotID)
 	t.Type, t.Mention = ch.Type, ch.Mention
 	if err != nil || ch.Type != TypeWebhook {
 		return t, err
@@ -912,7 +919,20 @@ func (s *Service) PreviewTemplate(contentType, tpl string) (string, error) {
 	return RenderTemplate(contentType, tpl, SampleData(s.publicURL))
 }
 
-func (s *Service) open(id uuid.UUID, channelType, status string, sealed []byte, chatID *string) (Target, error) {
+func (s *Service) open(ctx context.Context, tx pgx.Tx, id uuid.UUID, channelType, status string, sealed []byte, chatID *string, botID *int64) (Target, error) {
+	if channelType == TypeTelegramBot {
+		b, err := s.Bot(ctx, tx)
+		if err != nil && !errors.Is(err, ErrNoBot) {
+			return Target{}, err
+		}
+		t := Target{Type: channelType, Status: status, BotToken: b.Token, BotID: b.ID}
+		if botID == nil || *botID != b.ID || chatID == nil {
+			t.Status = StatusFailed // linked with another bot, which cannot write here
+			return t, nil
+		}
+		t.ChatID = *chatID
+		return t, nil
+	}
 	plain, err := s.keys.Decrypt(sealed, channelAAD(id))
 	if err != nil {
 		return Target{}, ErrUndecryptable

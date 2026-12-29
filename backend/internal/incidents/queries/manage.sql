@@ -40,6 +40,7 @@ WHERE i.tenant_id = @tenant_id
            WHERE im.tenant_id = i.tenant_id AND im.incident_id = i.id AND mm.project_id = sqlc.narg(project_id)::uuid)))
   AND (NOT @org_only::boolean OR (i.project_id IS NULL AND i.source IN ('manual', 'security')))
   AND (sqlc.narg(status)::text IS NULL OR i.status = sqlc.narg(status)::text)
+  AND (NOT @open_only::boolean OR i.resolved_at IS NULL)
   AND (sqlc.narg(severity)::text IS NULL OR i.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(source)::text IS NULL OR i.source = sqlc.narg(source)::text)
   AND (NOT @mine::boolean OR i.created_by = @user_id::uuid OR i.commander_user_id = @user_id::uuid)
@@ -131,6 +132,9 @@ WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: UserLabel :one
 SELECT COALESCE(NULLIF(display_name, ''), email::text)::text FROM users WHERE id = @id;
+
+-- name: UserDisplayName :one
+SELECT display_name FROM users WHERE id = @id;
 
 -- name: UserSeesProject :one
 -- Whether a person may see a project: an organization role covers every project, otherwise a

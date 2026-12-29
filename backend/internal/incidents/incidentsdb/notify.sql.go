@@ -13,7 +13,7 @@ import (
 
 const incidentChannels = `-- name: IncidentChannels :many
 
-SELECT c.id, c.allow_restricted
+SELECT c.id, c.type, c.allow_restricted
 FROM notification_channels AS c
 WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.status = 'active'
   AND (c.project_id IS NOT DISTINCT FROM $2::uuid
@@ -33,6 +33,7 @@ type IncidentChannelsParams struct {
 
 type IncidentChannelsRow struct {
 	ID              uuid.UUID
+	Type            string
 	AllowRestricted bool
 }
 
@@ -55,7 +56,7 @@ func (q *Queries) IncidentChannels(ctx context.Context, arg IncidentChannelsPara
 	var items []IncidentChannelsRow
 	for rows.Next() {
 		var i IncidentChannelsRow
-		if err := rows.Scan(&i.ID, &i.AllowRestricted); err != nil {
+		if err := rows.Scan(&i.ID, &i.Type, &i.AllowRestricted); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

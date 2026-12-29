@@ -36,6 +36,21 @@ func (s *server) ListOnCallSchedules(ctx context.Context, _ gen.ListOnCallSchedu
 	return out, nil
 }
 
+func (s *server) ListOnCallContacts(ctx context.Context, _ gen.ListOnCallContactsRequestObject) (gen.ListOnCallContactsResponseObject, error) {
+	a, err := s.oncallActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, bot, err := s.telegram.LinkedMembers(ctx, a.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	return gen.ListOnCallContacts200JSONResponse{TelegramBot: bot, TelegramUserIds: ids}, nil
+}
+
 func (s *server) GetOnCallSchedule(ctx context.Context, req gen.GetOnCallScheduleRequestObject) (gen.GetOnCallScheduleResponseObject, error) {
 	a, err := s.oncallActor(ctx)
 	if err != nil {

@@ -24,12 +24,14 @@ import (
 	"github.com/proreta-io/proreta/backend/internal/plans"
 	"github.com/proreta-io/proreta/backend/internal/platform/clock"
 	"github.com/proreta-io/proreta/backend/internal/platform/crypto"
+	"github.com/proreta-io/proreta/backend/internal/platform/db"
 	"github.com/proreta-io/proreta/backend/internal/platform/logging"
 	"github.com/proreta-io/proreta/backend/internal/projects"
 	"github.com/proreta-io/proreta/backend/internal/queries"
 	"github.com/proreta-io/proreta/backend/internal/scheduler"
 	"github.com/proreta-io/proreta/backend/internal/specula"
 	"github.com/proreta-io/proreta/backend/internal/statuspages"
+	"github.com/proreta-io/proreta/backend/internal/telegram"
 	"github.com/proreta-io/proreta/backend/internal/testsupport/pgtest"
 )
 
@@ -77,14 +79,19 @@ func newRegistrationServerWithSlack(t *testing.T, env *pgtest.Env, opts auth.Opt
 	if opts.Registerer != nil {
 		inc.WithMetrics(incidents.NewMetrics(opts.Registerer))
 	}
-	h, err := api.NewHandler(cfg,
-		api.Deps{
-			Auth: svc, Monitors: monitors.NewService(pool, sched, incidents.NewService(sched)), Queries: queries.New(pool, nil),
-			Channels: notify.NewService(pool, keys, sender, "https://proreta.example.com"), Plans: plans.NewService(pool), Projects: projects.NewService(pool), Specula: specula.NewService(pool), OnCall: oncall.NewService(pool, nil), Logger: log,
-			StatusPages:  statuspages.NewService(pool, pageOpts),
-			Entitlements: entitlements.NewService(pool),
-			Incidents:    inc,
-		})
+	deps := api.Deps{
+		Auth: svc, Monitors: monitors.NewService(pool, sched, incidents.NewService(sched)), Queries: queries.New(pool, nil),
+		Channels: notify.NewService(pool, keys, sender, "https://proreta.example.com"), Plans: plans.NewService(pool), Projects: projects.NewService(pool), Specula: specula.NewService(pool), OnCall: oncall.NewService(pool, nil), Logger: log,
+		StatusPages:  statuspages.NewService(pool, pageOpts),
+		Entitlements: entitlements.NewService(pool),
+		Incidents:    inc,
+	}
+	deps.Telegram = telegram.NewService(telegram.Deps{Pool: pool, Auth: svc, Projects: deps.Projects, Incidents: inc, Channels: deps.Channels,
+		Entitlements: entitlements.NewService(pool), Log: log})
+	if depsHook != nil {
+		depsHook(pool, &deps)
+	}
+	h, err := api.NewHandler(cfg, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +103,9 @@ func newRegistrationServerWithSlack(t *testing.T, env *pgtest.Env, opts auth.Opt
 // domainsHook lets a test turn on custom domains in the server newRegistrationServer builds (the
 // tests of this package do not run in parallel).
 var domainsHook func(*api.Config, *statuspages.Options)
+
+// depsHook does the same for the services of that server.
+var depsHook func(*db.Pool, *api.Deps)
 
 // testHashParams keep argon2id cheap in tests.
 var testHashParams = crypto.Argon2Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}

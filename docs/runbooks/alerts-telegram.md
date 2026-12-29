@@ -4,6 +4,8 @@ A Telegram channel sends the alerts of its events to one Telegram chat: a group,
 
 Owners and maintainers of a project (or of the organization, for an organization-wide channel) create channels under **Settings → Notification channels → Add channel → Telegram**. The permission is the same as for Slack channels (`channel.manage`, see [Roles and permissions](../roles.md)).
 
+This page is about channels with a bot of your own. The platform admin can also set one [Telegram bot for the installation](telegram-bot.md). You link a group to it without a token or a chat ID, and its messages have an **Acknowledge** button.
+
 ## Set up a channel
 1. In Telegram, open a chat with `@BotFather` and send `/newbot`. Follow its questions. It returns the **bot token**, for example `123456:ABC-DEF...`.
 2. Add the bot to the group. For a channel, add the bot as an administrator that may post messages. For a private chat, open the bot and press **Start**.

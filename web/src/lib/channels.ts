@@ -34,6 +34,7 @@ export const channelTypeLabel: Record<ChannelType, string> = {
   slack_webhook: "Slack",
   webhook: "Webhook",
   telegram: "Telegram",
+  telegram_bot: "Telegram group",
 };
 
 /** Mirror the server rules for a Telegram channel. */
@@ -123,7 +124,9 @@ export function validateChannelForm(
   if (!name) errors.name = "Enter a name.";
   else if ([...name].length > CHANNEL_NAME_MAX)
     errors.name = `Use ${CHANNEL_NAME_MAX} characters or fewer.`;
-  if (v.type === "telegram") {
+  if (v.type === "telegram_bot") {
+    // A linked group has no secret and no chat to type.
+  } else if (v.type === "telegram") {
     const token = v.botToken.trim();
     if (requireSecret && !token) errors.botToken = "Enter the bot token.";
     else if (token && !BOT_TOKEN_PATTERN.test(token))

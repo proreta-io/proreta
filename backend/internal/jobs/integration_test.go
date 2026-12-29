@@ -365,7 +365,16 @@ func TestIntegrationDelivery(t *testing.T) {
 		if r := e.row(old); r.status != "failed" || r.attempts != 1 || *r.lastError != "rate_limited" {
 			t.Fatalf("429 on a row older than a day: %+v", r)
 		}
+		// The channel waits also after the row ended.
+		next := e.deliver(tenantA, e.monitor(tenantA, "Burst2"), notify.DeliveryResolved, map[string]any{"monitorName": "Burst2", "durationSeconds": 5})
+		pgtest.MustExec(t, e.admin, `UPDATE notification_deliveries SET next_attempt_at = now() + interval '1 minute' WHERE id = '`+old.String()+`' AND next_attempt_at > now()`)
+		if n := d.RunOnce(e.ctx); n != 0 || e.row(next).status != "pending" {
+			t.Fatalf("claimed %d from a channel that asked to wait", n)
+		}
 		pgtest.MustExec(t, e.admin, `UPDATE notification_deliveries SET next_attempt_at = now() WHERE id = '`+old.String()+`'`)
+		if d.RunOnce(e.ctx); e.row(next).status != "sent" {
+			t.Fatalf("after the wait: %+v", e.row(next))
+		}
 		e.slack.retryAfter = ""
 	})
 

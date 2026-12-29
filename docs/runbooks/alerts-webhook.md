@@ -36,7 +36,7 @@ Write a placeholder as `{{name}}` (spaces inside the braces are ignored). A name
 | `incident.id` | The incident id (not for `tls_expiring`) |
 | `incident.startedAt`, `incident.resolvedAt` | RFC 3339, UTC; `resolvedAt` only when the incident is resolved |
 | `incident.duration` | Human readable, for example `5m` or `2h 5m`; `resolved`, `reminder` and `agent_online` only |
-| `incident.acknowledgedBy` | The display name of the person who acknowledged the incident, or their email address when they have no display name; `acknowledged`, and the `incident_updated` that an acknowledge of a manual or security incident sends. The default templates do not contain it: add it to your template to see who it was |
+| `incident.acknowledgedBy` | The display name of the person who acknowledged the incident, or `a member without a display name`; `acknowledged`, and the `incident_updated` that an acknowledge of a manual or security incident sends. The default templates do not contain it: add it to your template to see who it was |
 | `specula.id`, `specula.name` | The Specula; `agent_offline`, `agent_online` and `acknowledged` of a Specula incident only (`monitor.*` is empty for them and `link` opens the Specula page) |
 | `error.kind` | Why the monitor went down, for example `timeout` or `heartbeat_missed` |
 | `tls.expiresAt`, `tls.daysLeft` | `tls_expiring` only |
