@@ -50,9 +50,9 @@ type eventInput struct {
 }
 
 // appendEvent writes a timeline entry by the actor, within the per-incident caps: notes, updates
-// and evidence stop at MaxEvents entries, other entries at MaxTimeline, and the entries that close
-// an incident or take it off a page always go in, so a full timeline never blocks them. The caller
-// holds the incident's row lock, so the count is exact.
+// and evidence stop at MaxEvents entries, other entries at MaxTimeline, and the entries that
+// acknowledge or close an incident or take it off a page always go in, so a full timeline never
+// blocks them. Entries of the monitor do not count: a flapping one writes thousands. The caller holds the incident's row lock, so the count is exact.
 func (m *Manager) appendEvent(ctx context.Context, q *incidentsdb.Queries, a Actor, incidentID uuid.UUID, in eventInput) (Event, error) {
 	if !closing(in) {
 		n, err := q.CountEvents(ctx, incidentsdb.CountEventsParams{TenantID: a.TenantID, IncidentID: incidentID})
@@ -79,10 +79,11 @@ func annotation(kind string) bool {
 	return kind == "note_added" || kind == "update_posted" || kind == "evidence_added"
 }
 
-// closing reports whether an entry resolves the incident or takes it off a status page: each can
-// happen at most once per resolve or publication, so they need no cap of their own.
+// closing reports whether an entry acknowledges or resolves the incident or takes it off a status
+// page: each can happen at most once per incident, resolve or publication, so they need no cap of
+// their own.
 func closing(in eventInput) bool {
-	return in.Kind == "page_unpublished" || (in.Kind == "status_changed" && in.Data["to"] == StatusResolved)
+	return in.Kind == "acknowledged" || in.Kind == "page_unpublished" || (in.Kind == "status_changed" && in.Data["to"] == StatusResolved)
 }
 
 func insertEvent(ctx context.Context, q *incidentsdb.Queries, tenantID, incidentID uuid.UUID, at time.Time, actor *uuid.UUID, label string, in eventInput) (Event, error) {
@@ -266,4 +267,37 @@ func (m *Manager) Redact(ctx context.Context, a Actor, incidentID, eventID uuid.
 		return m.refreshPages(ctx, q, tx, a, incidentID)
 	})
 	return out, err
+}
+
+// RecordPaged writes that a page to person started, in the caller's transaction, and returns the
+// incident. ErrResolved when it is over; ErrNotFound also for a restricted or security incident, which
+// never appears in a chat.
+func (m *Manager) RecordPaged(ctx context.Context, tx pgx.Tx, a Actor, id, person uuid.UUID) (Incident, error) {
+	q := incidentsdb.New(tx)
+	in, err := m.load(ctx, q, a, id, true)
+	if err != nil {
+		return Incident{}, err
+	}
+	if in.Visibility != VisibilityTenant || in.Source == SourceSecurity {
+		return Incident{}, ErrNotFound
+	}
+	if in.ResolvedAt != nil {
+		return Incident{}, ErrResolved
+	}
+	_, err = m.appendEvent(ctx, q, a, id, eventInput{Kind: "paged", Audience: AudienceInternal, Data: map[string]any{"userId": person}})
+	return in, err
+}
+
+// RecordPageEnded writes the end of a page. actor is the person who answered, nil for the system.
+func RecordPageEnded(ctx context.Context, tx pgx.Tx, tenantID, incidentID uuid.UUID, actor *uuid.UUID, data map[string]any) error {
+	q := incidentsdb.New(tx)
+	label := ""
+	if actor != nil {
+		var err error
+		if label, err = q.UserLabel(ctx, *actor); err != nil {
+			return fmt.Errorf("incidents: actor: %w", err)
+		}
+	}
+	_, err := insertEvent(ctx, q, tenantID, incidentID, time.Now(), actor, label, eventInput{Kind: "page_ended", Data: data})
+	return err
 }

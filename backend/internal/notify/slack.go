@@ -76,6 +76,7 @@ const (
 	KindBadToken     = "bad_token"      // the bot token was revoked or never existed
 	KindChatNotFound = "chat_not_found" // no such chat, or the bot was never in it
 	KindBotBlocked   = "bot_blocked"    // the bot was blocked or removed, or may not write
+	KindConflict     = "conflict"       // another program reads the updates of the bot, or it has a webhook
 )
 
 // SendError is a failed send. It never wraps the underlying error.
@@ -111,6 +112,12 @@ type Doer interface {
 // connect-time address validation with the operator's extra blocked ranges.
 func NewSlackClient(blocked []netip.Prefix) *http.Client {
 	return safehttp.NewClient(safehttp.Options{Timeout: SendTimeout, MaxRedirects: 0, BlockedPrefixes: blocked})
+}
+
+// NewTelegramPollClient is NewSlackClient for TelegramNotifier.Updates, which holds a request open for
+// up to wait.
+func NewTelegramPollClient(blocked []netip.Prefix, wait time.Duration) *http.Client {
+	return safehttp.NewClient(safehttp.Options{Timeout: wait + SendTimeout, MaxRedirects: 0, BlockedPrefixes: blocked})
 }
 
 // SlackNotifier posts messages to Slack Incoming Webhooks.
@@ -160,7 +167,11 @@ func post(ctx context.Context, client Doer, now func() time.Time, rawURL, conten
 // roundTrip posts body to rawURL and returns the status, the headers and at most limit bytes of the
 // answer's body. The error is reduced to a kind: the raw one carries the URL, which is a secret.
 func roundTrip(ctx context.Context, client Doer, rawURL, contentType string, body []byte, limit int64) (status int, header http.Header, answer []byte, _ *SendError) {
-	ctx, cancel := context.WithTimeout(ctx, SendTimeout)
+	return roundTripWithin(ctx, SendTimeout, client, rawURL, contentType, body, limit)
+}
+
+func roundTripWithin(ctx context.Context, timeout time.Duration, client Doer, rawURL, contentType string, body []byte, limit int64) (status int, header http.Header, answer []byte, _ *SendError) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(body))
 	if err != nil {

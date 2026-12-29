@@ -257,6 +257,17 @@ func TestIntegrationAffectedProjects(t *testing.T) {
 	if _, err := f.m.UnlinkProject(f.ctx, maint, created.ID, web); err == nil {
 		t.Fatal("unlinked twice")
 	}
+	// Linked after the end, for the record: nobody is told that a finished incident opened.
+	if _, _, err := f.m.SetStatus(f.ctx, maint, created.ID, incidents.StatusInput{Status: incidents.StatusResolved}); err != nil {
+		t.Fatal(err)
+	}
+	before := sent(created.ID)[inWeb]
+	if _, err := f.m.LinkProject(f.ctx, maint, created.ID, web); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(created.ID)[inWeb]; got != before {
+		t.Fatalf("linking a resolved incident sent %d messages", got-before)
+	}
 }
 
 // Security findings and security incidents may belong to the whole organization: owners,

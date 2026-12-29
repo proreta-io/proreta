@@ -133,6 +133,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       changePassword: async (currentPassword, newPassword) => {
         const session = await api.changePassword(currentPassword, newPassword);
         queryClient.setQueryData(queryKeys.me, session);
+        // Both end with the other sessions, and the profile shows them next to the form.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.telegramAccount });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens });
         announce();
       },
       switchOrganization: async (organizationId) => {

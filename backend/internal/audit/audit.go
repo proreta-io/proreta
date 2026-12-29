@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/netip"
 
 	"github.com/google/uuid"
@@ -36,6 +37,12 @@ func Record(ctx context.Context, tx pgx.Tx, e Entry) error {
 			m[k] = v
 		}
 		m["via"], m["tokenId"] = "api_token", id
+		e.Metadata = m
+	}
+	if via := logging.Via(ctx); via != "" {
+		m := make(map[string]any, len(e.Metadata)+1)
+		maps.Copy(m, e.Metadata)
+		m["via"] = via
 		e.Metadata = m
 	}
 	meta := []byte("{}")

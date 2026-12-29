@@ -26,9 +26,13 @@ import IncidentDetails from "./pages/incidents/IncidentDetails";
 import Incidents from "./pages/incidents/Incidents";
 import FindingDetails from "./pages/incidents/FindingDetails";
 import SecurityFindings from "./pages/incidents/SecurityFindings";
+import OnCallForm from "./pages/oncall/OnCallForm";
+import OnCallSchedule from "./pages/oncall/OnCallSchedule";
+import OnCallSchedules from "./pages/oncall/OnCallSchedules";
 import AdminAuditLog from "./pages/admin/AdminAuditLog";
 import AdminDomains from "./pages/admin/AdminDomains";
 import AdminEmail from "./pages/admin/AdminEmail";
+import AdminTelegram from "./pages/admin/AdminTelegram";
 import AdminRegistration from "./pages/admin/AdminRegistration";
 import AdminPlanForm from "./pages/admin/AdminPlanForm";
 import AdminPlans from "./pages/admin/AdminPlans";
@@ -82,6 +86,16 @@ export default function App() {
           <Route element={<RequirePermission permission="specula.read" />}>
             <Route path="/specula" element={<SpeculaPage />} />
           </Route>
+          <Route
+            element={<RequirePermission permission="organization.oncall.manage" organization />}
+          >
+            <Route path="/on-call/new" element={<OnCallForm mode="create" />} />
+            <Route path="/on-call/:id/edit" element={<OnCallForm mode="edit" />} />
+          </Route>
+          <Route element={<RequirePermission permission="organization.oncall.read" organization />}>
+            <Route path="/on-call" element={<OnCallSchedules />} />
+            <Route path="/on-call/:id" element={<OnCallSchedule />} />
+          </Route>
           <Route element={<RequirePermission permission="statuspage.read" />}>
             <Route path="/status-page" element={<StatusPageSettings />} />
           </Route>
@@ -99,6 +113,7 @@ export default function App() {
             <Route path="plans/new" element={<AdminPlanForm />} />
             <Route path="plans/:key" element={<AdminPlanForm />} />
             <Route path="email" element={<AdminEmail />} />
+            <Route path="telegram" element={<AdminTelegram />} />
             <Route path="registration" element={<AdminRegistration />} />
             <Route path="retention" element={<AdminRetention />} />
             <Route path="audit-log" element={<AdminAuditLog />} />

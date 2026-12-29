@@ -32,11 +32,13 @@ var expectedMinimum = map[Role][]string{
 	Viewer: {
 		"logout", "getMe", "getPermissions", "resendEmailVerification", "listOrganizations", "switchOrganization",
 		"changePassword", "getAccountDeletion", "deleteAccount", "acceptInvitation", "leaveOrganization", "listIdentities", "unlinkIdentity", "listAPITokens", "createAPIToken", "revokeAPIToken",
+		"getTelegramAccount", "unlinkTelegramAccount", "createTelegramAccountCode",
 		"listMonitors", "getMonitor", "getMonitorStats", "listMonitorChecks", "listMonitorGaps", "listMonitorIncidents",
 		"listChannels", "getChannel", "listMembers", "listProjects", "getProject", "listProjectMembers",
 		"listStatusPages", "getStatusPage", "listStatusPageDomains", "listSpecula", "getSpecula", "getSpeculaSlotLosses",
 		"listIncidents", "listProjectIncidents", "getIncident", "listIncidentEvents", "listIncidentFollowups", "listIncidentDeadlines",
 		"getIncidentStats", "listFindingFollowups", "getIncidentReopenWindow", "listIncidentPeople", "getIncidentTemplate", "getPostmortem", "getPostmortemTemplate", "listSecurityFindings", "getSecurityFinding", "getSecurityFindingStats",
+		"listOnCallSchedules", "listOnCallContacts", "getOnCallSchedule", "getProjectOnCall",
 	},
 	Member: {
 		"createMonitor", "updateMonitor", "deleteMonitor", "pauseMonitor", "resumeMonitor",
@@ -46,12 +48,13 @@ var expectedMinimum = map[Role][]string{
 		"requestIncidentApproval", "addIncidentDeadline", "completeIncidentDeadline", "putPostmortem", "setPostmortemStatus",
 	},
 	Maintainer: {
-		"createChannel", "updateChannel", "deleteChannel", "testChannel", "previewChannelTemplate", "getUsage",
+		"createChannel", "updateChannel", "deleteChannel", "testChannel", "createTelegramGroupCode", "previewChannelTemplate", "getUsage",
 		"decideIncidentApproval", "mergeIncident", "moveIncident", "deleteIncident", "deleteArchivedIncidents", "setPostmortemTemplate", "setIncidentTemplate", "setIncidentReopenWindow", "setFindingTemplate", "getFindingTemplate", "listInvitations", "createInvitation", "revokeInvitation", "updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "removeMember",
 		"createProject", "updateProject", "putProjectMember", "removeProjectMember",
 		"createStatusPage", "updateStatusPage", "deleteStatusPage", "addStatusPageDomain", "verifyStatusPageDomain", "setPrimaryStatusPageDomain", "removeStatusPageDomain", "setStatusPagePassword",
 		"clearStatusPagePassword", "listStatusPageComponents", "putStatusPageComponents", "previewStatusPage",
 		"createSpecula", "updateSpecula", "revokeSpecula",
+		"createOnCallSchedule", "updateOnCallSchedule", "deleteOnCallSchedule", "createOnCallOverride", "deleteOnCallOverride", "setProjectOnCall",
 		"publishIncident", "unpublishIncident", "redactIncidentEvent", "listIncidentAccess", "grantIncidentAccess", "revokeIncidentAccess",
 		"createSecurityFinding", "updateSecurityFinding", "moveSecurityFinding", "createFindingFollowup", "updateFindingFollowup", "deleteFindingFollowup",
 	},
@@ -243,6 +246,7 @@ func TestHigher(t *testing.T) {
 var expectedInProject = map[Permission][]Role{
 	"project.read":           {Owner, Maintainer, Member, Viewer},
 	"project.members.read":   {Owner, Maintainer, Member, Viewer},
+	"oncall.read":            {Owner, Maintainer, Member, Viewer},
 	"specula.read":           {Owner, Maintainer, Member, Viewer},
 	"monitor.read":           {Owner, Maintainer, Member, Viewer},
 	"incident.read":          {Owner, Maintainer, Member, Viewer},
@@ -271,6 +275,8 @@ var expectedInProject = map[Permission][]Role{
 var expectedInOrganization = map[Permission][]Role{
 	"organization.members.read":       {Owner, Maintainer, Member, Viewer},
 	"organization.statuspages.read":   {Owner, Maintainer, Member, Viewer},
+	"organization.oncall.read":        {Owner, Maintainer, Member, Viewer},
+	"organization.oncall.manage":      {Owner, Maintainer},
 	"usage.read":                      {Owner, Maintainer},
 	"project.create":                  {Owner, Maintainer},
 	"organization.members.manage":     {Owner, Maintainer},
@@ -509,8 +515,8 @@ func TestHeldAndRolesWith(t *testing.T) {
 	if got := (Actor{}).Held(); len(got) != 0 {
 		t.Errorf("nobody holds %v", got)
 	}
-	if got := (Actor{UserID: uuid.New(), Role: Member}).Held(); len(got) != 18 {
-		t.Errorf("member holds %v, want 18 permissions", got)
+	if got := (Actor{UserID: uuid.New(), Role: Member}).Held(); len(got) != 20 {
+		t.Errorf("member holds %v, want 20 permissions", got)
 	}
 	if got := ProjectPermissions("nobody"); len(got) != 0 {
 		t.Errorf("unknown role holds %v in a project", got)

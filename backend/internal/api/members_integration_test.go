@@ -94,7 +94,12 @@ var roleCalls = map[string]struct {
 	"listAPITokens":      {authz.Viewer, http.MethodGet, "/api/v1/auth/api-tokens", ""},
 	"createAPIToken":     {authz.Viewer, http.MethodPost, "/api/v1/auth/api-tokens", `{"name":"role matrix","scope":"read","expiresInDays":1}`},
 	"revokeAPIToken":     {authz.Viewer, http.MethodDelete, "/api/v1/auth/api-tokens/0192b9c4-7c5e-7000-8000-0000000000ff", ""},
-	"getPermissions":     {authz.Viewer, http.MethodGet, "/api/v1/permissions", ""},
+	// Any role; without a bot in this server the codes end in 409.
+	"getTelegramAccount":        {authz.Viewer, http.MethodGet, "/api/v1/telegram/account", ""},
+	"unlinkTelegramAccount":     {authz.Viewer, http.MethodDelete, "/api/v1/telegram/account", ""},
+	"createTelegramAccountCode": {authz.Viewer, http.MethodPost, "/api/v1/telegram/account/codes", ""},
+	"createTelegramGroupCode":   {authz.Maintainer, http.MethodPost, "/api/v1/telegram/group-codes", `{}`},
+	"getPermissions":            {authz.Viewer, http.MethodGet, "/api/v1/permissions", ""},
 	// Any role; without email in this server it ends in 404.
 	"resendEmailVerification": {authz.Viewer, http.MethodPost, "/api/v1/auth/resend-verification", ""},
 	// Status page: settings readable by everyone, changes for maintainers and owners.
@@ -139,6 +144,16 @@ var roleCalls = map[string]struct {
 	"getSpeculaSlotLosses":       {authz.Viewer, http.MethodGet, "/api/v1/specula/{id}/slot-losses", ""},
 	"updateSpecula":              {authz.Maintainer, http.MethodPatch, "/api/v1/specula/{id}", `{"name":"x"}`},
 	"revokeSpecula":              {authz.Maintainer, http.MethodDelete, "/api/v1/specula/{id}", ""},
+	"listOnCallSchedules":        {authz.Viewer, http.MethodGet, "/api/v1/on-call/schedules", ""},
+	"listOnCallContacts":         {authz.Viewer, http.MethodGet, "/api/v1/on-call/contacts", ""},
+	"createOnCallSchedule":       {authz.Maintainer, http.MethodPost, "/api/v1/on-call/schedules", `{"name":"role matrix","rotation":{"timeZone":"UTC","shifts":[{"name":"All","start":"09:00","end":"09:00","days":[1],"userIds":["0192b9c4-7c5e-7000-8000-0000000000ad"],"turnDays":7,"firstDay":"2026-01-05"}]}}`},
+	"getOnCallSchedule":          {authz.Viewer, http.MethodGet, "/api/v1/on-call/schedules/{id}", ""},
+	"updateOnCallSchedule":       {authz.Maintainer, http.MethodPatch, "/api/v1/on-call/schedules/{id}", `{"name":"x"}`},
+	"deleteOnCallSchedule":       {authz.Maintainer, http.MethodDelete, "/api/v1/on-call/schedules/{id}", ""},
+	"createOnCallOverride":       {authz.Maintainer, http.MethodPost, "/api/v1/on-call/schedules/{id}/overrides", `{"userId":"0192b9c4-7c5e-7000-8000-0000000000ad","startsAt":"2026-01-05T00:00:00Z","endsAt":"2026-01-06T00:00:00Z"}`},
+	"deleteOnCallOverride":       {authz.Maintainer, http.MethodDelete, "/api/v1/on-call/schedules/{id}/overrides/{domainId}", ""},
+	"getProjectOnCall":           {authz.Viewer, http.MethodGet, "/api/v1/projects/{id}/on-call", ""},
+	"setProjectOnCall":           {authz.Maintainer, http.MethodPut, "/api/v1/projects/{id}/on-call", `{"scheduleId":null}`},
 	"listMembers":                {authz.Viewer, http.MethodGet, "/api/v1/members", ""},
 	"updateMember":               {authz.Maintainer, http.MethodPatch, "/api/v1/members/{id}", `{"role":"viewer"}`},
 	"setMemberIncidentAccess":    {authz.Maintainer, http.MethodPut, "/api/v1/members/{id}/incident-access", `{"incidentAccess":"read"}`},
@@ -267,7 +282,7 @@ func TestIntegrationRoleMatrix(t *testing.T) {
 	// project invitation follows the project role (see TestIntegrationProjectInvitationPermissions).
 	orgScoped := map[string]bool{}
 	for _, op := range []string{"updateMember", "setMemberIncidentAccess", "setMemberSecurityAccess", "setPostmortemTemplate", "setIncidentTemplate", "setIncidentReopenWindow", "setFindingTemplate", "deleteIncident", "deleteArchivedIncidents", "createOrganizationIncident", "removeMember", "createInvitation",
-		"getUsage", "createProject", "deleteOrganization", "createSpecula", "updateSpecula", "revokeSpecula", "listAuthDomains", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
+		"getUsage", "createProject", "deleteOrganization", "createSpecula", "updateSpecula", "revokeSpecula", "listAuthDomains", "listOnCallSchedules", "listOnCallContacts", "getOnCallSchedule", "createOnCallSchedule", "updateOnCallSchedule", "deleteOnCallSchedule", "createOnCallOverride", "deleteOnCallOverride", "createAuthDomain", "updateAuthDomain", "deleteAuthDomain",
 		// The request of the matrix names no project, which makes the page organization-level.
 		"createStatusPage"} {
 		orgScoped[strings.ToLower(op)] = true

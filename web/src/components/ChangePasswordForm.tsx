@@ -104,7 +104,10 @@ export default function ChangePasswordForm({ forced = false }: { forced?: boolea
       await auth.changePassword(askCurrent ? values.current : undefined, values.next);
       setValues(EMPTY);
       setShown(false);
-      if (!forced) toast("Password changed. Your other devices were signed out.");
+      if (!forced)
+        toast(
+          "Password changed. Your other devices were signed out. If you use Telegram, connect it again.",
+        );
     } catch (err) {
       const mapped = passwordChangeErrors(err);
       if (!askCurrent && mapped.fields.current) {

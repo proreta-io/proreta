@@ -77,6 +77,8 @@ import PostmortemPanel from "./PostmortemPanel";
 import SecurityPanel from "./SecurityPanel";
 import {
   FeatureUnavailable,
+  firstMatches,
+  INCOMPLETE_LIST,
   IncidentStatusBadge,
   MoveDialog,
   SeverityBadge,
@@ -604,19 +606,20 @@ function MergeDialog({
   const [target, setTarget] = useState("");
   const open = useQuery({
     // Not the list page's key: that cache holds pages of an infinite query.
-    queryKey: [...incidentKeys.list(i.projectId ?? undefined, {}), "picker"],
-    queryFn: () => listManagedIncidents(i.projectId ?? undefined, {}),
+    queryKey: [...incidentKeys.list(i.projectId ?? undefined, {}), "merge picker"],
+    queryFn: () =>
+      firstMatches(
+        (cursor) => listManagedIncidents(i.projectId ?? undefined, {}, cursor),
+        (x) =>
+          x.status !== "resolved" &&
+          !x.mergedIntoId &&
+          !x.archivedAt &&
+          x.projectId === i.projectId &&
+          x.visibility === "tenant" &&
+          (x.source === "manual" || x.source === "monitor"),
+      ),
   });
-  const options = (open.data?.items ?? []).filter(
-    (x) =>
-      x.id !== i.id &&
-      x.status !== "resolved" &&
-      !x.mergedIntoId &&
-      !x.archivedAt &&
-      x.projectId === i.projectId &&
-      x.visibility === "tenant" &&
-      (x.source === "manual" || x.source === "monitor"),
-  );
+  const options = (open.data?.items ?? []).filter((x) => x.id !== i.id);
   const merge = useMutation({
     mutationFn: () => mergeIncident(i.id, target),
     onSuccess: onDone,
@@ -639,7 +642,7 @@ function MergeDialog({
         This incident is hidden behind the one you pick and its monitors move over. A manual
         incident is resolved; an automatic one closes with its check, without a notification.
       </p>
-      <Field label="Merge into">
+      <Field label="Merge into" hint={open.data?.more ? INCOMPLETE_LIST : undefined}>
         {(c) => (
           <Select {...c} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Choose an open incident</option>

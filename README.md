@@ -28,13 +28,16 @@ Proreta follows semantic versioning. The API contract ([api/openapi.yaml](api/op
 | `api/openapi.yaml` | API contract, the source of truth for the Go server and the TypeScript client |
 | `web/` | React single-page app (Vite, TypeScript) |
 | `deploy/helm/proreta/` | Helm chart; `deploy/helm/proreta-specula/` is the chart of the Specula executor |
+| `deploy/compose/` | Docker Compose setup for one server |
 | `docs/` | Operator documentation ([index](docs/README.md)) |
 
 ## Installing
 
-Proreta runs on Kubernetes with the Helm chart in [deploy/helm/proreta](deploy/helm/proreta/README.md). Follow the **[installation guide](docs/install.md)**: prerequisites, the exact commands, upgrades, uninstalling and troubleshooting.
+On one server (a VPS), use Docker Compose: **[installing with Docker](docs/install-docker.md)**. PostgreSQL and TLS are included.
 
-Prerequisites in short:
+On Kubernetes, use the Helm chart in [deploy/helm/proreta](deploy/helm/proreta/README.md). Follow the **[installation guide](docs/install.md)**: prerequisites, the exact commands, upgrades, uninstalling and troubleshooting.
+
+Kubernetes prerequisites in short:
 - Kubernetes 1.29 or newer, `amd64` or `arm64` nodes, Helm 3.
 - **Gateway API only:** the Gateway API CRDs (v1.2 or newer), a Gateway controller and a Gateway with an HTTPS listener (TLS is the Gateway's job). The chart creates an `HTTPRoute`; Ingress is not supported.
 - An external PostgreSQL 16 (the version CI tests) and a login with `CREATEROLE` and `CREATEDB` for the one-time bootstrap (no superuser needed; only the `citext` extension is used). A bundled database is not part of the chart.

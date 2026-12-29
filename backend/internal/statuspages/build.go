@@ -59,10 +59,14 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 			return Snapshot{}, fmt.Errorf("statuspages: incidents: %w", err)
 		}
 	}
+	up, err := recoveries(ctx, tx, incidents)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	byMonitor := map[uuid.UUID][]Interval{}
 	for _, inc := range incidents {
 		if inc.MonitorID != nil {
-			byMonitor[*inc.MonitorID] = append(byMonitor[*inc.MonitorID], Interval{Start: inc.StartedAt, End: inc.ResolvedAt})
+			byMonitor[*inc.MonitorID] = append(byMonitor[*inc.MonitorID], without(Interval{Start: inc.StartedAt, End: inc.ResolvedAt}, up[inc.ID])...)
 		}
 	}
 
@@ -152,6 +156,37 @@ func build(ctx context.Context, tx pgx.Tx, q *statuspagesdb.Queries, tenantID uu
 		snap.PastIncidents = snap.PastIncidents[:MaxPastIncidents]
 	}
 	return snap, nil
+}
+
+// recoveries returns, for each reopened incident, the times its monitor was up between a recovery
+// and the failure that reopened it, in order.
+func recoveries(ctx context.Context, tx pgx.Tx, incidents []statuspagesdb.RecentIncidentsRow) (map[uuid.UUID][]Interval, error) {
+	if len(incidents) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(incidents))
+	for i, inc := range incidents {
+		ids[i] = inc.ID
+	}
+	// Not a sqlc query: sqlc cannot resolve the columns of a function returning a table.
+	rows, err := tx.Query(ctx, `SELECT incident_id, up_from, up_until FROM status_page_incident_recoveries($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("statuspages: recoveries: %w", err)
+	}
+	defer rows.Close()
+	out := map[uuid.UUID][]Interval{}
+	for rows.Next() {
+		var id uuid.UUID
+		var from, until time.Time
+		if err := rows.Scan(&id, &from, &until); err != nil {
+			return nil, fmt.Errorf("statuspages: recoveries: %w", err)
+		}
+		out[id] = append(out[id], Interval{Start: from, End: &until})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("statuspages: recoveries: %w", err)
+	}
+	return out, nil
 }
 
 // MaxPastIncidents is how many resolved incidents a snapshot lists.
