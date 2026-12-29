@@ -128,6 +128,7 @@ email_settings.18 test_error text
 email_settings.19 test_error_code integer
 email_settings.20 updated_at timestamp with time zone not null default now()
 email_settings.21 updated_by uuid
+email_settings.22 require_verified_email boolean not null default false
 email_verifications.1 token_hash bytea not null
 email_verifications.2 user_id uuid not null
 email_verifications.3 email citext not null
@@ -706,6 +707,7 @@ email_settings email_settings_password_key_id_check CHECK ((length(password_key_
 email_settings email_settings_password_sealed_check CHECK ((octet_length(password_sealed) <= 1024))
 email_settings email_settings_pkey PRIMARY KEY (id)
 email_settings email_settings_port_check CHECK (((port >= 1) AND (port <= 65535)))
+email_settings email_settings_require_verified_check CHECK (((NOT require_verified_email) OR send_email_verification))
 email_settings email_settings_test_error_check CHECK ((length(test_error) <= 40))
 email_settings email_settings_tls_check CHECK ((tls = ANY (ARRAY['starttls'::text, 'tls'::text, 'none'::text])))
 email_settings email_settings_username_check CHECK ((length(username) <= 256))
@@ -1437,6 +1439,7 @@ telegram_messages owner_stale_buttons cmd=* permissive=true to=proreta_owner usi
 telegram_messages tenant_isolation cmd=* permissive=true to=public using (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) check (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 
 -- triggers
+CREATE TRIGGER email_settings_drop_requirement BEFORE UPDATE ON public.email_settings FOR EACH ROW WHEN ((new.require_verified_email AND (NOT new.send_email_verification))) EXECUTE FUNCTION email_settings_drop_requirement()
 CREATE TRIGGER incident_events_append_only BEFORE DELETE OR UPDATE ON public.incident_events FOR EACH ROW EXECUTE FUNCTION incident_events_append_only()
 CREATE TRIGGER incident_events_no_truncate BEFORE TRUNCATE ON public.incident_events FOR EACH STATEMENT EXECUTE FUNCTION incident_events_append_only()
 CREATE TRIGGER incidents_sync BEFORE INSERT OR UPDATE ON public.incidents FOR EACH ROW EXECUTE FUNCTION incidents_sync()
@@ -1456,6 +1459,7 @@ admin_delete_user(uuid,uuid,uuid,inet) owner=proreta_owner definer=true acl=pror
 admin_email_settings_clear(uuid,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_settings_get(uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_settings_set_features(uuid,boolean,boolean,boolean,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
+admin_email_settings_set_switches(uuid,boolean,boolean,boolean,boolean,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_settings_update(uuid,text,integer,text,text,text,bytea,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_email_test_request(uuid,text,uuid,inet) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 admin_get_tenant(uuid,uuid) owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
@@ -1508,9 +1512,11 @@ compute_rollups(timestamp with time zone,timestamp with time zone) owner=proreta
 compute_rollups_catch_up(integer,integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 detach_expired_partition(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 drop_detached_partition(text) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+email_settings_drop_requirement() owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 email_settings_features() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 email_settings_for_jobs() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 email_settings_record_test(uuid,boolean,text,integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
+email_settings_require_verified() owner=proreta_owner definer=true acl=proreta_api=X/proreta_owner,proreta_owner=X/proreta_owner
 email_settings_test_state(email_settings) owner=proreta_owner definer=false acl=proreta_owner=X/proreta_owner
 enqueue_incident_reminders(integer) owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
 ensure_partitions() owner=proreta_owner definer=true acl=proreta_owner=X/proreta_owner,proreta_worker=X/proreta_owner
@@ -1830,13 +1836,22 @@ END
 $function$
 CREATE OR REPLACE FUNCTION public.admin_email_settings_set_features(p_actor uuid, p_invitations boolean, p_verification boolean, p_reset boolean, p_audit_id uuid, p_ip inet)
  RETURNS boolean
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT admin_email_settings_set_switches(p_actor, p_invitations, p_verification, p_reset, NULL, p_audit_id, p_ip)
+$function$
+CREATE OR REPLACE FUNCTION public.admin_email_settings_set_switches(p_actor uuid, p_invitations boolean, p_verification boolean, p_reset boolean, p_require_verified boolean, p_audit_id uuid, p_ip inet)
+ RETURNS boolean
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-    s        email_settings%ROWTYPE;
-    v_tenant uuid;
+    s         email_settings%ROWTYPE;
+    v_require boolean;
+    v_tenant  uuid;
 BEGIN
     PERFORM admin_require_platform_admin(p_actor);
     IF p_invitations IS NULL OR p_verification IS NULL OR p_reset IS NULL THEN
@@ -1846,18 +1861,21 @@ BEGIN
     IF (p_invitations OR p_verification OR p_reset) AND NOT (s.host <> '' AND s.tested_version IS NOT DISTINCT FROM s.connection_version) THEN
         RAISE EXCEPTION 'admin: the settings have not passed a test' USING ERRCODE = 'PRA10';
     END IF;
-    IF s.send_invitations = p_invitations AND s.send_email_verification = p_verification AND s.allow_password_reset = p_reset THEN
+    v_require := COALESCE(p_require_verified, s.require_verified_email) AND p_verification;
+    IF s.send_invitations = p_invitations AND s.send_email_verification = p_verification AND s.allow_password_reset = p_reset
+       AND s.require_verified_email = v_require THEN
         RETURN false;
     END IF;
     UPDATE email_settings AS e
     SET send_invitations = p_invitations, send_email_verification = p_verification, allow_password_reset = p_reset,
-        updated_at = now(), updated_by = p_actor
+        require_verified_email = v_require, updated_at = now(), updated_by = p_actor
     WHERE e.id;
     v_tenant := auth_login_tenant(p_actor);
     IF v_tenant IS NOT NULL THEN
         PERFORM admin_audit(v_tenant, p_actor, p_audit_id, 'admin.email_settings.updated', 'email_settings', 'email',
                             jsonb_build_object('changed', jsonb_build_array('switches'), 'sendInvitations', p_invitations,
-                                               'sendEmailVerification', p_verification, 'allowPasswordReset', p_reset), p_ip);
+                                               'sendEmailVerification', p_verification, 'allowPasswordReset', p_reset,
+                                               'requireVerifiedEmail', v_require), p_ip);
     END IF;
     RETURN true;
 END
@@ -3464,6 +3482,16 @@ BEGIN
     RETURN true;
 END
 $function$
+CREATE OR REPLACE FUNCTION public.email_settings_drop_requirement()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+    NEW.require_verified_email := false;
+    RETURN NEW;
+END
+$function$
 CREATE OR REPLACE FUNCTION public.email_settings_features()
  RETURNS TABLE(enabled boolean, send_invitations boolean, send_email_verification boolean, allow_password_reset boolean)
  LANGUAGE sql
@@ -3501,6 +3529,14 @@ BEGIN
     WHERE s.connection_version = p_version AND s.host <> '' AND s.test_requested_at IS NOT NULL;
     RETURN FOUND;
 END
+$function$
+CREATE OR REPLACE FUNCTION public.email_settings_require_verified()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    SELECT s.require_verified_email FROM email_settings AS s
 $function$
 CREATE OR REPLACE FUNCTION public.email_settings_test_state(s email_settings)
  RETURNS text

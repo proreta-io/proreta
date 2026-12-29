@@ -508,6 +508,7 @@ function sessionInfo(): S["SessionInfo"] {
     emailInvitations: false,
     linkedBySignIn: false,
     currentPasswordRequired: true,
+    emailVerificationRequired: false,
     csrfToken: "mock-csrf",
     expiresAt: day(-7),
     features: ["incident_management"],

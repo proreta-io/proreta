@@ -19,6 +19,7 @@ const settings = (over: Partial<AdminEmailSettings> = {}): AdminEmailSettings =>
   sendInvitations: false,
   sendEmailVerification: false,
   allowPasswordReset: false,
+  requireVerifiedEmail: false,
   tested: false,
   testedAt: null,
   lastTest: null,
@@ -67,6 +68,7 @@ describe("admin email page", () => {
       "Send invitation links by email",
       "Send email verification at registration",
       "Allow password reset by email",
+      "Require a verified email",
     ]) {
       const box = screen.getByRole("checkbox", { name });
       expect(box).not.toBeChecked();
@@ -242,6 +244,42 @@ describe("admin email page", () => {
       sendEmailVerification: false,
       allowPasswordReset: true,
     });
+  });
+
+  it("requires a verified email only while verification is on", async () => {
+    let state = configured({ tested: true, testedAt: "2026-11-16T09:01:02Z", lastTest: succeeded });
+    const mock = mockApi({
+      ...asAdmin,
+      "GET /api/v1/admin/email": () => json(state),
+      "PUT /api/v1/admin/email/features": async (r) => {
+        const body = (await r.clone().json()) as Partial<AdminEmailSettings>;
+        state = { ...state, ...body };
+        state.requireVerifiedEmail &&= state.sendEmailVerification;
+        return json(state);
+      },
+    });
+    renderApp("/admin/email");
+    const required = await screen.findByRole("checkbox", { name: "Require a verified email" });
+    const verification = screen.getByRole("checkbox", {
+      name: "Send email verification at registration",
+    });
+    expect(required).toBeDisabled();
+    expect(screen.getByText(/also affects people who already have an account/)).toBeInTheDocument();
+    await userEvent.click(verification);
+    await waitFor(() => expect(required).toBeEnabled());
+    await userEvent.click(required);
+    await waitFor(() => expect(required).toBeChecked());
+    const sent = requests(mock, "PUT", "/api/v1/admin/email/features")[1]!;
+    expect(await sent.clone().json()).toEqual({
+      sendInvitations: false,
+      sendEmailVerification: true,
+      allowPasswordReset: false,
+      requireVerifiedEmail: true,
+    });
+    await waitFor(() => expect(verification).toBeEnabled());
+    await userEvent.click(verification);
+    await waitFor(() => expect(required).not.toBeChecked());
+    expect(required).toBeDisabled();
   });
 
   it("removes the server after a confirmation", async () => {

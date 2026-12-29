@@ -175,3 +175,81 @@ func TestIntegrationEmailSettings(t *testing.T) {
 		t.Fatalf("password after clearing: %d bytes, err = %v", sealed, err)
 	}
 }
+
+// Requiring a verified email is on only while verification is on: whatever turns verification off
+// turns it off too, also through the functions the previous version calls.
+func TestIntegrationRequireVerifiedEmail(t *testing.T) {
+	env := pgtest.New(t, pgtest.DBName("requireverified"))
+	ctx := context.Background()
+	admin := env.AdminConn(t)
+	api := env.Conn(t, env.APIURL)
+	seedPlatform(t, admin)
+
+	state := func() (verification, required bool) {
+		t.Helper()
+		if err := api.QueryRow(ctx, `SELECT send_email_verification, email_settings_require_verified() FROM email_settings_features()`).Scan(&verification, &required); err != nil {
+			t.Fatal(err)
+		}
+		return verification, required
+	}
+	set := func(verification bool, required any) error {
+		_, err := api.Exec(ctx, `SELECT admin_email_settings_set_switches($1, false, $2, false, $3, gen_random_uuid(), NULL)`, userPlatform, verification, required)
+		return err
+	}
+	// configure stores a tested server with both switches on.
+	configure := func() {
+		t.Helper()
+		pgtest.MustExec(t, admin, `UPDATE email_settings SET host = 'smtp.example.com', from_header = 'p@example.com', tested_version = connection_version, tested_at = now()`)
+		if err := set(true, true); err != nil {
+			t.Fatal(err)
+		}
+		if v, r := state(); !v || !r {
+			t.Fatalf("both switches on: verification=%t required=%t", v, r)
+		}
+	}
+
+	if _, r := state(); r {
+		t.Fatal("required on a fresh installation")
+	}
+	if _, err := api.Exec(ctx, `SELECT admin_email_settings_set_switches($1, false, false, false, true, gen_random_uuid(), NULL)`, userOwnerA); sqlState(err) != "PRA01" {
+		t.Fatalf("regular user: err = %v, want PRA01", err)
+	}
+	if err := set(true, true); sqlState(err) != "PRA10" {
+		t.Fatalf("before a test: err = %v, want PRA10", err)
+	}
+
+	for name, off := range map[string]string{
+		"switches":                    `SELECT admin_email_settings_set_switches($1, false, false, false, NULL, gen_random_uuid(), NULL)`,
+		"switches, requirement asked": `SELECT admin_email_settings_set_switches($1, false, false, false, true, gen_random_uuid(), NULL)`,
+		"switches, previous version":  `SELECT admin_email_settings_set_features($1, true, false, true, gen_random_uuid(), NULL)`,
+		"changed connection":          `SELECT admin_email_settings_update($1, 'other.example.com', 587, 'starttls', 'p@example.com', '', NULL, '', gen_random_uuid(), NULL)`,
+		"removed server":              `SELECT admin_email_settings_clear($1, gen_random_uuid(), NULL)`,
+	} {
+		configure()
+		if _, err := api.Exec(ctx, off, userPlatform); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if v, r := state(); v || r {
+			t.Errorf("%s: verification=%t required=%t, want both off", name, v, r)
+		}
+	}
+
+	// The previous version keeps the requirement while verification stays on, and so does a NULL.
+	configure()
+	if _, err := api.Exec(ctx, `SELECT admin_email_settings_set_features($1, true, true, true, gen_random_uuid(), NULL)`, userPlatform); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v, r := state(); !v || !r {
+		t.Fatalf("unrelated change: verification=%t required=%t, want both on", v, r)
+	}
+	// Off on its own leaves verification on.
+	if err := set(true, false); err != nil {
+		t.Fatal(err)
+	}
+	if v, r := state(); !v || r {
+		t.Fatalf("requirement off: verification=%t required=%t", v, r)
+	}
+}

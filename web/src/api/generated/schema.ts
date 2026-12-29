@@ -85,7 +85,8 @@ export interface paths {
      *     `owner` and a session, sets the session cookie and answers like login (the user is
      *     logged in). When the platform admin turned address verification on
      *     (`emailVerificationEnabled`), a verification email for the address is queued in the same
-     *     transaction; nothing depends on it being used.
+     *     transaction. An unverified person can do everything unless the platform admin requires a
+     *     verified email (`emailVerificationRequired` of the session).
      *
      *     The email is trimmed and lowercased; it must be 3-254 characters of `a-z 0-9 @` and `._+-!#$%&'*\/=?^{|}~`
      *     (the characters a login may contain) with one `@`, a non-empty local part and a domain
@@ -629,6 +630,9 @@ export interface paths {
      *     `notificationsEnabled` sends to the active channels of the monitor's own project only
      *     (not to organization-wide ones).
      *
+     *     Fails with 403 `urn:proreta:problem:email-not-verified` while the platform admin requires a verified
+     *     email and the address of the caller is not verified.
+     *
      *     Fails with 409 `urn:proreta:problem:plan-limit-reached` (`limit` is `monitors` or
      *     `heartbeats`) when the organization already has as many monitors of that type as its plan
      *     allows (deleted monitors do not count, see `GET /api/v1/usage`), and with 503 when the
@@ -990,6 +994,9 @@ export interface paths {
      *     `channels`) when the organization already has as many channels as its plan allows (deleted
      *     channels do not count). The channel belongs to `projectId` (the Default project when
      *     omitted) or, with `organizationWide: true`, to the whole organization.
+     *
+     *     Fails with 403 `urn:proreta:problem:email-not-verified` while the platform admin requires a verified
+     *     email and the address of the caller is not verified.
      */
     post: operations["createChannel"];
     delete?: never;
@@ -1632,6 +1639,9 @@ export interface paths {
      *     is `members`) when members plus open invitations already reach it. Audited as
      *     `member.invited` (without the token or the address; `emailed` says whether a message
      *     was queued; `projectId` for a project invitation).
+     *
+     *     Fails with 403 `urn:proreta:problem:email-not-verified` while the platform admin requires a verified
+     *     email and the address of the caller is not verified.
      *
      *     **Email.** Sending is possible only when the installation has a tested mail server
      *     (`emailEnabled` in `GET /api/v1/auth/providers`); otherwise a request that asks for it is
@@ -3188,7 +3198,7 @@ export interface paths {
     get?: never;
     /**
      * Turn the email features on or off
-     * @description Sets the three switches, all off by default. Turning one on needs a successful test
+     * @description Sets the switches, all off by default. Turning one on needs a successful test
      *     message for the current connection settings (409
      *     `urn:proreta:problem:email-settings-conflict` otherwise); turning them off is always allowed. Audited as
      *     `admin.email_settings.updated`. Platform admins only.
@@ -4629,6 +4639,14 @@ export interface components {
        */
       emailInvitations: boolean;
       /**
+       * @description True while the platform admin requires a verified email and the address of this person is
+       *     not verified. `POST /api/v1/monitors`, `POST /api/v1/channels` and
+       *     `POST /api/v1/invitations` then answer 403 `urn:proreta:problem:email-not-verified`.
+       *     Everything else works. Always false for a platform admin and for a login that is not
+       *     an email address.
+       */
+      emailVerificationRequired: boolean;
+      /**
        * @description True only in the session opened by the provider sign-in that linked the provider to an
        *     existing account which kept its password. The client then tells the user that the
        *     account existed before. False when the link removed the password, for an account the
@@ -4681,7 +4699,8 @@ export interface components {
        *     by an identity provider that reported it verified. Always false for a login that is not
        *     an email address (the system admin). Verification emails are sent only when
        *     `emailVerificationEnabled` is true in `GET /api/v1/auth/providers`; a user of an installation
-       *     without email stays unverified, and nothing depends on it.
+       *     without email stays unverified. `emailVerificationRequired` of the session says whether
+       *     that blocks something.
        */
       emailVerified: boolean;
     };
@@ -6073,6 +6092,11 @@ export interface components {
       sendEmailVerification: boolean;
       /** @description Offer the forgot-password flow */
       allowPasswordReset: boolean;
+      /**
+       * @description Refuse to create a monitor, a notification channel or an invitation while the address of
+       *     the person is not verified. On only while `sendEmailVerification` is on.
+       */
+      requireVerifiedEmail: boolean;
       /** @description Whether a test message succeeded with the current connection settings. Any change of host, port, tls, from, username or password makes this false. */
       tested: boolean;
       /**
@@ -6184,6 +6208,11 @@ export interface components {
       sendInvitations: boolean;
       sendEmailVerification: boolean;
       allowPasswordReset: boolean;
+      /**
+       * @description Omit to keep the stored value. True needs `sendEmailVerification` true (422 otherwise).
+       *     It goes off when `sendEmailVerification` goes off.
+       */
+      requireVerifiedEmail?: boolean;
     };
     AdminRegistrationSettings: {
       /** @description Whether registration is open now */
@@ -7659,6 +7688,7 @@ export interface components {
      *     | `urn:proreta:problem:forbidden` | 403 | The role (in the organization or the project) or the platform-admin flag does not allow the operation |
      *     | `urn:proreta:problem:account-suspended` | 403 | The organization was suspended or deleted by the platform admin |
      *     | `urn:proreta:problem:password-change-required` | 403 | The password was issued by somebody else and must be changed first (`mustChangePassword` of the session); only `GET /auth/me`, `POST /auth/logout` and `POST /auth/password` work until then |
+     *     | `urn:proreta:problem:email-not-verified` | 403 | The platform admin requires a verified email for this operation and the address of the person is not verified (`emailVerificationRequired` of the session) |
      *     | `urn:proreta:problem:registration-disabled` | 403 | Self-service registration is turned off |
      *     | `urn:proreta:problem:password-login-disabled` | 403 | Password sign-in is turned off for this user |
      *     | `urn:proreta:problem:domain-not-verified` | 403 | The sign-in domain was not proven by a recent Google Workspace sign-in |
@@ -12720,6 +12750,7 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       default: components["responses"]["Error"];
     };
   };
