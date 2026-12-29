@@ -627,7 +627,7 @@ func TestIntegrationMemberManagement(t *testing.T) {
 // Two owners demoting each other at the same time: the tenant row lock serialises them, so the
 // organization keeps one owner.
 func TestIntegrationConcurrentOwnerDemotion(t *testing.T) {
-	env := pgtest.New(t, pgtest.DBName("ownerrace"))
+	env := pgtest.New(t, pgtest.DBName("apiownerrace"))
 	c := newRegistrationServer(t, env, membersOpts(), true, &lockedBuffer{})
 	oCookie, oCSRF, _ := c.register("a@example.com")
 	a := withCSRF(oCookie, oCSRF)

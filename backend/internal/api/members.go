@@ -26,6 +26,10 @@ func (e *roleError) Error() string { return fmt.Sprintf("forbidden: needs role %
 // errPasswordChangeRequired is a request refused because the user has to change the password first.
 var errPasswordChangeRequired = errors.New("password change required")
 
+// verifiedEmailOperations are refused to a person with an unverified address while the platform admin
+// requires a verified one. The platform admin's own operations are not among them.
+var verifiedEmailOperations = map[string]bool{"CreateMonitor": true, "CreateChannel": true, "CreateTelegramGroupCode": true, "CreateInvitation": true}
+
 // authorize is the strict-handler middleware that applies the operation table of internal/authz
 // to every operation by its operation id: unknown operations are refused, public ones pass, and
 // every other one needs a session whose permissions cover the operation: through the
@@ -68,6 +72,11 @@ func (s *server) authorize(f gen.StrictHandlerFunc, operationID string) gen.Stri
 		if !allowed {
 			s.log.WarnContext(ctx, "operation refused by role", "operation", operationID, "role", p.Role, "required", string(needRole))
 			return nil, &roleError{required: needRole}
+		}
+		if verifiedEmailOperations[operationID] {
+			if err := s.auth.RequireVerifiedEmail(ctx, p.UserID); err != nil {
+				return nil, err
+			}
 		}
 		return f(ctx, w, r, req)
 	}

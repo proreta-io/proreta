@@ -27,11 +27,26 @@ With "Send email verification" on, a person who registers with a password gets a
 - The link page works in any browser, signed in or not: the token is the proof. Unknown, expired, used and replaced tokens all get the same answer, and failed attempts are limited per client address.
 - Resending is limited to one email a minute and five a day per user.
 - The system admin's login and a user created by an OAuth sign-in are not asked: the latter is verified by the provider when the account is created. A person who links a provider later is verified the same way, and if the address was not verified before that sign-in, the account's password is removed at that moment (see [sign-in with Google and GitHub](oauth.md#how-it-works-for-users)). Turning on "Send email verification" and getting addresses verified is the way to keep the password.
-- **Nothing depends on verification.** An unverified user can do everything a verified one can; making verification a condition of anything (for example creating monitors) is not implemented. The banner is a reminder.
+- **By default nothing depends on verification.** An unverified user can do everything a verified one can, and the banner is a reminder. The switch ["Require a verified email"](#requiring-a-verified-email) changes that.
 - Audit: `auth.email_verification_requested` when a user asks for the link again, `auth.email_verified` when a link is used. Neither holds the address.
 - With the switch off nothing changes from the user's side: no banner, no message, and `POST /api/v1/auth/resend-verification` and `/auth/verify-email` answer 404 (links sent earlier stop working while it is off and work again, until they expire, if it is turned back on; turning it off deletes nothing).
 
 An address that was registered before verification was turned on stays unverified until its owner asks for the link from the banner.
+
+### Requiring a verified email
+The switch **Require a verified email** is off by default. You can turn it on only while "Send email verification" is on. While it is on, a person whose address is not verified cannot create:
+
+- a monitor
+- a notification channel, and a link to a Telegram group
+- an invitation, into the organization or into a project, with or without an email
+
+The API answers 403 `urn:proreta:problem:email-not-verified`. The rule applies to a session, to an API token and to the MCP tools, because each of them acts as the person. Everything else works, also reading, editing and deleting. The web app shows a banner with the button **Send verification email**.
+
+- **The switch affects existing people.** An account that was registered before you turned verification on is not verified. Its owner must ask for a link from the banner. Existing monitors keep running.
+- **Exempt:** platform admins, and logins that are not an email address. What a platform admin does in the admin panel is not affected.
+- **The requirement goes off with verification.** This happens when you turn "Send email verification" off, change the connection or remove the server. After a new successful test, turn both switches on again.
+- The API reads the state of the person from the database for each request, so a verified person can continue at once. The switch itself has the delay in [Several replicas](#several-replicas). If the API cannot read the switch, it uses the last value that it read. It has no such value after a start, and after a change of the email settings that this replica served. Then it refuses nothing until it can read the switch.
+- To find the people that the switch affects, run this query as a database administrator: `SELECT count(*) FROM users WHERE email_verified_at IS NULL AND email LIKE '%@%' AND status = 'active' AND NOT is_platform_admin AND NOT is_system_admin;`
 
 ## Forgotten passwords
 With "Allow password reset" on (and the password form on, `config.passwordLoginEnabled`), the sign-in page offers **Forgot your password?**. The user enters their address and always sees the same answer ("if that address has an account, a link is on its way"); the API answers 202 whether or not the address is registered, so the form cannot be used to find out who has an account. The platform admin's **temporary password** action in the admin panel is independent of email: it stays as it is and is always available, and it is the way for users on an installation without email.
@@ -50,9 +65,10 @@ Sign in as the platform admin and open **Admin → Email**. Nothing is needed in
 
 1. **Connection.** Enter host, port, TLS mode, sender (`proreta@example.com` or `Proreta <proreta@example.com>`) and, if the server needs one, username and password. Saving does not send anything.
 2. **Send a test email.** The panel queues a real message to an address you give (default: your own login when it is an address). `jobs` sends it, once and without retries, through the same code that sends every other message, and records the result; the panel polls and shows the time and outcome (see [Troubleshooting](#troubleshooting)). The panel allows one test every 10 seconds and 20 per hour (429 beyond that). Only a successful test of the **current** connection settings counts: changing the host, port, TLS mode, sender, username or password forgets it and turns all switches off.
-3. **Switches.** The three switches are off by default and cannot be turned on until a test succeeded:
+3. **Switches.** The four switches are off by default and cannot be turned on until a test succeeded:
    - *Send invitation links by email*: the invite dialog's "Send by email" box is pre-checked. (Once the server is tested a maintainer can always email an invitation by checking the box; the switch only sets the default.)
    - *Send email verification*: a verification message at registration.
+   - *Require a verified email*: a person with an unverified address cannot create monitors, notification channels or invitations. It also needs "Send email verification" (422 otherwise). See [Requiring a verified email](#requiring-a-verified-email).
    - *Allow password reset*: the forgot-password flow.
 
    Turning a switch off is always allowed and deletes nothing. Turning one on without a server, without a successful test of the current settings, or while a test is pending is refused with 409 `urn:proreta:problem:email-settings-conflict` (the same code answers a test request when no server is configured).

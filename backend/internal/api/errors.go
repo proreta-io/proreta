@@ -75,6 +75,7 @@ const (
 	problemDomainTaken             = "urn:proreta:problem:domain-taken"
 	problemDomainNotAllowed        = "urn:proreta:problem:domain-not-allowed"
 	problemPasswordChange          = "urn:proreta:problem:password-change-required" //nolint:gosec // G101: problem type URN, not a credential
+	problemEmailNotVerified        = "urn:proreta:problem:email-not-verified"
 	problemInternal                = "urn:proreta:problem:internal"
 	problemFeatureUnavailable      = "urn:proreta:problem:feature-unavailable"
 	problemEmailConflict           = "urn:proreta:problem:email-settings-conflict"
@@ -155,6 +156,9 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	case errors.Is(err, errPasswordChangeRequired):
 		p.Type, p.Title, p.Status = problemPasswordChange, "Password change required", http.StatusForbidden
 		p.Detail = "Choose a new password first (POST /api/v1/auth/password); nothing else works until then."
+	case errors.Is(err, auth.ErrEmailNotVerified):
+		p.Type, p.Title, p.Status = problemEmailNotVerified, "Email address not verified", http.StatusForbidden
+		p.Detail = "Verify your email address first: open the link in the verification email, or ask for a new link."
 	case errors.As(err, &featureErr):
 		p.Type, p.Title, p.Status = problemFeatureUnavailable, "Feature not available", http.StatusForbidden
 		p.Detail = fmt.Sprintf("The plan of this organization does not include the %q feature.", featureErr.feature)

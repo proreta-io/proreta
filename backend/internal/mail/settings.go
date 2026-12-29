@@ -30,6 +30,9 @@ type Features struct {
 	Verification bool
 	// PasswordReset offers the forgot-password flow.
 	PasswordReset bool
+	// RequireVerified refuses some operations to a person whose address is not verified; on only
+	// together with Verification.
+	RequireVerified bool
 }
 
 // FeatureSource tells what is enabled right now.
@@ -112,8 +115,8 @@ func (s *Settings) readFeatures(ctx context.Context) (Features, error) {
 	defer cancel()
 	var f Features
 	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT enabled, send_invitations, send_email_verification, allow_password_reset FROM email_settings_features()`).
-			Scan(&f.Enabled, &f.Invitations, &f.Verification, &f.PasswordReset)
+		return tx.QueryRow(ctx, `SELECT enabled, send_invitations, send_email_verification, allow_password_reset, email_settings_require_verified() FROM email_settings_features()`).
+			Scan(&f.Enabled, &f.Invitations, &f.Verification, &f.PasswordReset, &f.RequireVerified)
 	})
 	if err != nil {
 		return Features{}, err

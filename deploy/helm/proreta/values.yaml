@@ -37,9 +37,9 @@ config:
   # default: the platform admin owns the "default" organization and invites colleagues (invitations
   # work either way). Turn it on only to let others create their own organizations; an address is
   # verified by email only when the platform admin turns on email verification under Admin, Email (it
-  # needs a successful SMTP test and is off by default), and nothing requires it. This is the value in
-  # use until the platform admin chooses one under Admin, Registration; that choice is stored in the
-  # database and wins, and "follow the installation's configuration" returns to this value.
+  # needs a successful SMTP test and is off by default), and nothing requires it unless the platform
+  # admin also turns on "Require a verified email". This is the value in use until the platform admin
+  # chooses one under Admin, Registration; that choice is stored in the database and wins, and "follow the installation's configuration" returns to this value.
   registrationEnabled: false
   # PRORETA_PASSWORD_LOGIN_ENABLED (api only): false turns the password form off for everyone but the
   # platform admin (`/login?admin`), for an OAuth-only installation. Needs at least one provider in

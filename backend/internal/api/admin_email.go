@@ -14,7 +14,7 @@ func toAdminEmailSettings(e admin.EmailSettings) gen.AdminEmailSettings {
 	out := gen.AdminEmailSettings{
 		Configured: e.Configured, Host: e.Host, Port: e.Port, Tls: gen.AdminEmailTls(e.TLS), From: e.From, Username: e.Username,
 		PasswordSet: e.PasswordSet, SendInvitations: e.SendInvitations, SendEmailVerification: e.SendEmailVerification,
-		AllowPasswordReset: e.AllowPasswordReset, Tested: e.Tested, TestedAt: e.TestedAt, UpdatedAt: e.UpdatedAt,
+		AllowPasswordReset: e.AllowPasswordReset, RequireVerifiedEmail: e.RequireVerifiedEmail, Tested: e.Tested, TestedAt: e.TestedAt, UpdatedAt: e.UpdatedAt,
 	}
 	if t := e.LastTest; t != nil {
 		out.LastTest = &gen.AdminEmailTestResult{State: gen.AdminEmailTestResultState(t.State), RequestedAt: t.RequestedAt,
@@ -69,6 +69,7 @@ func (s *server) AdminUpdateEmailFeatures(ctx context.Context, req gen.AdminUpda
 	}
 	e, err := s.admin.UpdateEmailFeatures(ctx, a, admin.EmailFeatures{
 		SendInvitations: req.Body.SendInvitations, SendEmailVerification: req.Body.SendEmailVerification, AllowPasswordReset: req.Body.AllowPasswordReset,
+		RequireVerifiedEmail: req.Body.RequireVerifiedEmail,
 	})
 	if err != nil {
 		return nil, err
