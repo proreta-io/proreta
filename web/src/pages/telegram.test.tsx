@@ -254,7 +254,7 @@ describe("Telegram group channel", () => {
     await userEvent.click(screen.getByLabelText("Recovered"));
     await userEvent.click(screen.getByRole("button", { name: "Save channel" }));
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]).toEqual({ name: "Ops", events: ["down", "recovered"], reminderMinutes: 0 });
+    expect(sent[1]).toEqual({ events: ["down", "recovered"] });
 
     await userEvent.click(await screen.findByRole("button", { name: "Edit Ops" }));
     await userEvent.click(screen.getByRole("button", { name: "Link again or to another group" }));

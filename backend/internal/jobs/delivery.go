@@ -407,9 +407,6 @@ func (r *Deliverer) deliver(ctx context.Context, dl delivery) {
 // in one tenant transaction. It runs even if the send context was cancelled meanwhile.
 func (r *Deliverer) finish(ctx context.Context, log *slog.Logger, dl delivery, channelType string, o outcome) {
 	ctx = context.WithoutCancel(ctx)
-	if o.status == statusThrottled && r.d.Clock.Now().Sub(dl.CreatedAt) >= throttledMax(dl.Kind) {
-		o.status = statusFailed // finish_delivery ends it too; here so that the metric and the log say it
-	}
 	var errText *string
 	if o.errKind != "" {
 		errText = &o.errKind
@@ -439,6 +436,10 @@ func (r *Deliverer) finish(ctx context.Context, log *slog.Logger, dl delivery, c
 	if !recorded {
 		log.WarnContext(ctx, "delivery claim was lost before finishing (lease expired or claimed again)")
 		return
+	}
+	if o.status == statusThrottled && r.d.Clock.Now().Sub(dl.CreatedAt) >= throttledMax(dl.Kind) {
+		// finish_delivery ended it. It got "throttled", because that also makes the channel wait.
+		o.status = statusFailed
 	}
 	label := o.status
 	if label == statusPending || label == statusThrottled {
