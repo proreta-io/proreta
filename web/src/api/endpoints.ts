@@ -174,6 +174,7 @@ export async function register(
   password: string,
   inviteToken?: string,
   displayName?: string,
+  turnstileToken?: string,
 ): Promise<SessionInfo> {
   const name = displayName?.trim();
   const body = {
@@ -181,6 +182,7 @@ export async function register(
     password,
     ...(inviteToken ? { inviteToken } : {}),
     ...(name ? { displayName: name } : {}),
+    ...(turnstileToken ? { turnstileToken } : {}),
   };
   const session = await unwrap(client.POST("/api/v1/auth/register", { body }));
   setCsrfToken(session.csrfToken);

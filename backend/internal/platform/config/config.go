@@ -22,6 +22,7 @@ import (
 
 	"github.com/proreta-io/proreta/backend/internal/platform/crypto"
 	"github.com/proreta-io/proreta/backend/internal/platform/logging"
+	"github.com/proreta-io/proreta/backend/internal/safehttp"
 )
 
 // LookupFunc reads an environment variable; os.LookupEnv in production.
@@ -129,6 +130,15 @@ type API struct {
 	// claim: the host of PRORETA_PUBLIC_URL and PRORETA_STATUSPAGE_INSTALLATION_HOSTS.
 	StatusPageInstallationHosts []string
 	OAuth                       OAuth
+	Turnstile                   Turnstile
+}
+
+// Turnstile holds the keys of the Cloudflare Turnstile widget that protects open registration
+// (PRORETA_TURNSTILE_SITE_KEY, PRORETA_TURNSTILE_SECRET_KEY). Both are empty when it is off.
+type Turnstile struct {
+	// SiteKey is public: the web app gets it.
+	SiteKey   string
+	SecretKey Secret
 }
 
 // OAuth holds the OAuth client credentials. A provider without both values is off.
@@ -167,6 +177,9 @@ type Worker struct {
 	// Location is the probe_locations code whose checks this worker runs
 	// (PRORETA_WORKER_LOCATION, default "default").
 	Location string
+	// CanaryURLs are the https URLs the worker asks after a network failure, to find out whether its
+	// own network works (PRORETA_WORKER_CANARY_URLS, comma separated, at least 2 hosts; empty: off).
+	CanaryURLs []string
 }
 
 // SpeculaGateway is the configuration of cmd/speculagw, the endpoint of the executors that run in
@@ -315,6 +328,7 @@ func LoadAPI(lookup LookupFunc) (API, error) {
 		MCPEnabled:              l.boolean("PRORETA_MCP_ENABLED", false),
 		StatusPageCustomDomains: l.boolean("PRORETA_STATUS_PAGE_CUSTOM_DOMAINS", false),
 		OAuth:                   l.oauth(),
+		Turnstile:               l.turnstile(),
 	}
 	if cfg.HTTPAddr != "" && cfg.HTTPAddr == cfg.AdminAddr {
 		l.fail("PRORETA_HTTP_ADDR", "must differ from PRORETA_ADMIN_ADDR")
@@ -375,6 +389,26 @@ func (l *loader) oauth() OAuth {
 	return o
 }
 
+// turnstile reads the widget's keys: both or neither.
+func (l *loader) turnstile() Turnstile {
+	const siteName, secretName = "PRORETA_TURNSTILE_SITE_KEY", "PRORETA_TURNSTILE_SECRET_KEY" //nolint:gosec // G101: variable names
+	site, secret := l.optional(siteName), l.optional(secretName)
+	if (site == "") != (secret == "") {
+		l.fail(siteName, "and "+secretName+" must be set together")
+		return Turnstile{}
+	}
+	if !turnstileKey.MatchString(site) {
+		l.fail(siteName, "must be the site key from the Turnstile widget (letters, digits, _ and -)")
+	}
+	if !turnstileKey.MatchString(secret) {
+		// The value is never echoed.
+		l.fail(secretName, "must be the secret key from the Turnstile widget (letters, digits, _ and -)")
+	}
+	return Turnstile{SiteKey: site, SecretKey: Secret(secret)}
+}
+
+var turnstileKey = regexp.MustCompile(`^[A-Za-z0-9_-]{0,100}$`)
+
 // domainName is the org_auth_domains.domain check: lowercase labels, at least one dot.
 var domainName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
@@ -409,8 +443,33 @@ func LoadWorker(lookup LookupFunc) (Worker, error) {
 		TenantConcurrency: l.integer("PRORETA_WORKER_TENANT_CONCURRENCY", 5, 1, 1000),
 		HostConcurrency:   l.integer("PRORETA_WORKER_HOST_CONCURRENCY", 2, 1, 1000),
 		Location:          l.dnsLabel("PRORETA_WORKER_LOCATION", "default"),
+		CanaryURLs:        l.canaryURLs("PRORETA_WORKER_CANARY_URLS"),
 	}
 	return cfg, l.err()
+}
+
+// canaryURLs needs two hosts, so that an outage of one canary is not taken for our own.
+func (l *loader) canaryURLs(name string) []string {
+	raw := l.optional(name)
+	if raw == "" {
+		return nil
+	}
+	var out, hosts []string
+	for _, part := range strings.Split(raw, ",") {
+		v, msg := safehttp.ValidatePublicHTTPSURL(part)
+		if msg != "" {
+			l.fail(name, fmt.Sprintf("%q %s", strings.TrimSpace(part), msg))
+			return nil
+		}
+		out = append(out, v)
+		if u, err := url.Parse(v); err == nil && !slices.Contains(hosts, u.Hostname()) {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	if len(hosts) < 2 {
+		l.fail(name, "needs URLs of at least 2 different hosts")
+	}
+	return out
 }
 
 // LoadSpeculaGateway loads the Specula gateway configuration.

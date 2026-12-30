@@ -13,6 +13,9 @@ export const PLAN_LIMIT_PROBLEM_TYPE = "urn:proreta:problem:plan-limit-reached";
 /** Registration problems: the email has an account, or registration is turned off. */
 export const EMAIL_TAKEN_PROBLEM_TYPE = "urn:proreta:problem:email-taken";
 export const REGISTRATION_DISABLED_PROBLEM_TYPE = "urn:proreta:problem:registration-disabled";
+/** The Turnstile token of a registration is missing or refused, or cannot be checked now. */
+export const CHALLENGE_FAILED_PROBLEM_TYPE = "urn:proreta:problem:challenge-failed";
+export const CHALLENGE_UNAVAILABLE_PROBLEM_TYPE = "urn:proreta:problem:challenge-unavailable";
 /** The organization was suspended or deleted by the platform admin. */
 export const ACCOUNT_SUSPENDED_PROBLEM_TYPE = "urn:proreta:problem:account-suspended";
 /** Invitations: the link is unknown, used, revoked or expired; the user is already a member. */

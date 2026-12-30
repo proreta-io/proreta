@@ -33,7 +33,7 @@ export interface paths {
     };
     /**
      * Settings the web app needs before login
-     * @description Public, needs no session. Tells the web app whether to offer registration.
+     * @description Public, needs no session. Tells the web app whether to offer registration and how to protect it.
      */
     get: operations["getPublicConfig"];
     put?: never;
@@ -98,6 +98,16 @@ export interface paths {
      *     registration is turned off (`PRORETA_REGISTRATION_ENABLED=false`) the answer is 403
      *     `urn:proreta:problem:registration-disabled`.
      *
+     *     When the operator turned Cloudflare Turnstile on (`turnstileSiteKey` in the public
+     *     configuration), a registration without `inviteToken` needs `turnstileToken`. A missing or
+     *     refused token is 403 `urn:proreta:problem:challenge-failed`. A token works once, so get a new
+     *     one after every refused registration. When the token cannot be checked, the registration is
+     *     refused with 503 `urn:proreta:problem:challenge-unavailable`.
+     *
+     *     A client address can send 5 registrations without `inviteToken` in one hour (429 with
+     *     Retry-After; every API process counts by itself). Successful registrations and registrations of a taken address count. Policy
+     *     failures (422) do not count.
+     *
      *     With `inviteToken` no organization is created: the user joins the inviting
      *     organization with the invited role, and the invitation is used up. This works also when
      *     registration is turned off, because the invitation is the authorization. An unknown,
@@ -108,7 +118,7 @@ export interface paths {
      *     `urn:proreta:problem:invalid-credentials` (the same answer as a failed login) and leaves the
      *     invitation open. An invitation bound to an address (`emailBound`) accepts only that
      *     address, otherwise 409 `urn:proreta:problem:invitation-email-mismatch`, also counted as a
-     *     failed attempt. Failed attempts count per client IP, per invitation and per login. Every attempt that reaches the password hash
+     *     failed attempt. Failed attempts count per client IP, per invitation and per login. Every attempt that passes the policy
      *     counts against the per-client-IP limit of the login, and hashing shares the login's
      *     bounded queue (429 with Retry-After). No CSRF token is needed (there is no session yet).
      */
@@ -4689,10 +4699,20 @@ export interface components {
        *     account.
        */
       displayName?: string;
+      /**
+       * @description The token of the Cloudflare Turnstile widget. Needed when the public configuration has
+       *     `turnstileSiteKey` and there is no `inviteToken`; ignored otherwise.
+       */
+      turnstileToken?: string;
     };
     PublicConfig: {
       /** @description Whether `POST /api/v1/auth/register` accepts registrations */
       registrationEnabled: boolean;
+      /**
+       * @description The site key of the Cloudflare Turnstile widget. Present only when a registration without an
+       *     invitation needs `turnstileToken`.
+       */
+      turnstileSiteKey?: string;
     };
     SessionInfo: {
       user: components["schemas"]["User"];
@@ -7812,6 +7832,7 @@ export interface components {
      *     | `urn:proreta:problem:password-change-required` | 403 | The password was issued by somebody else and must be changed first (`mustChangePassword` of the session); only `GET /auth/me`, `POST /auth/logout` and `POST /auth/password` work until then |
      *     | `urn:proreta:problem:email-not-verified` | 403 | The platform admin requires a verified email for this operation and the address of the person is not verified (`emailVerificationRequired` of the session) |
      *     | `urn:proreta:problem:registration-disabled` | 403 | Self-service registration is turned off |
+     *     | `urn:proreta:problem:challenge-failed` | 403 | The Turnstile token of a registration is missing or was refused |
      *     | `urn:proreta:problem:password-login-disabled` | 403 | Password sign-in is turned off for this user |
      *     | `urn:proreta:problem:domain-not-verified` | 403 | The sign-in domain was not proven by a recent Google Workspace sign-in |
      *     | `urn:proreta:problem:domain-not-allowed` | 403 | The operator does not allow claiming this sign-in domain |
@@ -7858,6 +7879,7 @@ export interface components {
      *     | `urn:proreta:problem:internal` | 500 | Unexpected server error; quote `requestId` when reporting it |
      *     | `urn:proreta:problem:internal` | 499 | The client cancelled the request; recorded by the server only, never delivered (see the introduction) |
      *     | `urn:proreta:problem:channel-delivery-failed` | 502 | The notification channel's service did not accept the test message |
+     *     | `urn:proreta:problem:challenge-unavailable` | 503 | The Turnstile token of a registration cannot be checked now |
      *     | `urn:proreta:problem:unavailable` | 503 | A dependency (a sign-in provider, the probe location) is temporarily unavailable |
      * @example urn:proreta:problem:unauthenticated
      */
@@ -8186,7 +8208,10 @@ export interface operations {
       };
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
-      /** @description Registration is turned off (`urn:proreta:problem:registration-disabled`) */
+      /**
+       * @description Registration is turned off (`urn:proreta:problem:registration-disabled`), or the Turnstile
+       *     token is missing or was refused (`urn:proreta:problem:challenge-failed`)
+       */
       403: {
         headers: {
           [name: string]: unknown;
@@ -8219,6 +8244,7 @@ export interface operations {
       };
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
+      503: components["responses"]["ServiceUnavailable"];
       default: components["responses"]["Error"];
     };
   };

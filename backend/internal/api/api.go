@@ -81,6 +81,8 @@ type Config struct {
 	// StatusPageCustomDomains is PRORETA_STATUS_PAGE_CUSTOM_DOMAINS: with false every status page
 	// domain operation answers 404 custom-domains-disabled.
 	StatusPageCustomDomains bool
+	// TurnstileSiteKey is PRORETA_TURNSTILE_SITE_KEY, for the web app; auth enforces the challenge.
+	TurnstileSiteKey string
 }
 
 // Deps are the collaborators of the HTTP layer.
@@ -360,7 +362,11 @@ func (s *server) GetHealth(_ context.Context, _ gen.GetHealthRequestObject) (gen
 }
 
 func (s *server) GetPublicConfig(ctx context.Context, _ gen.GetPublicConfigRequestObject) (gen.GetPublicConfigResponseObject, error) {
-	return gen.GetPublicConfig200JSONResponse{RegistrationEnabled: s.registrationEnabled(ctx)}, nil
+	res := gen.GetPublicConfig200JSONResponse{RegistrationEnabled: s.registrationEnabled(ctx)}
+	if s.cfg.TurnstileSiteKey != "" {
+		res.TurnstileSiteKey = &s.cfg.TurnstileSiteKey
+	}
+	return res, nil
 }
 
 // registrationEnabled is whether self-service registration is open: the platform admin's choice
@@ -420,6 +426,8 @@ func (s *server) Register(ctx context.Context, req gen.RegisterRequestObject) (g
 		UserAgent:   r.UserAgent(),
 		InviteToken: invite,
 		DisplayName: deref(req.Body.DisplayName),
+
+		ChallengeToken: deref(req.Body.TurnstileToken),
 	})
 	if err != nil {
 		return nil, err

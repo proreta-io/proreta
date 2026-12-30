@@ -221,6 +221,12 @@
           "title": "self-service registration",
           "description": "PRORETA_REGISTRATION_ENABLED: anyone can create an organization; addresses are verified only when the platform admin turns on email verification under Admin, Email (needs a working SMTP test; off by default), and nothing requires it unless the platform admin also turns on Require a verified email (chart default false)"
         },
+        "turnstileSiteKey": {
+          "type": "string",
+          "title": "Turnstile site key",
+          "description": "PRORETA_TURNSTILE_SITE_KEY: site key of a Cloudflare Turnstile widget; a registration by password without an invitation then needs a Turnstile token, and secrets.turnstile must hold the secret key; empty: off (default)",
+          "pattern": "^[A-Za-z0-9_-]{0,100}$"
+        },
         "passwordLoginEnabled": {
           "type": "boolean",
           "title": "password login",
@@ -715,6 +721,24 @@
             }
           }
         },
+        "turnstile": {
+          "type": "object",
+          "title": "Turnstile secret key",
+          "description": "secret key of the Turnstile widget, key secret_key: a Secret you created (existingSecret) or, with externalSecrets.enabled, the ExternalSecret <fullname>-turnstile read from remoteKey (property secret_key); only read when config.turnstileSiteKey is set",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "title": "existing Turnstile Secret",
+              "description": "Secret in the release namespace with key secret_key; when set no ExternalSecret is rendered"
+            },
+            "remoteKey": {
+              "type": "string",
+              "title": "Turnstile remote key",
+              "description": "JSON secret in your store with property secret_key, used when existingSecret is empty"
+            }
+          }
+        },
         "bootstrap": {
           "type": "object",
           "title": "secrets bootstrap Job",
@@ -1097,6 +1121,23 @@
           "description": "PRORETA_WORKER_LOCATION: code of the probe location whose checks this worker runs (a DNS label; the database is seeded with default)",
           "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
           "maxLength": 63
+        },
+        "canaryUrls": {
+          "type": "array",
+          "title": "canary URLs",
+          "description": "PRORETA_WORKER_CANARY_URLS: https URLs of at least 2 different hosts that the worker asks after a network failure; when none answers, the worker is offline and drops the failure; empty: off (default)",
+          "items": {
+            "type": "string",
+            "pattern": "^https://[^,\\s]+$"
+          },
+          "anyOf": [
+            {
+              "maxItems": 0
+            },
+            {
+              "minItems": 2
+            }
+          ]
         },
         "resources": {
           "$ref": "#/definitions/resources",

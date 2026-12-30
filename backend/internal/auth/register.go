@@ -55,14 +55,18 @@ type RegisterInput struct {
 	InviteToken string
 	// DisplayName is optional; it is what members and viewers see instead of the login.
 	DisplayName string
+	// ChallengeToken is the token of the registration challenge; an invited registration needs none.
+	ChallengeToken string
 }
 
 // Register creates a tenant on the internal plan, the user as its owner, an audit row and a session
 // in one transaction, and returns the session like Login. A duplicate email (also under
 // concurrency, decided by the unique constraint) rolls everything back and returns
-// ErrEmailTaken. Policy failures are *validation.Error. Each attempt that reaches the password
-// hash counts against the per-IP login limiter, a success included, and hashing shares the
-// login's bounded queue, so a flood is answered with *RateLimitedError.
+// ErrEmailTaken. Policy failures are *validation.Error and count against no limit. Every other attempt
+// counts against the per-IP login limiter and, without an invitation, against the per-IP registration
+// limiter, a success and a taken address included, and hashing shares the login's bounded queue, so a
+// flood is answered with *RateLimitedError. Without an invitation the challenge, when configured,
+// comes before the hash and before any answer about the address.
 func (s *Service) Register(ctx context.Context, in RegisterInput) (LoginResult, error) {
 	if s.dummy == nil {
 		return LoginResult{}, errors.New("auth: BootstrapAdmin has not run")
@@ -76,21 +80,41 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (LoginResult, 
 		s.registrations.WithLabelValues("invalid").Inc()
 		return LoginResult{}, err
 	}
-	// The configured admin login is never registrable, so nobody can hold it before the admin
-	// claims it (BootstrapAdmin would refuse to start). Same answer as any taken address.
-	if normalizeLogin(email) == s.adminLogin {
-		s.registrations.WithLabelValues("email_taken").Inc()
-		return LoginResult{}, ErrEmailTaken
-	}
 	ipKey := limiterIPKey(in.IP)
+	invited := in.InviteToken != ""
+	if !invited {
+		// Without a token nothing is asked or counted: it costs nothing, and must not lock out a
+		// shared address.
+		if s.challenge != nil && in.ChallengeToken == "" {
+			s.registrations.WithLabelValues("challenge_failed").Inc()
+			return LoginResult{}, ErrChallengeFailed
+		}
+		if ok, wait := s.registerLimit.Reserve(ipKey); !ok {
+			return LoginResult{}, s.registrationRateLimited(ctx, &RateLimitedError{RetryAfter: wait})
+		}
+	}
 	if ok, wait := s.ipLimit.Reserve(ipKey); !ok {
+		if !invited {
+			s.registerLimit.Refund(ipKey)
+		}
 		return LoginResult{}, s.registrationRateLimited(ctx, &RateLimitedError{RetryAfter: wait})
 	}
-	if in.InviteToken != "" {
+	if !invited && s.challenge != nil {
+		if err := s.checkChallenge(ctx, in.ChallengeToken, ipKey); err != nil {
+			return LoginResult{}, err
+		}
+	}
+	// The configured admin login needs no check here: BootstrapAdmin has created its user, so it is
+	// answered like any other taken address. A check of its own would reveal the login.
+	if invited {
 		return s.registerInvited(ctx, email, in, ipKey)
 	}
-	if err := s.acquireHash(ctx); err != nil {
+	refund := func() {
+		s.registerLimit.Refund(ipKey)
 		s.ipLimit.Refund(ipKey)
+	}
+	if err := s.acquireHash(ctx); err != nil {
+		refund()
 		return LoginResult{}, s.registrationRateLimited(ctx, err)
 	}
 	// Same function and parameters as the admin hash (and the dummy), so every stored hash
@@ -98,7 +122,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (LoginResult, 
 	phc, err := crypto.HashPassword(in.Password, s.dummy.Params)
 	<-s.hashSem
 	if err != nil {
-		s.ipLimit.Refund(ipKey)
+		refund()
 		return LoginResult{}, fmt.Errorf("auth: register: hash password: %w", err)
 	}
 
@@ -115,10 +139,31 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (LoginResult, 
 		case errors.Is(err, tenants.ErrSlugTaken) && attempt < slugAttempts:
 			continue
 		default:
-			s.ipLimit.Refund(ipKey)
+			refund()
 			return LoginResult{}, fmt.Errorf("auth: register: %w", err)
 		}
 	}
+}
+
+// checkChallenge fails closed. When the token cannot be checked, the login attempt is given back, so
+// that an outage does not block the sign-in of a shared address. The registration attempt stays
+// counted and bounds the outgoing calls.
+func (s *Service) checkChallenge(ctx context.Context, token, ipKey string) error {
+	ok, err := s.challenge.Verify(ctx, token)
+	switch {
+	case err != nil:
+		s.ipLimit.Refund(ipKey)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return fmt.Errorf("auth: register: %w", ctx.Err()) // the client went away: not an outage
+		}
+		s.registrations.WithLabelValues("challenge_unavailable").Inc()
+		s.log.ErrorContext(ctx, "registration refused: the challenge could not be checked", "error", err)
+		return ErrChallengeUnavailable
+	case !ok:
+		s.registrations.WithLabelValues("challenge_failed").Inc()
+		return ErrChallengeFailed
+	}
+	return nil
 }
 
 func (s *Service) createAccount(ctx context.Context, email, passwordHash string, in RegisterInput) (LoginResult, error) {

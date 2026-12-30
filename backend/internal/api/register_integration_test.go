@@ -53,6 +53,10 @@ func newRegistrationServerWithSlack(t *testing.T, env *pgtest.Env, opts auth.Opt
 	pool := env.Pool(t, env.APIURL, 8)
 	log := logging.New(logs, slog.LevelDebug)
 	opts.SessionTTL, opts.Logger = time.Hour, log
+	if opts.RegistrationLimiter == nil {
+		// Tests register many accounts from one address.
+		opts.RegistrationLimiter = auth.NewLimiter(1000, time.Hour, 100, clock.System{})
+	}
 	svc, err := auth.NewService(pool, opts)
 	if err != nil {
 		t.Fatal(err)

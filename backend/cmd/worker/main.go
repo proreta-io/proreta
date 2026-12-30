@@ -70,13 +70,19 @@ func run(ctx context.Context, lookup func(string) (string, bool)) error {
 		Timeout: checks.DefaultTimeout, MaxRedirects: 3, BlockedPrefixes: cfg.BlockedCIDRs,
 	})
 	dial := safehttp.NewDialer(safehttp.Options{Timeout: checks.DefaultTimeout, BlockedPrefixes: cfg.BlockedCIDRs})
+	var canary *worker.Canary
+	if len(cfg.CanaryURLs) > 0 {
+		canary = worker.NewCanary(cfg.CanaryURLs, checks.NewHTTPSProber(safehttp.NewClient(safehttp.Options{
+			Timeout: worker.CanaryTimeout, BlockedPrefixes: cfg.BlockedCIDRs,
+		})), log)
+	}
 	w := worker.New(worker.Config{
 		ClaimBatch: cfg.ClaimBatch, Concurrency: cfg.Concurrency,
 		TenantConcurrency: cfg.TenantConcurrency, HostConcurrency: cfg.HostConcurrency,
 		DrainTimeout: cfg.ShutdownTimeout, Location: cfg.Location,
 	}, worker.Deps{
 		Pool: pool, Scheduler: sched, Incidents: incidents.NewService(sched).WithMetrics(incidents.NewMetrics(reg)),
-		Prober: checks.Mux{HTTP: checks.NewHTTPSProber(client), TCP: checks.NewTCPProber(dial)}, RequestKeys: requestKeys, Metrics: worker.NewMetrics(reg), Log: log,
+		Prober: checks.Mux{HTTP: checks.NewHTTPSProber(client), TCP: checks.NewTCPProber(dial)}, RequestKeys: requestKeys, Canary: canary, Metrics: worker.NewMetrics(reg), Log: log,
 	})
 
 	g, gctx := errgroup.WithContext(ctx)

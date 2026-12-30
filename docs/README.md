@@ -25,6 +25,7 @@ Operator and contributor documentation for Proreta.
 | [Platform admin panel](runbooks/admin-panel.md) | Plans, suspension, deletion, users, members, projects, registration switch, password resets, audit |
 | [Members, roles and invitations](runbooks/invitations.md) | Roles, invitation links, organization switcher, recovery |
 | [Sign-in with Google and GitHub](runbooks/oauth.md) | OAuth clients, redirect URIs, Workspace domains, OAuth-only mode |
+| [Open registration](runbooks/registration.md) | The registration limit per client address, Cloudflare Turnstile: keys, Content-Security-Policy, what is sent, troubleshooting |
 | [Outgoing email](runbooks/email.md) | Optional SMTP, set up in Admin → Email: settings, what is sent, delivery and troubleshooting |
 | [Telegram bot](runbooks/telegram-bot.md) | The one bot of the installation: setting it, linked accounts and groups, the Acknowledge button, commands, security, troubleshooting |
 | [Telegram alert channels](runbooks/alerts-telegram.md) | Creating the bot, finding the chat ID, what is sent, retries, troubleshooting |
@@ -35,7 +36,7 @@ Operator and contributor documentation for Proreta.
 | [Incident management](runbooks/incidents.md) | Manual and security incidents, timeline, follow-ups, postmortems, publishing on status pages, notifications, restricted visibility, findings register and reporting deadlines, metrics, limits, troubleshooting |
 | [Heartbeats with Alertmanager](runbooks/heartbeat-alertmanager.md) | Watchdog heartbeats for Prometheus Alertmanager |
 | [Observability](runbooks/observability.md) | Metrics, logs and suggested alert rules |
-| [Self-monitoring](runbooks/self-monitoring.md) | The six shipped alert rules for Prometheus or vmalert, using them from your own alerts repository, the optional chart template, watching Proreta and Alertmanager both ways |
+| [Self-monitoring](runbooks/self-monitoring.md) | The six shipped alert rules for Prometheus or vmalert, using them from your own alerts repository, the optional chart template, watching Proreta and Alertmanager both ways, canaries for the network of the worker |
 
 ## Releases
 - [Release notes](release-notes/): what is new, breaking changes and known limitations, one file per release named by its version. The directory holds the template `X.Y.Z.md` until the first final release; until then see the [GitHub releases](https://github.com/proreta-io/proreta/releases)

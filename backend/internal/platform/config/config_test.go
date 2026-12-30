@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -244,6 +245,26 @@ func TestLoadWorkerLimits(t *testing.T) {
 	}
 }
 
+func TestWorkerCanaryURLs(t *testing.T) {
+	e := apiEnv(t)
+	if cfg, err := LoadWorker(env(e)); err != nil || cfg.CanaryURLs != nil {
+		t.Fatalf("default: %v, %v", cfg.CanaryURLs, err)
+	}
+	e["PRORETA_WORKER_CANARY_URLS"] = "https://one.example.com/, https://TWO.example.com/up"
+	if cfg, err := LoadWorker(env(e)); err != nil || !slices.Equal(cfg.CanaryURLs, []string{"https://one.example.com/", "https://two.example.com/up"}) {
+		t.Fatalf("two: %v, %v", cfg.CanaryURLs, err)
+	}
+	for _, bad := range []string{
+		"https://one.example.com/", "https://one.example.com/a,https://one.example.com/b", "https://one.example.com/,",
+		"https://one.example.com/,http://two.example.com/", "https://one.example.com/,https://10.0.0.1/", "https://one.example.com/,https://two.example.com:8443/",
+	} {
+		e["PRORETA_WORKER_CANARY_URLS"] = bad
+		if _, err := LoadWorker(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_WORKER_CANARY_URLS") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
 func TestLoadBootstrap(t *testing.T) {
 	cfg, err := LoadBootstrap(env(map[string]string{
 		"PRORETA_BOOTSTRAP_HOST":           "db.example.internal",
@@ -362,6 +383,27 @@ func TestRegistrationKillSwitch(t *testing.T) {
 		e["PRORETA_REGISTRATION_ENABLED"] = in
 		if _, err := LoadAPI(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_REGISTRATION_ENABLED: must be true or false") {
 			t.Fatalf("%q accepted: %v", in, err)
+		}
+	}
+}
+
+func TestTurnstileKeys(t *testing.T) {
+	e := apiEnv(t)
+	if cfg, err := LoadAPI(env(e)); err != nil || cfg.Turnstile != (Turnstile{}) {
+		t.Fatalf("default: %+v, %v", cfg.Turnstile, err)
+	}
+	e["PRORETA_TURNSTILE_SITE_KEY"], e["PRORETA_TURNSTILE_SECRET_KEY"] = "0x4AAsite", "0x4AAhidden"
+	cfg, err := LoadAPI(env(e))
+	if err != nil || cfg.Turnstile.SiteKey != "0x4AAsite" || cfg.Turnstile.SecretKey.Value() != "0x4AAhidden" {
+		t.Fatalf("both keys: %v", err)
+	}
+	if s := fmt.Sprintf("%+v %#v", cfg, cfg); strings.Contains(s, "hidden") {
+		t.Fatal("the secret key is printed")
+	}
+	for _, keys := range [][2]string{{"0x4AAsite", ""}, {"", "0x4AAhidden"}, {"0x4AA site", "0x4AAhidden"}, {"0x4AAsite", "0x4AA hidden"}} {
+		e["PRORETA_TURNSTILE_SITE_KEY"], e["PRORETA_TURNSTILE_SECRET_KEY"] = keys[0], keys[1]
+		if _, err := LoadAPI(env(e)); err == nil || !strings.Contains(err.Error(), "PRORETA_TURNSTILE_") || strings.Contains(err.Error(), "hidden") {
+			t.Errorf("%q: %v", keys, err)
 		}
 	}
 }

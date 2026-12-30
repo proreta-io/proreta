@@ -149,7 +149,7 @@ def check(path):
                 if ref.get("key") == "owner_url":
                     owner_users.add((d["kind"], comp))
                 n = e["name"]
-                if re.search(r"PASSWORD|KEYS|DATABASE_URL|CLIENT_SECRET", n) and n != "PRORETA_PASSWORD_LOGIN_ENABLED" and "valueFrom" not in e:
+                if re.search(r"PASSWORD|KEYS|DATABASE_URL|CLIENT_SECRET|SECRET_KEY", n) and n != "PRORETA_PASSWORD_LOGIN_ENABLED" and "valueFrom" not in e:
                     fail(f"{name}/{c['name']}: {n} is a literal, not a secretKeyRef")
             res = c.get("resources", {})
             if d["kind"] == "Deployment":
@@ -202,6 +202,9 @@ def check(path):
     for n in ("PRORETA_WORKER_CLAIM_BATCH", "PRORETA_WORKER_CONCURRENCY", "PRORETA_WORKER_TENANT_CONCURRENCY", "PRORETA_WORKER_HOST_CONCURRENCY", "PRORETA_WORKER_LOCATION"):
         if n not in worker:
             fail(f"worker lacks {n}")
+    for comp in deployments:
+        if comp != "worker" and "PRORETA_WORKER_CANARY_URLS" in env_of(comp):
+            fail(f"{comp} has PRORETA_WORKER_CANARY_URLS (worker only)")
     api, jobs = env_of("api"), env_of("jobs")
     for n in ("PRORETA_ADMIN_LOGIN", "PRORETA_ADMIN_PASSWORD_HASH", "PRORETA_SESSION_TTL", "PRORETA_COOKIE_SECURE", "PRORETA_TRUSTED_PROXY_HOPS", "PRORETA_PUBLIC_URL", "PRORETA_HTTP_ADDR", "PRORETA_REGISTRATION_ENABLED"):
         if n not in api:
@@ -239,6 +242,14 @@ def check(path):
     for comp in deployments:
         if comp != "api" and any(n.startswith("PRORETA_OAUTH_") or n == "PRORETA_PASSWORD_LOGIN_ENABLED" for n in env_of(comp)):
             fail(f"{comp} has OAuth settings (api only)")
+    # Turnstile: both keys or none, api only, the secret key from the key secret_key.
+    turnstile = {"PRORETA_TURNSTILE_SITE_KEY", "PRORETA_TURNSTILE_SECRET_KEY"}
+    for comp in deployments:
+        present = turnstile & set(env_of(comp))
+        if present and (comp != "api" or present != turnstile):
+            fail(f"{comp} has {sorted(present)} (the api gets both, no other component any)")
+    if turnstile <= set(api) and api["PRORETA_TURNSTILE_SECRET_KEY"].get("valueFrom", {}).get("secretKeyRef", {}).get("key") != "secret_key":
+        fail("api PRORETA_TURNSTILE_SECRET_KEY must come from <turnstile secret>/secret_key")
     # Outgoing email is configured in the admin panel and stored in the database: no component
     # gets an SMTP setting from the environment.
     for comp in deployments:

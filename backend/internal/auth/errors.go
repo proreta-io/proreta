@@ -21,6 +21,10 @@ var (
 	ErrCSRF = errors.New("auth: invalid csrf token")
 	// ErrRateLimited means too many failed attempts; see RateLimitedError for the delay.
 	ErrRateLimited = errors.New("auth: too many attempts")
+	// ErrChallengeFailed means the Turnstile token of a registration is missing or was refused.
+	ErrChallengeFailed = errors.New("auth: registration challenge failed")
+	// ErrChallengeUnavailable means the token could not be checked; the registration is refused.
+	ErrChallengeUnavailable = errors.New("auth: registration challenge unavailable")
 	// ErrPasswordLoginDisabled means password login (and registration with a password) is turned
 	// off (PRORETA_PASSWORD_LOGIN_ENABLED=false); only the configured admin login keeps it.
 	ErrPasswordLoginDisabled = errors.New("auth: password login is disabled")

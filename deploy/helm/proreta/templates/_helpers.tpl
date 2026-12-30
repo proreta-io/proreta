@@ -89,6 +89,8 @@ plus owner_password, api_password, worker_password, statuspage_password.
 {{- define "proreta.secret.tlsAsk" -}}{{ .Values.secrets.tlsAsk.existingSecret | default (printf "%s-statuspage-ask" (include "proreta.fullname" .)) }}{{- end }}
 {{/* OAuth client credentials: a Secret you created (secrets.oauth.existingSecret) or the ExternalSecret target. */}}
 {{- define "proreta.secret.oauth" -}}{{ .Values.secrets.oauth.existingSecret | default (printf "%s-oauth" (include "proreta.fullname" .)) }}{{- end }}
+{{/* Secret key of the Turnstile widget: a Secret you created (secrets.turnstile.existingSecret) or the ExternalSecret target. */}}
+{{- define "proreta.secret.turnstile" -}}{{ .Values.secrets.turnstile.existingSecret | default (printf "%s-turnstile" (include "proreta.fullname" .)) }}{{- end }}
 
 {{/*
 Helm hook annotations next to the ArgoCD ones, so a plain `helm install/upgrade` runs the bootstrap
@@ -254,6 +256,18 @@ with it and the worker opens them. The worker's only key. Arg: root context
 {{- /* Only an explicit false turns registration off; a missing value keeps the app default (true). */}}
 - name: PRORETA_REGISTRATION_ENABLED
   value: {{ ternary "false" "true" (and (kindIs "bool" .Values.config.registrationEnabled) (not .Values.config.registrationEnabled)) | quote }}
+{{- with .Values.config.turnstileSiteKey }}
+{{- if and (not $.Values.secrets.turnstile.existingSecret) (not $.Values.externalSecrets.enabled) }}
+{{- fail "config.turnstileSiteKey needs the secret key of the widget: create a Secret with key secret_key and set secrets.turnstile.existingSecret, or enable externalSecrets and set secrets.turnstile.remoteKey (docs/runbooks/registration.md)" }}
+{{- end }}
+- name: PRORETA_TURNSTILE_SITE_KEY
+  value: {{ . | quote }}
+- name: PRORETA_TURNSTILE_SECRET_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "proreta.secret.turnstile" $ }}
+      key: secret_key
+{{- end }}
 {{- $passwordOff := and (kindIs "bool" .Values.config.passwordLoginEnabled) (not .Values.config.passwordLoginEnabled) }}
 {{- if and $passwordOff (not (include "proreta.oauth.enabled" .)) }}
 {{- fail "config.passwordLoginEnabled=false needs oauth.google.enabled or oauth.github.enabled" }}
@@ -427,6 +441,10 @@ installation hosts, abuse URL, ask endpoint). Args: dict ctx, process
   value: {{ $w.hostConcurrency | quote }}
 - name: PRORETA_WORKER_LOCATION
   value: {{ required "worker.location is required" $w.location | quote }}
+{{- with $w.canaryUrls }}
+- name: PRORETA_WORKER_CANARY_URLS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- end }}
 
 {{/*
